@@ -148,6 +148,23 @@ function checkMoney(quote: ScrapedQuoteJson, ctx: ValidationContext, issues: Iss
 const DATE_ISO_RE = /^\d{4}-\d{2}-\d{2}$/;
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
+// True when an ISO date is a real calendar date inside the plausible booking
+// window (yesterday .. +3 years, compared as UTC calendar days). Shared with the
+// AI field fallback's verifier so both apply the very same window.
+export function isIsoDateInBookingWindow(iso: string, now: Date = new Date()): boolean {
+  const travelMs = Date.parse(`${iso}T00:00:00Z`);
+  if (Number.isNaN(travelMs)) return false;
+  // Compared as CALENDAR DAYS (midnight UTC), not raw instants: today's date at
+  // midnight minus 1 day, so "yesterday" is always in range no matter what
+  // time of day this check happens to run.
+  const todayMidnight = new Date(now);
+  todayMidnight.setUTCHours(0, 0, 0, 0);
+  const minMs = todayMidnight.getTime() - MS_PER_DAY; // today - 1 day
+  const maxDate = new Date(todayMidnight);
+  maxDate.setUTCFullYear(maxDate.getUTCFullYear() + 3); // today + 3 years
+  return travelMs >= minMs && travelMs <= maxDate.getTime();
+}
+
 function checkDates(quote: ScrapedQuoteJson, issues: Issue[]): void {
   if (!DATE_ISO_RE.test(quote.travel_date || '')) {
     issues.push({
@@ -159,20 +176,7 @@ function checkDates(quote: ScrapedQuoteJson, issues: Issue[]): void {
     return; // nothing further to check against an unparseable date
   }
 
-  const travelMs = Date.parse(`${quote.travel_date}T00:00:00Z`);
-  // Compared as CALENDAR DAYS (midnight UTC), not raw instants: today's date at
-  // midnight minus 1 day, so "yesterday" is always in range no matter what
-  // time of day this check happens to run — an instant-based "now - 24h"
-  // boundary would reject yesterday's date for anyone running this after
-  // midnight local/UTC time.
-  const todayMidnight = new Date();
-  todayMidnight.setUTCHours(0, 0, 0, 0);
-  const minMs = todayMidnight.getTime() - MS_PER_DAY; // today - 1 day
-  const maxDate = new Date(todayMidnight);
-  maxDate.setUTCFullYear(maxDate.getUTCFullYear() + 3); // today + 3 years
-  const maxMs = maxDate.getTime();
-
-  if (travelMs < minMs || travelMs > maxMs) {
+  if (!isIsoDateInBookingWindow(quote.travel_date)) {
     issues.push({
       code: 'DATE_OUT_OF_RANGE',
       level: 'error',
@@ -415,7 +419,7 @@ function countOccurrences(haystack: string, needle: string): number {
   return count;
 }
 
-function looksLikeProse(value: string, pageText: string): boolean {
+export function looksLikeProse(value: string, pageText: string): boolean {
   const trimmed = value.trim();
   if (!trimmed) return false;
   if (trimmed.length > PROSE_LENGTH_LIMIT) return true;

@@ -60,11 +60,39 @@ const FIELD_LABELS: Record<string, string> = {
   accommodation: "Accommodation",
   quote_title: "Quote title",
   cruise_title: "Cruise title",
+  cruise_date: "Cruise date",
+  board_basis: "Board basis",
+  room_type: "Room type",
+  departure_airport_name: "Departure airport",
+  departure_airport: "Departure airport",
+  arrival_airport_name: "Arrival airport",
+  country: "Country",
+  destination: "Destination",
+  resort: "Resort",
+  cruise_line: "Cruise line",
+  cabin_type: "Cabin type",
+  embarkation: "Embarkation port",
+  debarkation: "Disembarkation port",
 };
 
 export function fieldLabel(field: string | undefined): string | undefined {
   if (!field) return undefined;
   return FIELD_LABELS[field] ?? field;
+}
+
+// Labels for the fields the server's AI fallback filled, for the "check before
+// saving" notice. When both travel_date and cruise_date are listed they show
+// as one date label; names that share a label (e.g. the two departure-airport
+// keys) are listed once.
+export function aiFilledLabels(aiFilled: readonly string[] | null | undefined): string[] {
+  if (!aiFilled) return [];
+  const names = aiFilled.includes("travel_date") ? aiFilled.filter((n) => n !== "cruise_date") : aiFilled;
+  const labels: string[] = [];
+  for (const name of names) {
+    const label = fieldLabel(name) ?? name;
+    if (!labels.includes(label)) labels.push(label);
+  }
+  return labels;
 }
 
 // Copy written from the agent's side of the screen — what's wrong and what to
@@ -109,4 +137,12 @@ export function getImportErrors(validation: ImportValidation | null | undefined)
 
 export function hasImportErrors(validation: ImportValidation | null | undefined): boolean {
   return getImportErrors(validation).length > 0;
+}
+
+// The import panel shows when there are errors OR the AI filled something.
+export function hasImportPanel(
+  validation: ImportValidation | null | undefined,
+  aiFilled: readonly string[] | null | undefined,
+): boolean {
+  return hasImportErrors(validation) || aiFilledLabels(aiFilled).length > 0;
 }

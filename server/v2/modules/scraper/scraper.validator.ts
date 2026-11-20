@@ -61,6 +61,25 @@ const pickedFieldSchema = z.object({
   siblingIndex: z.number().int(),
 });
 
+// Largest apiJson (serialised) the import will carry. Over this it is dropped,
+// not rejected: the capture is still useful from its text. Bookmarklet v19
+// prunes/omits well below this; the cap protects against older bookmarklets.
+export const MAX_API_JSON_CHARS = 2_500_000;
+
+export const apiJsonSchema = z
+  .unknown()
+  .optional()
+  .transform((value) => {
+    if (value === undefined) return undefined;
+    try {
+      const serialised = JSON.stringify(value);
+      if (serialised === undefined || serialised.length > MAX_API_JSON_CHARS) return undefined;
+      return value;
+    } catch {
+      return undefined; // circular / BigInt: cannot be serialised, so cannot be stored
+    }
+  });
+
 // Manual page import: the user's OWN browser captures the rendered deal page
 // (bookmarklet/extension) and posts it here, so credentialed suppliers work
 // without the server driving a headless browser at all. `text` is a whole
@@ -82,7 +101,8 @@ export const importPageValidator = z.object({
     flightsText: z.string().max(50_000).optional(),
     // Any JSON the page exposed (e.g. an embedded state blob) — optional, the
     // spec prefers it via jsonPath when present.
-    apiJson: z.unknown().optional(),
+    // Dropped (not rejected) when its serialised size is huge — see apiJsonSchema.
+    apiJson: apiJsonSchema,
     // The full DOM text INCLUDING collapsed/hidden nodes and open shadow
     // roots — unlike `text` (innerText), which excludes anything not
     // rendered. A Royal Caribbean checkout captured with its "View Ports"

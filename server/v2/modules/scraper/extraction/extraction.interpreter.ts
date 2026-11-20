@@ -1374,12 +1374,12 @@ function lodgeCodeFromUrl(url: string): string {
 // directly. The EARLIEST match in the text wins (the deal summary renders
 // before footer/filter links); on a tie the longer phrase wins so
 // "All Inclusive Plus" isn't reported as "All Inclusive".
-const BOARD_BASIS_VOCAB = [
+export const BOARD_BASIS_VOCAB = [
   'All Inclusive Plus', 'All Inclusive', 'Half Board Plus', 'Half Board',
   'Full Board Plus', 'Full Board', 'Bed and Breakfast', 'Bed & Breakfast',
   'Self Catering', 'Self-Catering', 'Room Only',
 ] as const;
-const BOARD_BASIS_CANONICAL: Record<string, string> = {
+export const BOARD_BASIS_CANONICAL: Record<string, string> = {
   'Bed & Breakfast': 'Bed and Breakfast',
   'Self-Catering': 'Self Catering',
 };

@@ -1,4 +1,5 @@
 import type { ScrapedFlightJson } from '../../easyjet/easyjet.types';
+import { dateAppearsIn, escapeRe } from './value-evidence';
 
 // Verifier for AI-extracted flight legs (flight-extraction-ai.service.ts). PURE:
 // no I/O, no AI. The model is only trusted for STRUCTURE — every value it
@@ -28,20 +29,6 @@ export interface FlightVerifyContext {
 }
 
 const ISO_DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
-const MONTHS: readonly (readonly string[])[] = [
-  ['jan', 'january'],
-  ['feb', 'february'],
-  ['mar', 'march'],
-  ['apr', 'april'],
-  ['may'],
-  ['jun', 'june'],
-  ['jul', 'july'],
-  ['aug', 'august'],
-  ['sep', 'sept', 'september'],
-  ['oct', 'october'],
-  ['nov', 'november'],
-  ['dec', 'december'],
-];
 
 function pad2(n: number): string {
   return String(n).padStart(2, '0');
@@ -75,41 +62,6 @@ export function timesIn(text: string): Set<string> {
     if (t) out.add(t);
   }
   return out;
-}
-
-function escapeRe(s: string): string {
-  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
-// True when the (whitespace-collapsed) text states this calendar date in any
-// common UK form: ISO, 12/05/2027, 12 May 2027, Wed 12 May, 12th May, May 12.
-// A day+month match that has a 4-digit year right after it must carry THIS
-// leg's year ("12 May 2026" does not vouch for 2027-05-12); a year-less
-// "Wed 12 May" is accepted.
-function dateAppearsIn(flat: string, iso: string): boolean {
-  const m = ISO_DATE_RE.exec(iso);
-  if (!m) return false;
-  const year = m[1];
-  const month = Number(m[2]);
-  const day = Number(m[3]);
-  if (flat.includes(iso)) return true;
-
-  const d = `0?${day}`;
-  if (new RegExp(`\\b${d}[/.-]0?${month}[/.-](?:${year}|${year.slice(2)})\\b`).test(flat)) return true;
-
-  const monthNames = (MONTHS[month - 1] ?? []).map(escapeRe).join('|');
-  const named = [
-    new RegExp(`\\b${d}(?:st|nd|rd|th)?\\s+(?:${monthNames})\\b`, 'gi'),
-    new RegExp(`\\b(?:${monthNames})\\.?\\s+${d}(?:st|nd|rd|th)?\\b`, 'gi'),
-  ];
-  for (const re of named) {
-    for (const hit of flat.matchAll(re)) {
-      const after = flat.slice((hit.index ?? 0) + hit[0].length, (hit.index ?? 0) + hit[0].length + 15);
-      const nearYear = /\b(?:19|20)\d{2}\b/.exec(after)?.[0];
-      if (!nearYear || nearYear === year) return true;
-    }
-  }
-  return false;
 }
 
 function compact(s: string): string {

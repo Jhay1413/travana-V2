@@ -64,7 +64,7 @@ export const scraperController = {
   importPage: asyncHandler(async (req: Request, res: Response) => {
     const scope = getScope(req);
     const result = await scraperService.importFromPage(req.body, scope, scope.userId ?? undefined);
-    const message = result.created
+    const baseMessage = result.created
       ? `Created supplier "${result.supplierName}" from this page and generated its extraction spec — approve it in Supplier Scrapers.`
       : result.specRestored
         ? `Reused the saved extraction spec for "${result.supplierName}" — nothing was regenerated.`
@@ -73,6 +73,9 @@ export const scraperController = {
         : result.specNeedsReview
           ? `Imported from ${result.supplierName} using an UNAPPROVED extraction spec — check the fields, then approve it in Supplier Scrapers.`
           : `Imported deal from ${result.supplierName}`;
+    // Additive: only when the AI fallback filled something, so an import without
+    // AI help returns exactly what it always did.
+    const message = result.aiFilled.length ? `${baseMessage.replace(/\.$/, '')}. Some fields were read by AI from the page — check them.` : baseMessage;
     // Same backward-compatible shape as `scrape` above: the quote's fields stay
     // at the top level of `data` (client/src/features/quote/api/use-page-capture-import.ts
     // reads `data` as the quote directly), `validation` is additive.
@@ -92,6 +95,7 @@ export const scraperController = {
       {
         ...result.quote,
         validation: result.validation,
+        ...(result.aiFilled.length ? { aiFilled: result.aiFilled } : {}),
         ...(result.picks
           ? {
               picks: {

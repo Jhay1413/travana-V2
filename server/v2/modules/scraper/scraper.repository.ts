@@ -1,4 +1,4 @@
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { db } from '../../config/database';
 import {
   supplier_scraper,
@@ -61,6 +61,110 @@ export const scraperRepository = {
       .where(eq(supplier_scraper.id, id))
       .returning();
     return row || null;
+  },
+
+  // Writes ONLY config.repairCandidates (one UPDATE; the new value is computed from the
+  // row as locked at write time), so a concurrent write to config.extraction survives.
+  // `entries` maps field -> its full candidate list and replaces just those fields.
+  // A missing repairCandidates key is created. updated_at is deliberately NOT bumped: this is
+  // background bookkeeping, not an admin edit, and must not look like one in the admin list.
+  async upsertRepairCandidates(
+    id: string,
+    entries: Record<string, unknown[]>,
+    repaired?: { set: Record<string, unknown>; drop: string[] },
+  ): Promise<void> {
+    const cfg = supplier_scraper.config;
+    let expr = sql`COALESCE(${cfg}, '{}'::jsonb)`;
+    if (Object.keys(entries).length > 0) {
+      expr = sql`jsonb_set(${expr}, '{repairCandidates}', COALESCE(${cfg}->'repairCandidates', '{}'::jsonb) || ${JSON.stringify(entries)}::jsonb, true)`;
+    }
+    if (repaired && (Object.keys(repaired.set).length > 0 || repaired.drop.length > 0)) {
+      // Monitoring counters of auto-promoted rules: drop stale fields, then overlay updated ones.
+      expr = sql`jsonb_set(${expr}, '{repairedFields}', (COALESCE(${cfg}->'repairedFields', '{}'::jsonb) - ARRAY(SELECT jsonb_array_elements_text(${JSON.stringify(repaired.drop)}::jsonb))) || ${JSON.stringify(repaired.set)}::jsonb, true)`;
+    }
+    await db.update(supplier_scraper).set({ config: expr }).where(eq(supplier_scraper.id, id));
+  },
+
+  // Auto-promotion of a repair candidate. ONE guarded UPDATE: it jsonb_sets only
+  // config.extraction.fields.<field>, records config.repairedFields.<field>, removes
+  // config.repairCandidates.<field> and flags specNeedsReview. The WHERE requires the live
+  // rule to still equal `previousRule` (jsonb equality; SQL NULL when there was none), so a
+  // concurrent change to that field means 0 rows: returns false ("lost the race"). Nothing
+  // else under extraction (wait, constants, sections, other fields) is touched. `field` is
+  // bound as a parameter and must come from the repairable set (checked by the caller).
+  // A config with no `extraction.fields` OBJECT makes promotion a deliberate no-op (the
+  // jsonb_typeof guard below): there is no spec to repair, and jsonb_set would not create the
+  // missing parents. The new rule starts ON PROBATION (shadow-verified against the AI).
+  async promoteRepairedRule(
+    id: string,
+    args: { field: string; rule: unknown; previousRule: unknown | null; promotedAt: string },
+  ): Promise<boolean> {
+    const cfg = supplier_scraper.config;
+    const entry = {
+      promotedAt: args.promotedAt,
+      failures: 0,
+      successes: 0,
+      previousRule: args.previousRule ?? null,
+      failurePages: [],
+      failureOrgs: [],
+      probation: true,
+      agreements: 0,
+      agreementPages: [],
+      shadowRuns: 0,
+    };
+    const previousJson = args.previousRule == null ? null : JSON.stringify(args.previousRule);
+    const path = sql`ARRAY['extraction','fields',${args.field}]::text[]`;
+    const next = sql`jsonb_set(jsonb_set(jsonb_set(jsonb_set(COALESCE(${cfg}, '{}'::jsonb), ${path}, ${JSON.stringify(args.rule)}::jsonb, true), '{repairedFields}', COALESCE(${cfg}->'repairedFields', '{}'::jsonb) || ${JSON.stringify({ [args.field]: entry })}::jsonb, true), '{repairCandidates}', COALESCE(${cfg}->'repairCandidates', '{}'::jsonb) - ${args.field}::text, true), '{specNeedsReview}', 'true'::jsonb, true)`;
+    const rows = await db
+      .update(supplier_scraper)
+      .set({ config: next, updated_at: new Date() })
+      .where(
+        and(
+          eq(supplier_scraper.id, id),
+          sql`jsonb_typeof(${cfg}->'extraction'->'fields') = 'object'`,
+          sql`(${cfg}->'extraction'->'fields'->${args.field}::text) IS NOT DISTINCT FROM ${previousJson}::jsonb`,
+        ),
+      )
+      .returning({ id: supplier_scraper.id });
+    return rows.length > 0;
+  },
+
+  // Automatic rollback of a promoted rule. Guarded the same way: only when the live rule is
+  // still the ai-repaired rule being rolled back. Restores previousRule (or removes the field
+  // rule when there was none), deletes repairedFields.<field> and flags specNeedsReview. The
+  // caller-computed rejection list / rollback history for the field (max 5 hashes each) are
+  // written only when given: a rollback that does not reject leaves repairRejected untouched.
+  async rollbackRepairedRule(
+    id: string,
+    args: { field: string; liveRule: unknown; previousRule: unknown | null; rejections?: unknown[]; rollbacks?: unknown[] },
+  ): Promise<boolean> {
+    const cfg = supplier_scraper.config;
+    const path = sql`ARRAY['extraction','fields',${args.field}]::text[]`;
+    const base = sql`COALESCE(${cfg}, '{}'::jsonb)`;
+    const restored =
+      args.previousRule == null
+        ? sql`(${base} #- ${path})`
+        : sql`jsonb_set(${base}, ${path}, ${JSON.stringify(args.previousRule)}::jsonb, true)`;
+    let next = sql`jsonb_set(${restored}, '{repairedFields}', COALESCE(${cfg}->'repairedFields', '{}'::jsonb) - ${args.field}::text, true)`;
+    if (args.rejections) {
+      next = sql`jsonb_set(${next}, '{repairRejected}', COALESCE(${cfg}->'repairRejected', '{}'::jsonb) || ${JSON.stringify({ [args.field]: args.rejections })}::jsonb, true)`;
+    }
+    if (args.rollbacks) {
+      next = sql`jsonb_set(${next}, '{repairRollbacks}', COALESCE(${cfg}->'repairRollbacks', '{}'::jsonb) || ${JSON.stringify({ [args.field]: args.rollbacks })}::jsonb, true)`;
+    }
+    next = sql`jsonb_set(${next}, '{specNeedsReview}', 'true'::jsonb, true)`;
+    const rows = await db
+      .update(supplier_scraper)
+      .set({ config: next, updated_at: new Date() })
+      .where(
+        and(
+          eq(supplier_scraper.id, id),
+          sql`jsonb_typeof(${cfg}->'extraction'->'fields') = 'object'`,
+          sql`(${cfg}->'extraction'->'fields'->${args.field}::text) = ${JSON.stringify(args.liveRule)}::jsonb`,
+        ),
+      )
+      .returning({ id: supplier_scraper.id });
+    return rows.length > 0;
   },
 
   async remove(id: string): Promise<void> {

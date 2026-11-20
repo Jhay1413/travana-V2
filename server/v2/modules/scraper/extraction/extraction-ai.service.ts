@@ -68,7 +68,7 @@ export const fieldRuleSchema = z.object({
   // SYSTEM_PROMPT); they're written by deriveSpecFromPicks (picker-spec.ts)
   // when a human verifies a field by clicking it, and read back by the
   // review UI / mergePickedIntoSpec's `replaced` reporting.
-  origin: z.preprocess(nullToUndef, z.enum(['picked', 'generated']).optional()),
+  origin: z.preprocess(nullToUndef, z.enum(['picked', 'generated', 'ai-repaired']).optional()),
   verifiedValue: z.preprocess(nullToUndef, z.string().optional()),
   strategy: z.preprocess(nullToUndef, z.string().optional()),
   pickedAt: z.preprocess(nullToUndef, z.string().optional()),

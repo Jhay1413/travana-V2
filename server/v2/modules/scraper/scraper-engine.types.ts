@@ -11,7 +11,7 @@
 // small new adapter while still using this same store and resolution flow.
 
 import type { ScrapedQuoteJson } from '../easyjet/easyjet.types';
-import type { ExtractionSpec } from './extraction/extraction.types';
+import type { ExtractionSpec, RepairCandidates, RepairedFields, RepairRejected, RepairRollbacks } from './extraction/extraction.types';
 
 // Which code adapter interprets this config.
 //  • 'easyjet' — form login → JSON offers API (interception).
@@ -131,11 +131,21 @@ export interface ScraperConfig {
   // (a literal board basis, one hotel's name, one airport code), so this marks
   // them for a human read. Cleared by editing the supplier config.
   specNeedsReview?: boolean;
+  // Candidate replacement rules recorded from verified AI reads (record-only; the
+  // interpreter never reads them). Hashes only — see RepairCandidate.
+  repairCandidates?: RepairCandidates;
+  // Fields whose live rule was auto-promoted from a repair candidate, with monitoring counters.
+  repairedFields?: RepairedFields;
+  // Rolled-back auto-repairs (rule hashes only, max 5 per field): never recorded or promoted again.
+  repairRejected?: RepairRejected;
+  // Rollback history per field (hashes only), used to reject a rule that is rolled back twice.
+  repairRollbacks?: RepairRollbacks;
 }
 
 // A config resolved for a specific org + supplier, ready to run: parsed config
 // plus decrypted credentials.
 export interface ResolvedScraper {
+  id?: string; // supplier_scraper row id, when resolved from a stored row
   supplierKey: string; // stable id, e.g. "easyjet"
   supplierName: string; // display, e.g. "easyJet holidays"
   config: ScraperConfig;

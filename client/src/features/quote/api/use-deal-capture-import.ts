@@ -29,11 +29,14 @@ export function useDealCaptureImport(prepare: () => JsonImportDeps) {
   const [validation, setValidation] = useState<ImportValidation | null>(null);
   // Present only when the capture carried field-picker picks.
   const [picks, setPicks] = useState<SupplierScraperPicksResult | null>(null);
+  // Quote fields the server's AI fallback filled — listed for the agent to check.
+  const [aiFilled, setAiFilled] = useState<string[]>([]);
 
   const importCapture = (capture: CapturedPage, supplierKey: string) => {
     setIsImporting(true);
     setValidation(null);
     setPicks(null);
+    setAiFilled([]);
     pageCaptureImport.mutate(
       // Omit the key entirely when auto-detecting, rather than sending "".
       supplierKey ? { ...capture, supplierKey } : capture,
@@ -46,6 +49,7 @@ export function useDealCaptureImport(prepare: () => JsonImportDeps) {
             await handleJsonData(quoteForImport as Record<string, unknown>, prepare());
             setValidation(result.validation ?? null);
             setPicks(result.picks ?? null);
+            setAiFilled(result.aiFilled ?? []);
             // Surfaces "created supplier X / learned its spec — review it".
             if (result.message) toast({ title: "Imported", description: result.message });
           } finally {
@@ -70,7 +74,12 @@ export function useDealCaptureImport(prepare: () => JsonImportDeps) {
     isPending: pageCaptureImport.isPending,
     validation,
     picks,
-    dismissValidation: () => setValidation(null),
+    aiFilled,
+    // Errors and the AI notice share one panel and one dismiss button.
+    dismissValidation: () => {
+      setValidation(null);
+      setAiFilled([]);
+    },
     dismissPicks: () => setPicks(null),
   };
 }

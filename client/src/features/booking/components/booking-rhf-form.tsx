@@ -8,7 +8,7 @@ import type { JsonImportDeps } from "@/lib/json-import-handler";
 import { useDealCaptureImport } from "@/features/quote/api/use-deal-capture-import";
 import { DealImportFeedback } from "@/features/quote/components/sections/DealImportFeedback";
 import { useQuoteImportBar } from "@/features/quote/components/sections/quote-import-bar";
-import { hasImportErrors } from "@/features/quote/lib/import-validation";
+import { hasImportPanel } from "@/features/quote/lib/import-validation";
 import { deriveCheckIn, outboundArrivalOf } from "@/lib/check-in-time";
 import { QuoteImagesSection } from "@/features/quote/components/sections/QuoteImagesSection";
 import {
@@ -341,7 +341,7 @@ export function BookingRHFForm({
   const errorCount = collectFormErrorFields(form.formState.errors).length;
 
   const importBar = useQuoteImportBar({ onPageCaptureImport: dealImport.importCapture, pending: dealImport.isPending });
-  const hasImportFeedback = (dealImport.validation && hasImportErrors(dealImport.validation)) || !!dealImport.picks;
+  const hasImportFeedback = hasImportPanel(dealImport.validation, dealImport.aiFilled) || !!dealImport.picks;
   const has = (key: BookingSectionKey) => sectionState.some((s) => s.key === key);
 
   // ── Render ────────────────────────────────────────────────────────────────
@@ -404,6 +404,7 @@ export function BookingRHFForm({
             <DealImportFeedback
               validation={dealImport.validation}
               picks={dealImport.picks}
+              aiFilled={dealImport.aiFilled}
               onDismissValidation={dealImport.dismissValidation}
               onDismissPicks={dealImport.dismissPicks}
             />

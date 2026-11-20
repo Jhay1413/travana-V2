@@ -182,4 +182,38 @@ describe("pageCaptureImportApi.import", () => {
     expect(result.picks).toBeUndefined();
     expect(result.quote.sales_price).toBe(914.24);
   });
+
+  it('strips aiFilled off the quote JSON and returns it', async () => {
+    post.mockResolvedValueOnce({
+      data: { message: 'Imported', data: { sales_price: 914.24, aiFilled: ['sales_price', 'itinerary'] } },
+    });
+    const result = await pageCaptureImportApi.import(baseInput);
+    expect(result.aiFilled).toEqual(['sales_price', 'itinerary']);
+    expect(result.quote.aiFilled).toBeUndefined();
+    expect(result.quote.sales_price).toBe(914.24);
+  });
+
+  it('leaves aiFilled undefined when absent, empty or malformed', async () => {
+    post.mockResolvedValueOnce({ data: { message: 'Imported', data: { sales_price: 1 } } });
+    expect((await pageCaptureImportApi.import(baseInput)).aiFilled).toBeUndefined();
+    post.mockResolvedValueOnce({ data: { message: 'Imported', data: { sales_price: 1, aiFilled: [] } } });
+    expect((await pageCaptureImportApi.import(baseInput)).aiFilled).toBeUndefined();
+    post.mockResolvedValueOnce({ data: { message: 'Imported', data: { sales_price: 1, aiFilled: 'sales_price' } } });
+    const result = await pageCaptureImportApi.import(baseInput);
+    expect(result.aiFilled).toBeUndefined();
+    expect(result.quote.aiFilled).toBeUndefined();
+  });
+
+  it('keeps the picks guard when aiFilled is present', async () => {
+    post.mockResolvedValueOnce({ data: { message: 'Imported', data: { sales_price: 1, aiFilled: ['sales_price'] } } });
+    await expect(
+      pageCaptureImportApi.import({
+        ...baseInput,
+        picked: [
+          { field: 'sales_price', value: '1', textIndex: 0, lineIndex: 0, linesBefore: [], linesAfter: [],
+            occurrenceIndex: 0, occurrenceCount: 1, tag: 'SPAN', ancestorTags: [], siblingIndex: 0 },
+        ],
+      }),
+    ).rejects.toThrow(/didn't confirm applying them/i);
+  });
 });

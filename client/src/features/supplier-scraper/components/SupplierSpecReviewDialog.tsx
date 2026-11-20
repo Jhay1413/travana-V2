@@ -11,6 +11,8 @@ import {
 import { useToast } from "@/hooks/use-toast";
 import { useApproveSupplierSpec, useUpdateSupplierScraper } from "../api/use-supplier-scrapers";
 import type { SupplierScraper } from "../types";
+import { RepairCandidatesList } from "./RepairCandidatesList";
+import { RepairedFieldsList } from "./RepairedFieldsList";
 
 interface FieldRule {
   from?: string;
@@ -26,7 +28,7 @@ interface FieldRule {
   // carries none of this, and every check below treats that absence as
   // "unknown provenance", not as "generated" — so an older spec renders
   // exactly as it did before this metadata existed.
-  origin?: "picked" | "generated";
+  origin?: "picked" | "generated" | "ai-repaired";
   verifiedValue?: string;
   strategy?: string;
   pickedAt?: string;
@@ -264,6 +266,14 @@ export function SupplierSpecReviewDialog({ scraper, onOpenChange }: SupplierSpec
                             <HelpCircle className="h-3 w-3" /> Unverified
                           </span>
                         )}
+                        {rule.origin === "ai-repaired" && (
+                          <span
+                            className="flex w-fit items-center gap-1 rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-700"
+                            title="Promoted automatically from a repair candidate after validation; rolled back automatically if it keeps failing."
+                          >
+                            <HelpCircle className="h-3 w-3" /> Auto-repaired
+                          </span>
+                        )}
                         {rule.origin == null && <span className="text-black/25">—</span>}
                       </div>
                     )}
@@ -281,6 +291,10 @@ export function SupplierSpecReviewDialog({ scraper, onOpenChange }: SupplierSpec
                 ))}
               </div>
             </div>
+
+            <RepairedFieldsList config={scraper?.config} />
+
+            <RepairCandidatesList config={scraper?.config} />
 
             <button
               type="button"

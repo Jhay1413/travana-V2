@@ -20,7 +20,7 @@ import {
 } from "@/features/quote/lib/form-images";
 import { QuoteExtrasSection } from "@/features/quote/components/quote-extras-section";
 import { useQuoteImportBar } from "@/features/quote/components/sections/quote-import-bar";
-import { hasImportErrors } from "@/features/quote/lib/import-validation";
+import { hasImportPanel } from "@/features/quote/lib/import-validation";
 import {
   holidayKindFromName,
   quoteSectionState,
@@ -389,7 +389,7 @@ export function QuoteRHFForm({
   const errorCount = collectFormErrorFields(form.formState.errors).length;
 
   const importBar = useQuoteImportBar({ onPageCaptureImport: dealImport.importCapture, pending: dealImport.isPending });
-  const hasImportFeedback = (dealImport.validation && hasImportErrors(dealImport.validation)) || !!dealImport.picks;
+  const hasImportFeedback = hasImportPanel(dealImport.validation, dealImport.aiFilled) || !!dealImport.picks;
   const has = (key: QuoteSectionKey) => sectionState.some((s) => s.key === key);
 
   // ── Render ────────────────────────────────────────────────────────────────
@@ -441,6 +441,7 @@ export function QuoteRHFForm({
             <DealImportFeedback
               validation={dealImport.validation}
               picks={dealImport.picks}
+              aiFilled={dealImport.aiFilled}
               onDismissValidation={dealImport.dismissValidation}
               onDismissPicks={dealImport.dismissPicks}
             />
