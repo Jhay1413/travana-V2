@@ -63,27 +63,37 @@ export function MarketingHeader({ page }: { page: MarketingPage }) {
             <span style={{ fontFamily: "Montserrat, sans-serif", fontWeight: 700, letterSpacing: "0.28em", fontSize: "16px" }}>TRAVANA</span>
           </MarketingLink>
           <nav aria-label="Main" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "2px", flex: "1 1 420px" }}>
-            {/* The design's "THE HUB · For agents · For tour operators" group was removed on request (29 Nov). */}
+            {/*
+              The design's "THE HUB · For agents · For tour operators" group was removed on request (29 Nov), and its
+              "PLATFORM · For agencies · Pricing" group became "PLATFORM FOR: Agencies | Agents" (30 Nov). Pricing sits beside it.
+            */}
             <span style={GROUP_STYLE}>
-              <span style={{ ...GROUP_LABEL_STYLE, color: "#7DD3FC" }}>PLATFORM</span>
+              <span style={{ ...GROUP_LABEL_STYLE, color: "#7DD3FC" }}>PLATFORM FOR:</span>
               <MarketingLink
                 className="nl"
                 href={MARKETING_LINKS.platform}
                 data-testid="marketing-nav-platform"
                 {...(page === "platform" ? { "aria-current": "page" as const, style: ACTIVE_LINK_STYLE } : {})}
               >
-                For agencies
+                Agencies
               </MarketingLink>
-              <MarketingLink
-                className="nl"
-                href={MARKETING_LINKS.pricing}
-                data-testid="marketing-nav-pricing"
-                {...(page === "pricing" ? { "aria-current": "page" as const, style: ACTIVE_LINK_STYLE } : {})}
-              >
-                Pricing
+              <span aria-hidden="true" style={{ color: "rgba(255,255,255,0.35)" }}>
+                |
+              </span>
+              <MarketingLink className="nl" href={MARKETING_LINKS.hubAgents} data-testid="marketing-nav-agents">
+                Agents
               </MarketingLink>
             </span>
-            <MarketingLink className="nl" href={MARKETING_LINKS.story} style={{ marginLeft: "8px" }}>
+            <MarketingLink
+              className="nl"
+              href={MARKETING_LINKS.pricing}
+              data-testid="marketing-nav-pricing"
+              style={{ marginLeft: "8px", ...(page === "pricing" ? ACTIVE_LINK_STYLE : {}) }}
+              {...(page === "pricing" ? { "aria-current": "page" as const } : {})}
+            >
+              Pricing
+            </MarketingLink>
+            <MarketingLink className="nl" href={MARKETING_LINKS.story}>
               Our story
             </MarketingLink>
           </nav>
