@@ -144,6 +144,10 @@
 :where(.marketing-site) .mh .mh-actions {
   flex-wrap: wrap;
 }
+/* Breathing room between the Hub group and the Platform group. */
+:where(.marketing-site) .mh .mh-group + .mh-group {
+  margin-left: 14px;
+}
 :where(.marketing-site) .mh .nl {
   padding: 10px 7px;
   font-size: 13px;
