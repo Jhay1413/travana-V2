@@ -155,6 +155,10 @@ function isImportValidation(value: unknown): value is ImportValidation {
   );
 }
 
+function isStringArray(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((v) => typeof v === "string");
+}
+
 function isPicksResult(value: unknown): value is SupplierScraperPicksResult {
   if (!value || typeof value !== "object") return false;
   const v = value as { applied?: unknown; problems?: unknown; preserved?: unknown };
@@ -175,6 +179,9 @@ export interface PageCaptureImportResult {
   // Same shape POST /scrapers/picks returns, so SupplierScraperPicksResultView
   // (features/supplier-scraper) can render either path.
   picks?: SupplierScraperPicksResult;
+  // Quote field names the server's AI fallback filled (already verified and
+  // present in `quote` like any other field). Absent when AI filled nothing.
+  aiFilled?: string[];
 }
 
 export const pageCaptureImportApi = {
@@ -192,6 +199,8 @@ export const pageCaptureImportApi = {
     delete payload.validation;
     const picks = payload.picks;
     delete payload.picks;
+    const aiFilled = payload.aiFilled;
+    delete payload.aiFilled;
 
     // Silent-discard guard (the whole reason this file's fields exist): if
     // THIS request carried picks but the response comes back with no `picks`
@@ -213,6 +222,7 @@ export const pageCaptureImportApi = {
       message: envelope?.message ?? "",
       validation: isImportValidation(validation) ? validation : undefined,
       picks: isPicksResult(picks) ? picks : undefined,
+      aiFilled: isStringArray(aiFilled) && aiFilled.length > 0 ? aiFilled : undefined,
     };
   },
 };

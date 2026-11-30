@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { ImportValidation } from "@/features/quote/api/use-page-capture-import";
 import {
+  aiFilledLabels,
   describeImportIssue,
   fieldLabel,
   getImportErrors,
   getMoneyFieldsNeedingAttention,
   hasImportErrors,
+  hasImportPanel,
   withMoneyFieldsQuarantined,
 } from "./import-validation";
 
@@ -146,5 +148,39 @@ describe("import panel visibility (errors only)", () => {
     expect(shown).toHaveLength(1);
     expect(shown[0].level).toBe("error");
     expect(shown[0].fieldLabel).toBe("Sales price");
+  });
+});
+
+describe('AI-read field labels', () => {
+  const names = ['sales_price','price_per_person','travel_date','cruise_date','no_of_nights','accommodation','board_basis','room_type','departure_airport_name','departure_airport','arrival_airport_name','country','destination','resort','cruise_line','ship_name','cruise_title','cabin_type','embarkation','debarkation','itinerary'];
+
+  it('labels every AI-fillable field name (none fall back to the raw key)', () => {
+    for (const n of names) expect(fieldLabel(n)).not.toBe(n);
+    expect(fieldLabel('cabin_type')).toBe('Cabin type');
+    expect(fieldLabel('itinerary')).toBe('Itinerary');
+  });
+
+  it('shows one date label when both travel_date and cruise_date are listed', () => {
+    expect(aiFilledLabels(['travel_date', 'cruise_date', 'sales_price'])).toEqual(['Travel date', 'Sales price']);
+    expect(aiFilledLabels(['cruise_date'])).toEqual(['Cruise date']);
+  });
+
+  it('lists names that share a label once and falls back to the raw name when unknown', () => {
+    expect(aiFilledLabels(['departure_airport', 'departure_airport_name'])).toEqual(['Departure airport']);
+    expect(aiFilledLabels(['some_new_field'])).toEqual(['some_new_field']);
+  });
+
+  it('returns nothing for absent or empty input', () => {
+    expect(aiFilledLabels(undefined)).toEqual([]);
+    expect(aiFilledLabels(null)).toEqual([]);
+    expect(aiFilledLabels([])).toEqual([]);
+  });
+
+  it('shows the panel for errors OR AI-filled fields', () => {
+    const err = { level: 'error' as const, code: 'PRICE_ZERO', message: 'e', field: 'sales_price' };
+    expect(hasImportPanel(null, undefined)).toBe(false);
+    expect(hasImportPanel(validation([]), [])).toBe(false);
+    expect(hasImportPanel(null, ['sales_price'])).toBe(true);
+    expect(hasImportPanel(validation([err]), undefined)).toBe(true);
   });
 });

@@ -107,7 +107,7 @@ export const flightExtractionAiService = {
       // A fixed direction is authoritative: the model cannot move a leg to the other direction.
       return context.direction ? parsed.data.legs.map((l) => ({ ...l, direction: context.direction as 'outbound' | 'return' })) : parsed.data.legs;
     } catch (err) {
-      console.error('[scraper] flight AI extraction failed (parser result kept):', err instanceof Error ? err.message : err);
+      console.error('[scraper] flight AI extraction failed (parser result kept):', err instanceof Error ? err.name : 'error');
       return [];
     }
   },
@@ -148,7 +148,7 @@ export const flightExtractionAiService = {
       quote.flights = verified;
       return true;
     } catch (err) {
-      console.error('[scraper] flight AI fallback failed (parser result kept):', err instanceof Error ? err.message : err);
+      console.error('[scraper] flight AI fallback failed (parser result kept):', err instanceof Error ? err.name : 'error');
       return false;
     }
   },
@@ -184,7 +184,7 @@ export const flightExtractionAiService = {
         quote.flights = direction === 'outbound' ? [...verified, ...others] : [...others, ...verified];
         changed = true;
       } catch (err) {
-        console.error(`[scraper] ${direction} flights AI fallback failed (parser result kept):`, err instanceof Error ? err.message : err);
+        console.error(`[scraper] ${direction} flights AI fallback failed (parser result kept):`, err instanceof Error ? err.name : 'error');
       }
     }
     return changed;

@@ -160,3 +160,50 @@ test.describe("Import Deal validation panel (errors only)", () => {
     await expect(panel).not.toContainText("Nights");
   });
 });
+
+test.describe("Import Deal AI-read notice", () => {
+  const err = { level: "error", code: "PRICE_PARTY_MISMATCH", message: "Prices disagree", field: "sales_price" };
+
+  async function importWithAi(
+    page: Page,
+    extra: { aiFilled?: string[]; validation?: { level: string; issues: Array<{ level: string }> } },
+  ): Promise<Locator> {
+    const agency = await seedDealsAgency();
+    await signIn(page, agency.agentEmail);
+    await fakeCapture(page);
+    // Registered after fakeCapture, so this route wins: the response carries the additive aiFilled key.
+    await page.route("**/api/v2/scrapers/import-page", (route) =>
+      route.fulfill({ json: { success: true, message: "", data: { ...DEAL, ...extra } } }));
+    const drawer = await openDrawer(page, "quote");
+    await drawer.getByRole("button", { name: "Import Deal" }).click();
+    await expect(drawer.getByTestId("input-drawer-title")).toHaveValue("Imported Sunny Break");
+    return drawer;
+  }
+
+  test("aiFilled shows the check-before-saving notice with the field labels, and the AI-read price still fills the form", async ({ page }) => {
+    const drawer = await importWithAi(page, { aiFilled: ["sales_price", "travel_date", "cruise_date", "itinerary"] });
+    const notice = drawer.getByTestId("import-ai-filled");
+    await expect(notice).toBeVisible();
+    await expect(notice).toContainText("Read by AI from the page — check before saving:");
+    await expect(notice).toContainText("Sales price");
+    await expect(notice).toContainText("Itinerary");
+    await expect(notice).toContainText("Travel date");
+    await expect(notice).not.toContainText("Cruise date"); // both date keys listed -> one label
+    await expect(drawer.getByTestId("drawer-costing-price")).toHaveValue("2400");
+  });
+
+  test("no aiFilled key: no AI block and no panel", async ({ page }) => {
+    const drawer = await importWithAi(page, {});
+    await expect(drawer.getByTestId("import-ai-filled")).toHaveCount(0);
+    await expect(drawer.getByTestId("import-validation-panel")).toHaveCount(0);
+  });
+
+  test("errors and the AI block render together, and dismissing clears both", async ({ page }) => {
+    const drawer = await importWithAi(page, { aiFilled: ["accommodation"], validation: { level: "error", issues: [err] } });
+    const panel = drawer.getByTestId("import-validation-panel");
+    await expect(panel).toContainText("Sales price");
+    await expect(panel.getByTestId("import-ai-filled")).toContainText("Accommodation");
+    await panel.getByRole("button", { name: "Dismiss import errors" }).click();
+    await expect(drawer.getByTestId("import-validation-panel")).toHaveCount(0);
+  });
+});

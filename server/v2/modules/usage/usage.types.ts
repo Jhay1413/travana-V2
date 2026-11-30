@@ -12,6 +12,7 @@ export type AiUsageFeature =
   | "scraper_flights"
   | "scraper_itinerary"
   | "scraper_geo"
+  | "scraper_fields"
   | "social_post"
   | "image_upscale"
   | "embedding"

@@ -80,7 +80,7 @@ export const itineraryExtractionAiService = {
       const parsed = responseSchema.safeParse(JSON.parse(raw));
       return parsed.success ? parsed.data.days : [];
     } catch (err) {
-      console.error('[scraper] itinerary AI extraction failed (parser result kept):', err instanceof Error ? err.message : err);
+      console.error('[scraper] itinerary AI extraction failed (parser result kept):', err instanceof Error ? err.name : 'error');
       return [];
     }
   },
@@ -92,6 +92,26 @@ export const itineraryExtractionAiService = {
    */
   needsFallback(spec: ExtractionSpec, section: ItinerarySectionInfo | null): section is ItinerarySectionInfo & { text: string } {
     return !!spec.itinerarySection && !!section?.found && !!section.text && !section.parsedFromSection;
+  },
+
+  /**
+   * Verifies AI days against the text they were read from and, when any survive,
+   * writes them to quote.itinerary. The disembarkation port follows the new last
+   * port when it was blank or derived from the old itinerary. Shared by the picked
+   * section refiner below and the generic AI field fallback. Returns true when
+   * quote.itinerary was replaced.
+   */
+  applyVerifiedItinerary(quote: ScrapedQuoteJson, days: AiItineraryDay[], sourceText: string): boolean {
+    const rows = verifyAiItinerary(days, sourceText);
+    if (rows.length === 0) return false;
+
+    const previousLast = quote.itinerary?.[quote.itinerary.length - 1]?.description ?? '';
+    quote.itinerary = rows;
+    if (!quote.debarkation || quote.debarkation === previousLast) {
+      const lastPort = [...rows].reverse().find((r) => r.description !== 'At sea');
+      quote.debarkation = lastPort?.description ?? rows[rows.length - 1].description;
+    }
+    return true;
   },
 
   /**
@@ -111,18 +131,9 @@ export const itineraryExtractionAiService = {
       if (!quote.cruise_line || !this.needsFallback(spec, section)) return false;
       const days = await this.extractItineraryFromSection(section.text, context.supplierName, context.orgId);
       if (days.length === 0) return false;
-      const rows = verifyAiItinerary(days, section.text);
-      if (rows.length === 0) return false;
-
-      const previousLast = quote.itinerary?.[quote.itinerary.length - 1]?.description ?? '';
-      quote.itinerary = rows;
-      if (!quote.debarkation || quote.debarkation === previousLast) {
-        const lastPort = [...rows].reverse().find((r) => r.description !== 'At sea');
-        quote.debarkation = lastPort?.description ?? rows[rows.length - 1].description;
-      }
-      return true;
+      return this.applyVerifiedItinerary(quote, days, section.text);
     } catch (err) {
-      console.error('[scraper] itinerary AI fallback failed (parser result kept):', err instanceof Error ? err.message : err);
+      console.error('[scraper] itinerary AI fallback failed (parser result kept):', err instanceof Error ? err.name : 'error');
       return false;
     }
   },

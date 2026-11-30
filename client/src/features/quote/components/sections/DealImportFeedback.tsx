@@ -1,12 +1,14 @@
 import { X } from "lucide-react";
 import type { ImportValidation } from "@/features/quote/api/use-page-capture-import";
 import { ImportValidationPanel } from "@/features/quote/components/sections/ImportValidationPanel";
-import { hasImportErrors } from "@/features/quote/lib/import-validation";
+import { hasImportPanel } from "@/features/quote/lib/import-validation";
 import { SupplierScraperPicksResultView, type SupplierScraperPicksResult } from "@/features/supplier-scraper";
 
 interface DealImportFeedbackProps {
   validation: ImportValidation | null;
   picks: SupplierScraperPicksResult | null;
+  /** Quote field names the AI fallback filled — listed for the agent to check. */
+  aiFilled?: readonly string[];
   onDismissValidation: () => void;
   onDismissPicks: () => void;
   /** Extra top margin, for the drawer layout where these sit under the import row. */
@@ -21,6 +23,7 @@ interface DealImportFeedbackProps {
 export function DealImportFeedback({
   validation,
   picks,
+  aiFilled = [],
   onDismissValidation,
   onDismissPicks,
   spaced = false,
@@ -28,9 +31,9 @@ export function DealImportFeedback({
   const gap = spaced ? "mt-3" : "";
   return (
     <>
-      {validation && hasImportErrors(validation) && (
+      {hasImportPanel(validation, aiFilled) && (
         <div className={gap}>
-          <ImportValidationPanel validation={validation} onDismiss={onDismissValidation} />
+          <ImportValidationPanel validation={validation} aiFilled={aiFilled} onDismiss={onDismissValidation} />
         </div>
       )}
       {picks && (

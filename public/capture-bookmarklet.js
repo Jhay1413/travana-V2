@@ -4,8 +4,8 @@
  * The user is already logged into the supplier in their OWN browser, so this
  * runs with a real session in a real browser: no credentials on our servers, no
  * proxy, no bot protection to defeat. It copies the rendered page to the
- * clipboard; the user pastes it into Travana's "Capture from supplier page"
- * dialog, which posts it to POST /api/v2/scrapers/import-page.
+ * clipboard; Travana's "Import Deal" button reads it
+ * from the clipboard and posts it to POST /api/v2/scrapers/import-page.
  *
  * Clipboard (rather than a direct cross-origin POST) keeps this dependency-free:
  * no CORS config, no SameSite=None cookies, no extension to install or review.
@@ -30,13 +30,40 @@
   // Bump on every change. Shown in the capture alert so it's obvious which
   // version is actually installed in the bookmarks bar — an old bookmarklet
   // silently producing old-shaped captures is otherwise impossible to spot.
-  var VERSION = 'v18';
-  var MAX_TEXT = 400000;
+  var VERSION = 'v19';
+  // v19 shrinks what is SENT (the server reads only the first 40k of text and
+  // 200k of deepText anyway). Scanning limits stay generous; sending is capped.
+  var MAX_TEXT = 120000;
   // deepText() walks hidden nodes and pierces shadow roots, so on a large page
   // it can be far bigger than `text` once every collapsed panel, inactive tab
   // and pre-rendered alternative is included. Capped the same way `text` is,
   // for the same reason: a huge page can't be allowed to blow the payload up.
-  var MAX_DEEP_TEXT = 400000;
+  var MAX_DEEP_TEXT = 120000;
+  // deepText is only SENT when `text` is thin, or when it holds real hidden
+  // travel content (see deepTextToSend).
+  var THIN_TEXT = 20000;
+  // Hidden-only content counts as travel content when it totals at least
+  // HIDDEN_MIN_CHARS AND at least HIDDEN_MIN_SIGNAL_LINES distinct hidden-only
+  // lines match TRAVEL_SIGNALS (\bport\b so 'support'/'report' menu noise does not).
+  var HIDDEN_MIN_CHARS = 300;
+  var HIDDEN_MIN_SIGNAL_LINES = 3;
+  // Bounds on the work: substring checks against `text`, and lines scanned.
+  var MAX_SUBSTRING_CHECKS = 1500;
+  var MAX_DEEP_LINES = 20000;
+  var TRAVEL_SIGNALS = /\bday\s*\d|\bports?\b|depart|arriv|\d{1,2}:\d{2}|\bnights?\b|itinerary/i;
+  // apiJson is only sent when it looks like deal data, and is pruned/omitted
+  // when large.
+  var MIN_JSON_SCORE = 70;
+  var DEAL_JSON = /price|total|departure|itinerary|hotel|ship|cabin|offers|ecommerce|packagedata|accommodation|address/i;
+  // Blobs the page itself names as booking/state data (jsondata, __NEXT_DATA__,
+  // initial/preloaded state) skip the deal-regex gate: seed specs' jsonPath rules rely on them.
+  var TRUSTED_JSON_SCORE = 85;
+  var MAX_IMAGE_ARRAY = 200;
+  var IMAGE_URL = /^https?:\/\/[^\s"']+\.(?:jpe?g|png|webp|avif)(?:\?|$)/i;
+  var MAX_SEND_JSON = 300000;
+  var PRUNE_DEPTH = 12;
+  var PRUNE_ARRAY = 25;
+  var PRUNE_STRING = 2000;
   var MAX_IMAGES = 300;
   var MAX_HEADINGS = 12;
   // Booking records are big. Scan generously and only cap what we actually send.
@@ -73,6 +100,8 @@
       }
       if (node.nodeType !== 1 && node.nodeType !== 11) return; // element / fragment
       if (/^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE)$/.test(node.nodeName)) return;
+      // The picker's own (hidden-on-Done) panel is not page content.
+      if (node.nodeType === 1 && node.hasAttribute && node.hasAttribute(UI_ATTR)) return;
       if (node.shadowRoot) walk(node.shadowRoot); // pierce open shadow roots
       for (var i = 0; i < node.childNodes.length; i++) walk(node.childNodes[i]);
     }
@@ -140,6 +169,9 @@
 
       // Prefer blobs that actually look like a booking record.
       if (/"?flights?"?\s*[:=]|departureairport|arrivalairport|itinerary/i.test(body)) score += 30;
+      // Only blobs that rank well AND read like deal data are worth sending
+      // (scores: 100 jsondata ... 70 typed JSON, or bare JSON that mentions flights).
+      if (score < MIN_JSON_SCORE || (score < TRUSTED_JSON_SCORE && !DEAL_JSON.test(body))) continue;
       scored.push({ score: score, body: body });
     }
     scored.sort(function (a, b) {
@@ -155,12 +187,91 @@
       if (end <= start) continue;
       try {
         var parsed = JSON.parse(raw.slice(start, end + 1));
-        if (parsed && typeof parsed === 'object') return parsed;
+        if (parsed && typeof parsed === 'object') return sizeLimitedJson(parsed);
       } catch (e) {
         /* not JSON after all — try the next candidate */
       }
     }
     return null;
+  }
+
+  // Depth-limited copy: arrays keep their first PRUNE_ARRAY items, oversized
+  // strings are dropped (omitted from objects / arrays), nesting stops at depth.
+  function pruneJson(value, depth) {
+    if (typeof value === 'string') return value.length > PRUNE_STRING ? undefined : value;
+    if (value === null || typeof value !== 'object') return value;
+    if (depth >= PRUNE_DEPTH) return undefined;
+    var out;
+    if (Array.isArray(value)) {
+      out = [];
+      // Galleries (arrays of image URLs) keep far more: the interpreter reads
+      // hero images from them via imageJsonPaths.
+      var cap = typeof value[0] === 'string' && IMAGE_URL.test(value[0]) ? MAX_IMAGE_ARRAY : PRUNE_ARRAY;
+      for (var i = 0; i < value.length && out.length < cap; i++) {
+        var item = pruneJson(value[i], depth + 1);
+        if (item !== undefined) out.push(item);
+      }
+      return out;
+    }
+    out = {};
+    for (var key in value) {
+      if (!Object.prototype.hasOwnProperty.call(value, key)) continue;
+      var v = pruneJson(value[key], depth + 1);
+      if (v !== undefined) out[key] = v;
+    }
+    return out;
+  }
+
+  // Returns the blob as-is when small, a pruned copy when large, or null when
+  // even the pruned copy is still too big to be worth sending.
+  function sizeLimitedJson(parsed) {
+    try {
+      if (JSON.stringify(parsed).length <= MAX_SEND_JSON) return parsed;
+      var pruned = pruneJson(parsed, 0);
+      if (pruned && JSON.stringify(pruned).length <= MAX_SEND_JSON) return pruned;
+    } catch (e) {
+      /* unserialisable — omit */
+    }
+    return null;
+  }
+
+  // deepText is computed locally every time (hiddenFlightsText needs it), but
+  // only SENT when it adds something the visible `text` lacks: when text is
+  // thin, or when the hidden-only lines are substantial and look like travel
+  // content (a collapsed itinerary drawer, closed flight panel...). `text` here
+  // is the exact string being sent. The field picker only ever reads `text`,
+  // so omitting deepText cannot affect a pick.
+  function deepTextToSend(deep, text) {
+    if (!deep) return undefined;
+    if (text.length < THIN_TEXT) return deep.slice(0, MAX_DEEP_TEXT);
+    var seen = {};
+    var tl = text.split('\n');
+    for (var i = 0; i < tl.length; i++) seen[tl[i].trim()] = 1;
+    var flat = null; // built lazily: only needed when an exact line match fails
+    var lines = deep.split('\n');
+    var hiddenChars = 0;
+    var signalLines = {};
+    var signalCount = 0;
+    var subChecks = 0;
+    for (var j = 0; j < lines.length && j < MAX_DEEP_LINES; j++) {
+      var line = lines[j].trim();
+      if (line.length < 3 || seen[line]) continue;
+      // innerText can join several text nodes onto one line, so an exact miss
+      // may still be visible text. Substring-check, but only a bounded number
+      // of times; past the budget a miss is treated as hidden-only.
+      if (subChecks < MAX_SUBSTRING_CHECKS) {
+        subChecks++;
+        if (flat === null) flat = text.replace(/\s+/g, ' ');
+        if (flat.indexOf(line) >= 0) continue;
+      }
+      hiddenChars += line.length;
+      if (!signalLines[line] && TRAVEL_SIGNALS.test(line)) {
+        signalLines[line] = 1;
+        signalCount++;
+      }
+      if (hiddenChars >= HIDDEN_MIN_CHARS && signalCount >= HIDDEN_MIN_SIGNAL_LINES) return deep.slice(0, MAX_DEEP_TEXT);
+    }
+    return undefined;
   }
 
   // The page's own headings, in document order.
@@ -802,10 +913,11 @@
     // walk is wasted work now that unfurlPanels() (see runInstantCapture /
     // startPicker's onDone) means there is more DOM under `text` than before.
     var deep = deepText(document.body);
+    var text = (document.body ? document.body.innerText || '' : '').slice(0, MAX_TEXT);
     return {
       url: location.href,
       title: document.title,
-      text: (document.body ? document.body.innerText || '' : '').slice(0, MAX_TEXT),
+      text: text,
       // A SEPARATE field, deliberately never merged into `text`. deepText
       // also surfaces inactive tab panels, other cabin grades and
       // pre-rendered alternatives a supplier's page never shows all at
@@ -817,7 +929,7 @@
       // sits nearest the top of the page rather than an arbitrary cut —
       // finding "the main content region" generically, across arbitrary
       // supplier markup, isn't cheap enough to be worth doing here.
-      deepText: deep.slice(0, MAX_DEEP_TEXT),
+      deepText: deepTextToSend(deep, text),
       images: images,
       // Index-aligned with `images`: where each one sits in the page, so a spec
       // can keep the property gallery and drop the room-card carousels.
@@ -848,7 +960,7 @@
         '\nFlight text: ' +
         (payload.flightsText ? 'found' : 'not found');
       if (payload.picked) msg += '\nFields mapped: ' + payload.picked.length;
-      msg += '\n\nGo to the quote form → Capture from supplier page → paste.';
+      msg += '\n\nNow click Import Deal in Travana.';
       alert(msg);
       if (onDone) onDone();
     }

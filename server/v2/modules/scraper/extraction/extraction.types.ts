@@ -50,7 +50,7 @@ export interface FieldRule {
   // behaviour. A spec stored before these existed simply has them undefined,
   // which is indistinguishable from 'generated' — exactly the backwards
   // compatibility this needs.
-  origin?: 'picked' | 'generated'; // 'picked' = a human clicked the element and it verified; 'generated' = the AI wrote it from one example page
+  origin?: 'picked' | 'generated' | 'ai-repaired'; // 'ai-repaired' = a candidate replacement derived from a verified AI read (never written into `extraction` yet); 'picked' = a human clicked the element and it verified; 'generated' = the AI wrote it from one example page
   verifiedValue?: string; // the exact value the agent's click reproduced at pick time (deriveSpecFromPicks only stores a rule that verifies against it)
   strategy?: string; // which derivation strategy produced this rule (see DerivationStrategy in picker-spec.ts) — 'url-param' | 'label-anchored' | 'heading-position' | 'title-prefix' | 'title-segment' | 'url-path-slug' | 'value-pattern-line' | 'line-offset'
   pickedAt?: string; // ISO timestamp of when the pick was made
@@ -165,3 +165,60 @@ export interface ExtractionSpec {
   // in a "Similar cruises" list elsewhere on the page can't leak in.
   itinerarySection?: PickedSectionSpec;
 }
+
+// ─── AI repair candidates (config.repairCandidates) ──────────────────────────
+// Candidate replacement rules derived from verified AI reads. RECORD-ONLY: nothing
+// here is ever read by the interpreter. The config is readable by every tenant, so a
+// candidate holds NO page values and NO raw identifiers: captureKeys / orgKeys are
+// truncated HMAC hashes (capture host+path, org id), never the raw strings.
+export interface RepairCandidate {
+  rule: FieldRule; // origin 'ai-repaired', no verifiedValue
+  strategy: string;
+  confirmations: number;
+  misses: number;
+  captureKeys: string[]; // max 10
+  orgKeys: string[]; // max 10
+  // Misses are de-duplicated like confirmations: once per capture+org pair (hashes, max 10).
+  missCaptureKeys?: string[];
+  missOrgKeys?: string[];
+  firstSeenAt: string;
+  lastSeenAt: string;
+}
+// field name -> up to 3 candidates
+export type RepairCandidates = Record<string, RepairCandidate[]>;
+
+// ─── Auto-promoted repairs (config.repairedFields / config.repairRejected) ───
+// A repair candidate that met the promotion thresholds and passed fresh system validation
+// is written into extraction.fields[<field>] (origin 'ai-repaired') and monitored here.
+// No page data: rules only.
+export interface RepairedField {
+  promotedAt: string;
+  failures: number; // consecutive, each from a DIFFERENT canonical page
+  successes: number;
+  previousRule: FieldRule | null; // the live rule that was replaced (null = there was none)
+  // Hashed canonical page / org keys behind the current failure streak (max 10 each).
+  failurePages?: string[];
+  failureOrgs?: string[];
+  // Probation: while true the field is shadow-verified against the AI on later imports.
+  probation?: boolean;
+  agreements?: number; // AI value equal to the rule's value, one per distinct page
+  agreementPages?: string[]; // hashed canonical page keys, max 10
+  shadowRuns?: number; // imports where the AI was actually asked about this field
+}
+export type RepairedFields = Record<string, RepairedField>;
+
+// Rules rolled back after failing; identified by an HMAC hash of the rule, never the rule text.
+export interface RepairRejection {
+  ruleHash: string;
+  rolledBackAt: string;
+}
+export type RepairRejected = Record<string, RepairRejection[]>;
+// One rollback of a rule (hashes only). `orgKeys` = the failure orgs behind it (so a repeat by the
+// SAME org is never a "second" rollback); `unproven` = an unproven probation, not a failure.
+export interface RepairRollbackRecord extends RepairRejection {
+  orgKeys?: string[];
+  unproven?: boolean;
+}
+// Rollback history per field (max 5). Pauses re-promotion after MAX_ROLLBACKS_PER_RULE; a rollback
+// by a different org than an earlier one rejects the rule.
+export type RepairRollbacks = Record<string, RepairRollbackRecord[]>;
