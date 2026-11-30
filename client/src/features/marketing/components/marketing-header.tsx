@@ -54,7 +54,7 @@ export function MarketingHeader({ page }: { page: MarketingPage }) {
   return (
     <>
       <header style={{ background: "#012C5F", color: "#FFFFFF", borderBottom: "1px solid rgba(255,255,255,0.08)" }}>
-        <div className="wrap" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "12px 20px", minHeight: "76px" }}>
+        <div className="wrap mh" style={{ display: "flex", alignItems: "center", minHeight: "76px" }}>
           <MarketingLink
             href={MARKETING_LINKS.home}
             data-testid="marketing-logo"
@@ -63,14 +63,14 @@ export function MarketingHeader({ page }: { page: MarketingPage }) {
             <img src={MARKETING_LOGO_SRC} alt="" style={{ height: "30px", width: "auto" }} />
             <span style={{ fontFamily: "Montserrat, sans-serif", fontWeight: 700, letterSpacing: "0.28em", fontSize: "16px" }}>TRAVANA</span>
           </MarketingLink>
-          <nav aria-label="Main" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "2px", flex: "1 1 420px" }}>
+          <nav aria-label="Main" className="mh-nav" style={{ display: "flex", alignItems: "center", gap: "2px" }}>
             {/*
               The design's two groups, reworded on request (30 Nov): "THE HUB: Agents | Tour Operators" and
               "PLATFORM FOR: Agencies | Agents". The Hub links open the Hub's own site; the Platform "Agents" link
               stays on this site. Pricing sits beside the groups.
             */}
-            <span style={GROUP_STYLE}>
-              <span style={{ ...GROUP_LABEL_STYLE, color: "#F2A766" }}>THE HUB:</span>
+            <span className="mh-group" style={GROUP_STYLE}>
+              <span className="mh-label" style={{ ...GROUP_LABEL_STYLE, color: "#F2A766" }}>THE HUB:</span>
               <MarketingLink className="nl" href={MARKETING_LINKS.hubAgents} data-testid="marketing-nav-hub-agents">
                 Agents
               </MarketingLink>
@@ -81,8 +81,8 @@ export function MarketingHeader({ page }: { page: MarketingPage }) {
                 Tour Operators
               </MarketingLink>
             </span>
-            <span style={GROUP_STYLE}>
-              <span style={{ ...GROUP_LABEL_STYLE, color: "#7DD3FC" }}>PLATFORM FOR:</span>
+            <span className="mh-group" style={GROUP_STYLE}>
+              <span className="mh-label" style={{ ...GROUP_LABEL_STYLE, color: "#7DD3FC" }}>PLATFORM FOR:</span>
               <MarketingLink
                 className="nl"
                 href={MARKETING_LINKS.platform}
@@ -102,7 +102,7 @@ export function MarketingHeader({ page }: { page: MarketingPage }) {
               className="nl"
               href={MARKETING_LINKS.pricing}
               data-testid="marketing-nav-pricing"
-              style={{ marginLeft: "8px", ...(page === "pricing" ? ACTIVE_LINK_STYLE : {}) }}
+              style={{ marginLeft: "4px", ...(page === "pricing" ? ACTIVE_LINK_STYLE : {}) }}
               {...(page === "pricing" ? { "aria-current": "page" as const } : {})}
             >
               Pricing
@@ -111,7 +111,7 @@ export function MarketingHeader({ page }: { page: MarketingPage }) {
               Our story
             </MarketingLink>
           </nav>
-          <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "10px" }}>
+          <div className="mh-actions" style={{ display: "flex", alignItems: "center", gap: "8px" }}>
             <MarketingLink className="nl" href={MARKETING_LINKS.login} data-testid="marketing-nav-login">
               Log in
             </MarketingLink>
