@@ -80,7 +80,7 @@ export function MarketingHeader({ page }: { page: MarketingPage }) {
               <span aria-hidden="true" style={{ color: "rgba(255,255,255,0.35)" }}>
                 |
               </span>
-              <MarketingLink className="nl" href={MARKETING_LINKS.hubAgents} data-testid="marketing-nav-agents">
+              <MarketingLink className="nl" href={MARKETING_LINKS.agentsSection} data-testid="marketing-nav-agents">
                 Agents
               </MarketingLink>
             </span>

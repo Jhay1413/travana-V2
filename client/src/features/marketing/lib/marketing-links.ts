@@ -1,6 +1,6 @@
 /**
- * Every link target on the marketing pages, in one place. The design links to pages that are not built yet
- * (The Hub for agents / operators, Join); those point at the nearest existing target, so each is a one-line change later.
+ * Every link target on the marketing pages, in one place. The design's Join page is not built, so the platform's
+ * Join buttons point at the agency sign-up page; The Hub links go to the Hub's own site.
  */
 
 /** Element ids the in-page links scroll to. */
@@ -10,6 +10,17 @@ export const OPERATORS_ANCHOR_ID = "operators";
 
 /** Where the design's Join.dc.html buttons go until a dedicated join page exists: the agency sign-up page. */
 const JOIN_TARGET = "/signup";
+
+/**
+ * The Hub is its own site, so every Hub link leaves this app (30 Nov, on request).
+ * This is the Hub's dev address: change it here when the Hub gets its live address.
+ */
+export const HUB_SITE_URL = "https://dev.thehub.travana.app/";
+
+/** True for a link to another site, which must be a plain link and not go through the in-app router. */
+export function isExternalHref(href: string): boolean {
+  return /^https?:\/\//i.test(href);
+}
 
 export const MARKETING_LINKS = {
   /** Main.dc.html */
@@ -22,18 +33,20 @@ export const MARKETING_LINKS = {
   story: `/#${STORY_ANCHOR_ID}`,
   /** The "Log in" link: the staff sign-in page. */
   login: "/login",
-  /** Join.dc.html: "Join The Hub free". */
-  joinHub: JOIN_TARGET,
+  /** Join.dc.html: "Join The Hub free": the Hub's own site. */
+  joinHub: HUB_SITE_URL,
   /** Join.dc.html: "Book a demo" / "Book a platform demo". */
   bookDemo: JOIN_TARGET,
   /** Join.dc.html: "Start with ..." buttons on the pricing cards. */
   startPlan: JOIN_TARGET,
   /** The sign-in page's "Start your agency" link. */
   startAgency: JOIN_TARGET,
-  /** HubAgents.dc.html: Home's "The Hub preview" section. */
-  hubAgents: `/#${HUB_ANCHOR_ID}`,
-  /** HubOperators.dc.html: Home's tour operators band. */
-  hubOperators: `/#${OPERATORS_ANCHOR_ID}`,
+  /** The header's "Agents" link: stays on this site, at Home's Hub section. */
+  agentsSection: `/#${HUB_ANCHOR_ID}`,
+  /** HubAgents.dc.html: the Hub's own site. */
+  hubAgents: HUB_SITE_URL,
+  /** HubOperators.dc.html: the Hub's own site. */
+  hubOperators: HUB_SITE_URL,
   /** Footer placeholders, as in the design. */
   contact: "#",
   privacy: "#",

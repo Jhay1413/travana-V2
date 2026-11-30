@@ -1,5 +1,6 @@
 import type { AnchorHTMLAttributes, MouseEvent } from "react";
 import { Link, useLocation } from "wouter";
+import { isExternalHref } from "../lib/marketing-links";
 import { scrollToHash, splitHref } from "../lib/marketing-scroll";
 
 type MarketingLinkProps = Omit<AnchorHTMLAttributes<HTMLAnchorElement>, "href"> & { href: string };
@@ -10,6 +11,9 @@ type MarketingLinkProps = Omit<AnchorHTMLAttributes<HTMLAnchorElement>, "href"> 
  */
 export function MarketingLink({ href, onClick, ...rest }: MarketingLinkProps) {
   const [location] = useLocation();
+
+  // Another site (The Hub): a plain link, because the in-app router would treat the address as a path.
+  if (isExternalHref(href)) return <a href={href} onClick={onClick} {...rest} />;
 
   const handleClick = (event: MouseEvent<HTMLAnchorElement>) => {
     onClick?.(event);
