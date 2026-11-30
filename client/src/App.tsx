@@ -6,6 +6,9 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { useAuth } from "@/hooks/use-auth";
+import { useAuthStatus } from "@/stores/auth-store";
+import { peekAuthNotice } from "@/lib/auth-notice";
+import { LOGIN_PATH, staffRouteFor } from "@/lib/staff-route";
 import { useAuthSync } from "@/hooks/use-auth-sync";
 import { useRole } from "@/hooks/use-role";
 import { BrandingApplier } from "@/components/branding-applier";
@@ -16,15 +19,21 @@ import { ADMIN_MENU_ROLES, MenuModeProvider, useMenuMode } from "@/components/la
 import EmailInbox from "@/features/email/components/email-inbox";
 // PortalPinGate is a named export used as a layout wrapper — kept static.
 import { PortalPinGate } from "@/pages/portal/portal-pin-gate";
+import { PortalThemeProvider } from "@/features/portal";
 import { Loader2 } from "lucide-react";
 import type { OrgRole } from "@/types/auth/auth.types";
 import { BotSettingsPage, KnowledgeBasePage } from "@/features/ai-assistant";
+import { env, portalHref, staffHref } from "@/config/env";
+import { hostGuardAction, safeHostChangeTarget } from "@/config/hosts";
 import { canRunOnboarding, onboardingRedirectFor, shouldHoldForOnboarding, useOnboardingGate } from "@/features/onboarding";
 
 // ── Lazy page imports ──────────────────────────────────────────────────────────
 const NotFound = lazy(() => import("@/pages/not-found"));
 const ForbiddenPage = lazy(() => import("@/pages/forbidden"));
-const LandingPage = lazy(() => import("@/pages/landing"));
+const MarketingHomePage = lazy(() => import("@/pages/marketing/home"));
+const MarketingPlatformPage = lazy(() => import("@/pages/marketing/platform"));
+const MarketingPricingPage = lazy(() => import("@/pages/marketing/pricing"));
+const LoginPage = lazy(() => import("@/pages/login"));
 const SignupAgencyPage = lazy(() => import("@/pages/signup-agency"));
 const OnboardingRoute = lazy(() => import("@/pages/onboarding"));
 const WelcomeTeamPage = lazy(() => import("@/pages/welcome-team"));
@@ -84,13 +93,16 @@ const CruiseQuotePreviewPage = lazy(() => import("@/pages/cruise-quote-preview")
 // Portal pages
 const PortalLoginPage = lazy(() => import("@/pages/portal/portal-login"));
 const PortalHomePage = lazy(() => import("@/pages/portal/portal-home"));
-const PortalQuotesPage = lazy(() => import("@/pages/portal/portal-quotes"));
-const PortalBookingsPage = lazy(() => import("@/pages/portal/portal-bookings"));
 const PortalDealsPage = lazy(() => import("@/pages/portal/portal-deals"));
 const PortalMessagesPage = lazy(() => import("@/pages/portal/portal-messages"));
 const PortalQuoteViewPage = lazy(() => import("@/pages/portal/portal-quote-view"));
+const PortalBookingViewPage = lazy(() => import("@/pages/portal/portal-booking-view"));
 const PortalTagsPage = lazy(() => import("@/pages/portal/portal-tags"));
 const PortalReferralsPage = lazy(() => import("@/pages/portal/portal-referrals"));
+const PortalQuotesPage = lazy(() => import("@/pages/portal/portal-quotes"));
+const PortalBookingsPage = lazy(() => import("@/pages/portal/portal-bookings"));
+const PortalAccountPage = lazy(() => import("@/pages/portal/portal-account"));
+const PortalLegacyRedirect = lazy(() => import("@/pages/portal/portal-redirect"));
 // ──────────────────────────────────────────────────────────────────────────────
 
 const ALL_ROLES: OrgRole[] = [
@@ -263,12 +275,54 @@ function AuthenticatedRouter() {
   );
 }
 
-function AppRouter() {
+/** The customer portal screens, behind the PIN gate and the agency theme. */
+function PortalRoutes() {
+  return (
+    <PortalThemeProvider>
+      <PortalPinGate>
+        <Switch>
+          <Route path="/portal/login" component={PortalLoginPage} />
+          <Route path="/portal/tags" component={PortalTagsPage} />
+          <Route path="/portal/quote/:token" component={PortalQuoteViewPage} />
+          <Route path="/portal/booking/:id" component={PortalBookingViewPage} />
+          <Route path="/portal/quotes" component={PortalQuotesPage} />
+          <Route path="/portal/bookings" component={PortalBookingsPage} />
+          {/* The short-lived Trips tab: its paths now redirect to the separate screens. */}
+          <Route path="/portal/trips" component={PortalLegacyRedirect} />
+          <Route path="/portal/trips/quotes" component={PortalLegacyRedirect} />
+          <Route path="/portal/trips/bookings" component={PortalLegacyRedirect} />
+          <Route path="/portal/account" component={PortalAccountPage} />
+          <Route path="/portal/deals" component={PortalDealsPage} />
+          <Route path="/portal/messages" component={PortalMessagesPage} />
+          <Route path="/portal/referrals" component={PortalReferralsPage} />
+          <Route path="/portal" component={PortalHomePage} />
+          <Route path="/portal/:rest*" component={PortalHomePage} />
+        </Switch>
+      </PortalPinGate>
+    </PortalThemeProvider>
+  );
+}
+
+function PublicQuoteRoutes() {
+  return (
+    <Switch>
+      <Route path="/view-quote/:token" component={PublicQuotePage} />
+    </Switch>
+  );
+}
+
+function isPortalPath(location: string): boolean {
+  return location === "/portal" || location.startsWith("/portal/");
+}
+
+/** Everything on the main host (and on the only host when there is just one): staff session plumbing plus every page. */
+function StaffHostRouter() {
   const { isLoading, isAuthenticated } = useAuth();
+  const status = useAuthStatus();
   const [location] = useLocation();
 
   // On a 401, re-validate the session instead of hard-reloading the page. If the
-  // session is gone, useCurrentUser resolves to null and the landing view renders;
+  // session is gone, useCurrentUser resolves to null and the signed-out view renders;
   // if the 401 was resource-specific, the user stays put — no reload either way.
   useEffect(() => {
     const onUnauthorized = () => {
@@ -278,24 +332,7 @@ function AppRouter() {
     return () => window.removeEventListener("auth:unauthorized", onUnauthorized);
   }, []);
 
-  if (location === "/portal" || location.startsWith("/portal/")) {
-    return (
-      <PortalPinGate>
-        <Switch>
-          <Route path="/portal/login" component={PortalLoginPage} />
-          <Route path="/portal/tags" component={PortalTagsPage} />
-          <Route path="/portal/quote/:token" component={PortalQuoteViewPage} />
-          <Route path="/portal/quotes" component={PortalQuotesPage} />
-          <Route path="/portal/bookings" component={PortalBookingsPage} />
-          <Route path="/portal/deals" component={PortalDealsPage} />
-          <Route path="/portal/messages" component={PortalMessagesPage} />
-          <Route path="/portal/referrals" component={PortalReferralsPage} />
-          <Route path="/portal" component={PortalHomePage} />
-          <Route path="/portal/:rest*" component={PortalHomePage} />
-        </Switch>
-      </PortalPinGate>
-    );
-  }
+  if (isPortalPath(location)) return <PortalRoutes />;
 
   if (location === "/travana" || location.startsWith("/travana/")) {
     return <TravanaRouter />;
@@ -305,17 +342,15 @@ function AppRouter() {
     return <CruiseQuotePreviewPage />;
   }
 
-  if (location.startsWith("/view-quote/")) {
-    return (
-      <Switch>
-        <Route path="/view-quote/:token" component={PublicQuotePage} />
-      </Switch>
-    );
-  }
+  if (location.startsWith("/view-quote/")) return <PublicQuoteRoutes />;
 
   if (location === "/forgot-password") {
     return <ForgotPasswordPage />;
   }
+
+  // The public marketing pages: the same for signed-in and signed-out visitors, so they come before the auth check.
+  if (location === "/platform") return <MarketingPlatformPage />;
+  if (location === "/pricing") return <MarketingPricingPage />;
 
   if (location === "/signup" || location === "/signup-agency") {
     return <SignupAgencyPage />;
@@ -341,13 +376,20 @@ function AppRouter() {
     );
   }
 
-  if (isLoading) {
-    return <LoadingScreen />;
-  }
-
-  if (!isAuthenticated) {
-    return <LandingPage />;
-  }
+  // /login waits for the confirmed session status; signed-out "/" is the marketing home (or /login when a session just
+  // ended with a reason to show); any other signed-out path is a deep link and shows the sign-in form.
+  const route = staffRouteFor({
+    location,
+    status,
+    isLoading,
+    isAuthenticated,
+    hasAuthNotice: peekAuthNotice(typeof window === "undefined" ? null : window.sessionStorage) !== null,
+  });
+  if (route === "loading") return <LoadingScreen />;
+  if (route === "redirect-home") return <Redirect to="/" />;
+  if (route === "redirect-login") return <Redirect to={LOGIN_PATH} />;
+  if (route === "home") return <MarketingHomePage />;
+  if (route === "login") return <LoginPage />;
 
   return (
     <>
@@ -355,6 +397,38 @@ function AppRouter() {
       <AuthenticatedRouter />
     </>
   );
+}
+
+/**
+ * The portal host: only customer pages ever render here, so none of the staff plumbing (the /api/auth/user session
+ * check, the staff 401 listener) is mounted. The route guard below has already sent every other page to the staff host.
+ */
+function PortalHostRouter({ location }: { location: string }) {
+  return isPortalPath(location) ? <PortalRoutes /> : <PublicQuoteRoutes />;
+}
+
+/**
+ * Two-host set-up: before anything renders, a page that belongs to the other host is replaced with its address there
+ * (nothing flashes); with one host (kind "single") this is a no-op and the old router runs as before.
+ */
+function AppRouter() {
+  const [location] = useLocation();
+  const action = hostGuardAction(env.hostKind, location, window.location.search);
+  // A host change never goes to an address on the origin we are already on (that could only loop); then the page just renders.
+  const target =
+    action.type === "redirect"
+      ? safeHostChangeTarget((action.host === "portal" ? portalHref : staffHref)(`${action.path}${window.location.hash}`), window.location.origin)
+      : action.type === "same-host-path"
+        ? `${action.path}${window.location.search}`
+        : null;
+
+  useEffect(() => {
+    if (target) window.location.replace(target);
+  }, [target]);
+
+  if (target) return null;
+  if (env.hostKind === "portal") return <PortalHostRouter location={location} />;
+  return <StaffHostRouter />;
 }
 
 // Runs the single backend session validation and mirrors it into the auth store.
@@ -369,6 +443,8 @@ function App() {
   // them doesn't hit a lazy-load (Suspense) spinner. import() is deduped by the
   // bundler, so this just primes the same chunks the lazy() imports use.
   useEffect(() => {
+    // The portal host never shows staff pages, so their chunks are not worth fetching there.
+    if (env.hostKind === "portal") return;
     const t = setTimeout(() => {
       void import("@/pages/agent-overview");
       void import("@/pages/clients");
@@ -382,7 +458,8 @@ function App() {
     <QueryClientProvider client={queryClient}>
       <TooltipProvider>
         <Toaster />
-        <AuthSync />
+        {/* The staff session check calls /api/auth/user, which the portal host refuses. */}
+        {env.hostKind !== "portal" && <AuthSync />}
         <MenuModeProvider>
           <Suspense fallback={<LoadingScreen />}>
             <AppRouter />

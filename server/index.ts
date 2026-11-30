@@ -5,7 +5,11 @@ import routes from "./routes/index";
 import v2Routes from "./v2/routes/index";
 import { setupAuth, registerAuthRoutes } from "./v2/middlewares/auth";
 import { errorHandler } from "./middlewares/error.middleware";
-import quotePublicRoutes from "./routes/quote-public.routes";
+import quotePublicRoutes from "./v2/modules/quote/quote-public.routes";
+import { publicQuoteHeaders } from "./v2/middlewares/public-quote-headers";
+import { createRequestLogger } from "./v2/middlewares/request-log";
+import { hostApiGate } from "./v2/middlewares/host-routing";
+import { portalServiceWorker } from "./v2/middlewares/portal-sw";
 import websitePublicRoutes from "./routes/website-public.routes";
 import portalRoutes from "./routes/portal.routes";
 import { warmPool } from "./v2/config/database";
@@ -43,34 +47,15 @@ export function log(message: string, source = "express") {
   console.log(`${formattedTime} [${source}] ${message}`);
 }
 
-app.use((req, res, next) => {
-  const start = Date.now();
-  const path = req.path;
-  let capturedJsonResponse: Record<string, any> | undefined = undefined;
-
-  const originalResJson = res.json;
-  res.json = function (bodyJson, ...args) {
-    capturedJsonResponse = bodyJson;
-    return originalResJson.apply(res, [bodyJson, ...args]);
-  };
-
-  res.on("finish", () => {
-    const duration = Date.now() - start;
-    if (path.startsWith("/api")) {
-      let logLine = `${req.method} ${path} ${res.statusCode} in ${duration}ms`;
-      if (capturedJsonResponse && res.locals.skipResponseLog !== true) {
-        const responseStr = JSON.stringify(capturedJsonResponse);
-        logLine += ` :: ${responseStr.length > 500 ? responseStr.slice(0, 500) + "...[truncated]" : responseStr}`;
-      }
-
-      log(logLine);
-    }
-  });
-
-  next();
-});
+app.use(createRequestLogger((line) => log(line)));
 
 (async () => {
+  // Two-host set-up (PORTAL_BASE_URL): on the portal host only the portal and public-quote APIs are answered. A no-op
+  // when the setting is unset. The page redirects live in front of the SPA fallback (static.ts / vite.ts).
+  app.use(hostApiGate);
+
+  // The page itself is never cached or indexed and does not leak its address in Referer (the router sets the same for the API).
+  app.use("/view-quote", publicQuoteHeaders);
   app.use("/api/public/quote", quotePublicRoutes);
   app.use("/api/public/website", websitePublicRoutes);
   app.use("/api/portal", portalRoutes);

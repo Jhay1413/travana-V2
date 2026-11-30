@@ -6,7 +6,7 @@ import {
   passengers, deal_images, quoteImages, quoteViewsTable, tags, quoteTags,
   accommodation_images, lodge_images,
   package_type, tour_operator, airport, accomodation_list, board_basis,
-  transaction, resorts, destination, country, room_type,
+  transaction, organization, resorts, destination, country, room_type,
   lodges,
   park,
   travel_deal,
@@ -22,6 +22,7 @@ import { eq, asc, desc, sql, and, or, inArray, isNotNull, isNull, gte, lte, ilik
 import { alias } from "drizzle-orm/pg-core";
 import { buildTransactionScopeConds, buildTransactionRecordScopeConds, buildTransactionWriteScopeConds, type ScopeOrTrusted } from "../../utils/scope-conditions";
 import type { QuoteEmbeddingDetails } from "./quote-embedding";
+import { portalDealActiveWhere } from "../portal/portal.repository";
 import { fetchServiceCommissionMaps } from "../transaction/service-commission.repository";
 import { fetchExtrasTotalMaps } from "../transaction/extras-total.repository";
 import { PORTAL_ACTIVE_WINDOW_DAYS, type QuoteChildKind, type PortalStatus, type SocialStatus, type SocialStatusCounts } from "./quote.types";
@@ -941,17 +942,28 @@ export const newQuoteRepository = {
 
   async findTitleAndPortalVisibilityById(id: string) {
     const [row] = await db
-      .select({ title: quote.title, show_on_portal: quote.show_on_portal })
+      .select({ title: quote.title, show_on_portal: quote.show_on_portal, agencyName: organization.name, orgId: transaction.org_id })
       .from(quote)
+      .leftJoin(transaction, eq(quote.transaction_id, transaction.id))
+      .leftJoin(organization, eq(transaction.org_id, organization.id))
       .where(eq(quote.id, id))
       .limit(1);
     return row;
   },
 
-  /** Set show_on_portal flag, optionally also assigning a fresh quote_token. */
-  async setPortalVisibility(id: string, showOnPortal: boolean, token?: string): Promise<void> {
-    const updates: Record<string, any> = { show_on_portal: showOnPortal };
-    if (token) updates.quote_token = token;
+  /** Is this quote a live published deal of the agency, by the very rule the portal's deals list uses (portalDealActiveWhere)? */
+  async isLivePortalDeal(id: string, orgId: string): Promise<boolean> {
+    const [row] = await db
+      .select({ id: quote.id })
+      .from(quote)
+      .where(and(eq(quote.id, id), portalDealActiveWhere(orgId)))
+      .limit(1);
+    return !!row;
+  },
+
+  /** Set show_on_portal flag (the share token is minted separately, by quotePublicRepository.setToken). */
+  async setPortalVisibility(id: string, showOnPortal: boolean): Promise<void> {
+    const updates: Record<string, unknown> = { show_on_portal: showOnPortal };
     // Stamp when the deal was added to the portal — drives the "Latest Deals"
     // 6-day recency window. Re-adding a deal refreshes the window.
     if (showOnPortal) updates.portal_added_at = sql`now()`;

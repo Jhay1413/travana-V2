@@ -76,7 +76,7 @@ export function SignupForm() {
           </div>
           <span className="text-[17px] font-semibold">Travana</span>
         </div>
-        <button type="button" className="text-[13px] text-white/80 hover:text-white" onClick={() => setLocation("/")}>
+        <button type="button" className="text-[13px] text-white/80 hover:text-white" onClick={() => setLocation("/login")}>
           Already have an account? Sign in
         </button>
       </header>
@@ -113,7 +113,7 @@ export function SignupForm() {
           </div>
           <WizardFooter primaryLabel={signup.isPending ? "Creating account…" : <>Create account &rarr;</>} busy={signup.isPending} />
           <p className="mb-0 mt-4 text-center text-[12px] text-social-muted">
-            <button type="button" className={LINK_BUTTON} onClick={() => setLocation("/")}>
+            <button type="button" className={LINK_BUTTON} onClick={() => setLocation("/login")}>
               Back to sign in
             </button>
           </p>

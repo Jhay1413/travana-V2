@@ -1,3 +1,5 @@
+import { formatUkDate, placeholderBalanceDueDate } from '../../utils/balance-due';
+import { maskLoginCodes } from '../../utils/mask-login-code';
 import { Request, Response } from 'express';
 import crypto from 'crypto';
 import { asyncHandler } from '../../utils/async-handler';
@@ -13,14 +15,16 @@ import {
   attachChargeToMessage,
   resolveQuoteToken,
   buildPublicQuoteUrl,
-  QUOTE_SHARE_COMPANY_NAME,
+  buildPortalLink,
+  buildQuoteUrl,
+  buildMagicLoginQuoteUrl,
 } from './sms.service';
+import { withAgencySignature } from '../customer-messaging/customer-messaging.seeds';
 import {
   platformAdminCreditsRepository,
   startOfMonthUtc,
 } from '../platform-admin/platform-admin-credits.repository';
-import { getPublicBaseUrl } from '../../utils/public-url';
-import { DEFAULT_PORTAL_PIN, MAGIC_LINK_TTL_MS } from '../portal/portal-auth';
+import { MAGIC_LINK_TTL_MS } from '../portal/portal-auth';
 import { portalLoginTokenRepository } from '../portal/portal-login-token.repository';
 import bcrypt from 'bcryptjs';
 import { neonClientRepository } from '../neon-client/neon-client.repository';
@@ -53,20 +57,13 @@ function formatGbp(value: unknown): string {
   return `£${n.toFixed(2)}`;
 }
 
-function formatDate(value: unknown): string {
-  if (!value) return '';
-  const d = new Date(String(value));
-  if (Number.isNaN(d.getTime())) return String(value);
-  return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
-}
-
 const DEFAULT_TEMPLATES = [
-  { name: 'Weekly Deals', category: 'weekly_deals' as const, body: 'Hi {{first_name}}, this week\'s hottest holiday deals just dropped. Check them out: {{portal_link}} - Tina\'s Travel', autoTrigger: 'manual' as const },
-  { name: 'Balance Due Reminder', category: 'balance_due' as const, body: 'Hi {{first_name}}, a friendly reminder that your balance of {{balance_due}} for your {{destination}} trip is due by {{balance_due_date}}. Reply or call us if you need help. - Tina\'s Travel', autoTrigger: 'days_before_departure' as const },
-  { name: 'Booking Confirmation', category: 'booking_confirmation' as const, body: 'Hi {{first_name}}, your booking to {{destination}} is confirmed! Reference: {{hays_ref}}. We\'ll be in touch with next steps. - Tina\'s Travel', autoTrigger: 'on_booking_create' as const },
-  { name: 'Tickets Ready', category: 'tickets_ready' as const, body: 'Hi {{first_name}}, great news - your tickets for {{destination}} are ready! Log in to your portal to view: {{portal_link}} - Tina\'s Travel', autoTrigger: 'manual' as const },
-  { name: 'Portal Login', category: 'portal_login' as const, body: 'Hi {{first_name}}, your client portal is ready. Log in here: {{portal_link}} (use your email and the PIN we shared). - Tina\'s Travel', autoTrigger: 'on_pin_set' as const },
-  { name: 'Quote Link', category: 'quote_link' as const, body: "Hi {{first_name}}, your quote is ready. Tap to view it instantly: {{quote_url}} (you'll set a secure PIN on first visit). - Tina's Travel", autoTrigger: 'manual' as const },
+  { name: 'Weekly Deals', category: 'weekly_deals' as const, body: 'Hi {{first_name}}, this week\'s hottest holiday deals just dropped. Check them out: {{portal_link}} - {{company_name}}', autoTrigger: 'manual' as const },
+  { name: 'Balance Due Reminder', category: 'balance_due' as const, body: 'Hi {{first_name}}, a friendly reminder that your balance of {{balance_due}} for your {{destination}} trip is due by {{balance_due_date}}. Reply or call us if you need help. - {{company_name}}', autoTrigger: 'days_before_departure' as const },
+  { name: 'Booking Confirmation', category: 'booking_confirmation' as const, body: 'Hi {{first_name}}, your booking to {{destination}} is confirmed! Reference: {{hays_ref}}. We\'ll be in touch with next steps. - {{company_name}}', autoTrigger: 'on_booking_create' as const },
+  { name: 'Tickets Ready', category: 'tickets_ready' as const, body: 'Hi {{first_name}}, great news - your tickets for {{destination}} are ready! Log in to your portal to view: {{portal_link}} - {{company_name}}', autoTrigger: 'manual' as const },
+  { name: 'Portal Login', category: 'portal_login' as const, body: 'Hi {{first_name}}, your client portal is ready. Log in here: {{portal_link}} (use your email and the PIN we shared). - {{company_name}}', autoTrigger: 'on_pin_set' as const },
+  { name: 'Quote Link', category: 'quote_link' as const, body: "Hi {{first_name}}, your quote is ready. Tap to view it instantly: {{quote_url}} (you'll set a secure PIN on first visit). - {{company_name}}", autoTrigger: 'manual' as const },
 ];
 
 /** Seed the default template set for a single org if any are missing. */
@@ -120,27 +117,30 @@ async function requireAdminOrManager(req: Request) {
   return { user: actor.user, userId: actor.userId, orgId: actor.orgId };
 }
 
-function buildPortalLink() {
-  return `${getPublicBaseUrl()}/portal/login`;
-}
+/**
+ * The automatic triggers. A template with one of these is the on/off switch of a customer message type on BOTH channels
+ * (WhatsApp too), so changing one is a manager decision, held to the same rule as the Integrations settings:
+ * org admin, branch manager or platform admin by organisation role, and never a homeworker. (The legacy user.role
+ * shortcut that manual templates still accept does not count here.)
+ */
+const AUTO_TRIGGERS: ReadonlySet<string> = new Set(['on_booking_create', 'on_pin_set', 'days_before_departure']);
+const isAutoTrigger = (value: unknown): boolean => typeof value === 'string' && AUTO_TRIGGERS.has(value);
 
-function buildQuoteUrl(token: string): string {
-  // Portal quote view (requires the client to log into the portal), not the
-  // public /view-quote page. Pairs with the portal_email/portal_pin merge
-  // fields so the SMS gives the client both the link and how to sign in.
-  return `${getPublicBaseUrl()}/portal/quote/${token}`;
+function assertMayChangeAutomaticMessages(req: Request): void {
+  const roles = (req.orgRoles && req.orgRoles.length > 0 ? req.orgRoles : [req.orgRole ?? '']) as OrgRole[];
+  if (roles.includes('homeworker') || !hasAnyRole(roles, MANAGER_ROLES)) {
+    throw new AppError('Only managers can change automatic messages', 403);
+  }
 }
 
 /**
  * Magic-login quote link: a short single-use code rides in the URL so tapping it
  * logs the client straight into the portal and lands on their quote — no typing
- * a PIN, and no long-lived token sitting in the SMS. The portal login page
- * exchanges `?mt=` for a real session.
+ * a PIN, and no long-lived token sitting in the SMS. The link itself is built by sms.service.
  */
 async function buildAutoLoginQuoteUrl(clientId: string, token: string): Promise<string> {
-  const code = await portalLoginTokenRepository.create(clientId, MAGIC_LINK_TTL_MS);
-  const next = encodeURIComponent(`/portal/quote/${token}`);
-  return `${getPublicBaseUrl()}/portal/login?mt=${code}&next=${next}`;
+  const code = await portalLoginTokenRepository.create(clientId, MAGIC_LINK_TTL_MS, 'staff');
+  return buildMagicLoginQuoteUrl(code, token);
 }
 
 /** Random 4-digit portal PIN, zero-padded (matches the /^\d{4}$/ login rule). */
@@ -150,11 +150,12 @@ function generatePin(): string {
 
 async function buildContextForClient(
   client: any,
-  opts?: { ensurePin?: boolean; autoLoginQuote?: boolean; publicQuoteLink?: boolean; quoteId?: string },
+  opts?: { ensurePin?: boolean; autoLoginQuote?: boolean; publicQuoteLink?: boolean; quoteId?: string; companyName?: string },
 ) {
   const ctx: any = {
     first_name: client.firstName, last_name: client.surename, portal_link: buildPortalLink(),
-    company_name: QUOTE_SHARE_COMPANY_NAME, destination: '', departure_date: '', balance_due: '', balance_due_date: '', hays_ref: '', supplier_ref: '', quote_url: '',
+    // The sending agency's own name, from data; empty when unknown. Never a fixed brand.
+    company_name: opts?.companyName ?? '', destination: '', departure_date: '', balance_due: '', balance_due_date: '', hays_ref: '', supplier_ref: '', quote_url: '',
     portal_email: '', portal_pin: '', portal_credentials: '',
   };
 
@@ -166,13 +167,11 @@ async function buildContextForClient(
   const email = (client.email ?? '').trim();
   ctx.portal_email = email;
   if (opts?.autoLoginQuote && !client.portalPin) {
-    // Quote auto-login flow: seed a known default PIN and flag it for a forced
-    // change on first entry. The SMS link itself carries a signed token, so the
-    // client never needs to type this; it's only a cross-device fallback.
+    // Quote auto-login flow: the client has no PIN yet. No default PIN is written (nothing known is ever stored):
+    // they are flagged to choose their own at the portal PIN gate after tapping the link, which signs them in.
+    // Until then no PIN matches, so PIN sign-in simply fails for them.
     try {
-      const hash = await bcrypt.hash(DEFAULT_PORTAL_PIN, 10);
-      await neonClientRepository.setPortalPin(client.id, hash, { mustChange: true });
-      ctx.portal_pin = DEFAULT_PORTAL_PIN;
+      await neonClientRepository.setPortalPin(client.id, null, { mustChange: true });
     } catch { /* best-effort */ }
   } else if (opts?.ensurePin && email && !client.portalPin) {
     try {
@@ -192,16 +191,15 @@ async function buildContextForClient(
     if (bookingRow) {
       ctx.hays_ref = bookingRow.hays_ref ?? '';
       ctx.supplier_ref = bookingRow.supplier_ref ?? '';
-      ctx.departure_date = formatDate(bookingRow.travel_date);
+      ctx.departure_date = formatUkDate(bookingRow.travel_date);
       ctx.destination = bookingRow.title ?? '';
       const sales = bookingRow.sales_price ? parseFloat(String(bookingRow.sales_price)) : 0;
       const deposit = bookingRow.discounts ? parseFloat(String(bookingRow.discounts)) : 0;
       const balance = Math.max(0, sales - deposit);
       if (sales > 0) ctx.balance_due = formatGbp(balance);
-      if (bookingRow.travel_date) {
-        const dep = new Date(String(bookingRow.travel_date));
-        if (!Number.isNaN(dep.getTime())) { dep.setDate(dep.getDate() - 14); ctx.balance_due_date = formatDate(dep); }
-      }
+      // Placeholder rule carried over from the original reminder (see balance-due.ts): departure minus 14 days.
+      const due = placeholderBalanceDueDate(bookingRow.travel_date);
+      if (due) ctx.balance_due_date = formatUkDate(due);
     }
   } catch { /* best-effort */ }
   try {
@@ -260,6 +258,7 @@ export const smsController = {
   createTemplate: asyncHandler(async (req: Request, res: Response) => {
     const { userId, orgId } = await requireAdminOrManager(req);
     if (!orgId) throw new AppError('Cannot create templates without an organisation context', 400);
+    if (isAutoTrigger(req.body?.autoTrigger)) assertMayChangeAutomaticMessages(req);
     // Strip any org_id supplied by client — orgId is server-controlled.
     const { orgId: _ignored, ...body } = req.body ?? {};
     const row = await smsRepository.createTemplate({ ...body, orgId, createdBy: userId });
@@ -268,6 +267,9 @@ export const smsController = {
 
   updateTemplate: asyncHandler(async (req: Request, res: Response) => {
     const { orgId } = await requireAdminOrManager(req);
+    // A template that is (or becomes) an automatic trigger is the on/off switch of a customer message type.
+    const existing = await smsRepository.findTemplate(req.params.id as string, orgId);
+    if (isAutoTrigger(existing?.autoTrigger) || isAutoTrigger(req.body?.autoTrigger)) assertMayChangeAutomaticMessages(req);
     // Don't allow orgId reassignment via PATCH.
     const { orgId: _ignored, ...patch } = req.body ?? {};
     const row = await smsRepository.updateTemplate(req.params.id as string, orgId, patch);
@@ -277,6 +279,8 @@ export const smsController = {
 
   deleteTemplate: asyncHandler(async (req: Request, res: Response) => {
     const { orgId } = await requireAdminOrManager(req);
+    const existing = await smsRepository.findTemplate(req.params.id as string, orgId);
+    if (isAutoTrigger(existing?.autoTrigger)) assertMayChangeAutomaticMessages(req);
     await smsRepository.deleteTemplate(req.params.id as string, orgId);
     return successResponse(res, null, 'Template deleted');
   }),
@@ -333,17 +337,32 @@ export const smsController = {
     let sent = 0; let skipped = 0; let failed = 0;
     const results: any[] = [];
 
+    // The agency's name per organisation (one lookup each): a platform admin can send across several.
+    const orgNames = new Map<string, string>();
+    const agencyNameFor = async (clientOrgId: string | null | undefined): Promise<string> => {
+      const id = clientOrgId ?? orgId;
+      if (!id) return '';
+      const known = orgNames.get(id);
+      if (known !== undefined) return known;
+      let name = '';
+      try { name = (await smsRepository.findOrgNameById(id)) ?? ''; } catch { /* best-effort: an unknown agency has no signature */ }
+      orgNames.set(id, name);
+      return name;
+    };
+
     for (const c of clients) {
+      const companyName = await agencyNameFor((c as { orgId?: string | null }).orgId);
       const ctx = await buildContextForClient(c, {
         ensurePin: wantsPin,
         autoLoginQuote: wantsQuoteUrl,
         publicQuoteLink: usePublicQuoteLink,
         quoteId: typeof quoteId === 'string' && quoteId ? quoteId : undefined,
+        companyName,
       });
-      const body = mergeTemplate(baseBody, ctx);
+      const body = mergeTemplate(withAgencySignature(baseBody, companyName), ctx);
       const phone = normalisePhone(c.phoneNumber);
       const clientName = `${c.firstName ?? ''} ${c.surename ?? ''}`.trim();
-      const msgBase = { templateId: template?.id ?? null, templateName: template?.name ?? null, clientId: c.id, clientName, body, providerMessageId: null, providerError: null, costCents: null, triggeredBy: userId, triggeredByName: performerName, triggerSource: triggerSource || 'manual' };
+      const msgBase = { templateId: template?.id ?? null, templateName: template?.name ?? null, clientId: c.id, clientName, body: maskLoginCodes(body), providerMessageId: null, providerError: null, costCents: null, triggeredBy: userId, triggeredByName: performerName, triggerSource: triggerSource || 'manual' };
 
       if (!c.smsOptIn) {
         await smsRepository.createMessage({ ...msgBase, toPhone: phone || c.phoneNumber || '', status: 'skipped_optout' });

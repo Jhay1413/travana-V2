@@ -100,7 +100,7 @@ function VerifyEmailConfirm({ token }: { token: string }) {
             </h1>
             <p className="mb-6 text-sm text-white/60">{message}</p>
             <Button
-              onClick={() => setLocation("/")}
+              onClick={() => setLocation("/login")}
               className="w-full rounded-xl bg-white text-black hover:bg-white/90 h-11"
               data-testid="button-continue-to-signin"
             >
@@ -122,7 +122,7 @@ function VerifyEmailConfirm({ token }: { token: string }) {
             </p>
             <div className="space-y-3">
               <Button
-                onClick={() => setLocation("/")}
+                onClick={() => setLocation("/login")}
                 className="w-full rounded-xl bg-white text-black hover:bg-white/90 h-11"
                 data-testid="button-back-to-login"
               >
@@ -246,7 +246,7 @@ export default function VerifyEmailPendingPage() {
 
           <Button
             variant="ghost"
-            onClick={() => setLocation("/")}
+            onClick={() => setLocation("/login")}
             className="w-full rounded-xl text-white/70 hover:bg-white/5 hover:text-white h-11"
             data-testid="button-back-to-login"
           >

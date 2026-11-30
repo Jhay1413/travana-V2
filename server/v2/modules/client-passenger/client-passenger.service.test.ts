@@ -98,6 +98,7 @@ describe("list", () => {
     expect(res.passengers[0]).toEqual({
       id: null, isLead: true, title: "Mr", firstName: "Jo", surname: "Bloggs",
       dateOfBirth: "1980-02-03", passportNumber: null, passportExpiry: null, passportNonUk: false, passportWarning: false,
+      nationality: null, sex: null, passportIssueDate: null,
     });
     expect(res.passengers.map((p) => p.id)).toEqual([null, "p1", "p2"]);
     expect(res.nextDeparture).toBeNull();
@@ -240,6 +241,17 @@ describe("writes", () => {
     expect(repo.update).toHaveBeenCalledTimes(1);
   });
 
+  it("a portal-created row with no title cannot be edited until staff complete the title, and then keeps its portal details", async () => {
+    const portalRow = row({ ...FULL, title: null, passportNonUk: true, passportNumber: "AB1234567", nationality: "British", sex: "F", passportIssueDate: "2020-01-01" });
+    vi.mocked(repo.findOne).mockResolvedValue(portalRow as never);
+    await expect(clientPassengerService.update("c1", "p1", { surname: "Smyth" }, SCOPE)).rejects.toMatchObject({ statusCode: 400, message: "Title is required" });
+    expect(repo.update).not.toHaveBeenCalled();
+    vi.mocked(repo.update).mockResolvedValue({ ...portalRow, title: "Mr.", surname: "Smyth" } as never);
+    const saved = await clientPassengerService.update("c1", "p1", { title: "Mr.", surname: "Smyth" }, SCOPE);
+    expect(saved.surname).toBe("Smyth");
+    expect(saved.nationality).toBe("British");
+  });
+
   it("update blocks a patch that clears a mandatory field or breaks the expiry rule", async () => {
     vi.mocked(repo.findOne).mockResolvedValue(row({ ...FULL, passportNonUk: false }) as never);
     await expect(clientPassengerService.update("c1", "p1", { passportNumber: "" }, SCOPE)).rejects.toMatchObject({ message: "Passport number is required" });
@@ -249,6 +261,11 @@ describe("writes", () => {
       message: "Passport must be valid for more than 6 months after travel (until after 01/02/2040)",
     });
     expect(repo.update).not.toHaveBeenCalled();
+  });
+
+  it("staff creating a passenger keeps today's rules (all six fields and the expiry rule)", async () => {
+    await expect(clientPassengerService.create("c1", { firstName: "A", surname: "B" }, SCOPE)).rejects.toMatchObject({ statusCode: 400, message: "Title is required" });
+    expect(repo.create).not.toHaveBeenCalled();
   });
 
   it("update of the lead row is 400", async () => {

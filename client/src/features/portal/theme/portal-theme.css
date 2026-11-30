@@ -1,0 +1,243 @@
+/*
+ * Customer portal theme: cream, navy and amber, square corners.
+ *
+ * Everything here is scoped to `.portal-theme`. Nothing is declared on :root or on
+ * html/body, so the staff app renders exactly as before. The wrapper redefines the
+ * shared shadcn tokens (--background, --primary, --radius ...) that the app's
+ * `@theme inline` block turns into utilities, which is what lets the portal reuse
+ * `bg-background`, `text-primary`, `border-border` and the shadcn primitives.
+ *
+ * The colours are the design's own and are the same for every agency: the agency's brand colour is never applied here.
+ */
+/* Same order the app declares (Tailwind v4), so these rules sit in the layers they name and Tailwind utilities always win over them. */
+@layer theme, base, components, utilities;
+
+
+@layer base {
+.portal-theme {
+  /* Portal-only palette (H S% L%, used as hsl(var(--token))) */
+  --portal-cream: 31.8 68% 95.1%; /* #FBF3EA */
+  --portal-sand: 34.3 46.7% 88.2%; /* #EFE3D3 */
+  --portal-line: 33.8 35.6% 82.4%; /* #E2D4C2 */
+  --portal-ink: 217.5 30.8% 15.3%; /* #1B2433 */
+  --portal-navy: 212.5 100% 18.8%; /* #002C60 */
+  --portal-navy-deep: 213.1 100% 11.4%; /* #001A3A */
+  --portal-amber: 27 74.1% 50%; /* #DE7621 */
+  --portal-amber-ink: 26.1 83.6% 36.1%; /* #A9520F, amber text on cream (AA) */
+  --portal-amber-soft: 28 82.2% 71.4%; /* #F2B27A, amber text on navy (AA) */
+  --portal-muted: 220 13.3% 35.3%; /* #4E5666 */
+  --portal-danger: 4.7 74.8% 40.4%; /* #B4261A */
+
+  --portal-font-serif: "Cormorant Garamond", Georgia, "Times New Roman", serif;
+  --portal-font-sans: "Jost", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+
+  /* Shared shadcn tokens, redefined for the portal only */
+  --background: var(--portal-cream);
+  --foreground: var(--portal-ink);
+  --card: 0 0% 100%;
+  --card-foreground: var(--portal-ink);
+  --popover: var(--portal-cream);
+  --popover-foreground: var(--portal-ink);
+  --primary: var(--portal-navy);
+  --primary-foreground: 0 0% 100%;
+  --secondary: var(--portal-sand);
+  --secondary-foreground: var(--portal-navy);
+  --muted: var(--portal-sand);
+  --muted-foreground: var(--portal-muted);
+  --accent: var(--portal-amber);
+  --accent-foreground: var(--portal-navy-deep);
+  --destructive: var(--portal-danger);
+  --destructive-foreground: 0 0% 100%;
+  --border: var(--portal-line);
+  --input: 218 31% 15% / 0.35;
+  --ring: var(--portal-amber);
+  --radius: 0rem;
+
+  background-color: hsl(var(--background));
+  color: hsl(var(--foreground));
+  font-family: var(--portal-font-sans);
+  /* The reference sets no base size beyond the browser default; every element carries its own size. Body is Jost Light. */
+  font-weight: 300;
+  font-size: 16px;
+  /* The design sets no base line height (browser default `normal`); every element that needs one states it. */
+  line-height: normal;
+  color-scheme: light;
+  -webkit-text-size-adjust: 100%;
+  -webkit-font-smoothing: antialiased;
+}
+
+.portal-theme ::placeholder {
+  color: #8c93a3; /* the reference placeholder colour */
+}
+
+.portal-theme :focus-visible {
+  outline: 2px solid hsl(var(--portal-amber));
+  outline-offset: 3px;
+}
+}
+
+@layer components {
+/* Fonts and type roles ------------------------------------------------------ */
+.portal-serif {
+  font-family: var(--portal-font-serif);
+}
+
+/* Small tracked uppercase label above a heading (reference .eyebrow: 11px, 400, 0.36em). */
+.portal-eyebrow {
+  font-size: 11px;
+  font-weight: 400;
+  letter-spacing: 0.36em;
+  text-transform: uppercase;
+  color: hsl(var(--portal-amber-ink));
+}
+
+/* Field labels and small caps (reference .caps-label: 11px, 400, 0.24em) */
+.portal-caps-label {
+  font-size: 11px;
+  font-weight: 400;
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+  color: hsl(var(--muted-foreground));
+}
+
+/* Palette utilities (the app has no tailwind.config, so the portal-only tokens get plain classes) */
+.portal-bg-cream { background-color: hsl(var(--portal-cream)); }
+.portal-bg-sand { background-color: hsl(var(--portal-sand)); }
+.portal-bg-navy { background-color: hsl(var(--portal-navy)); }
+.portal-bg-navy-deep { background-color: hsl(var(--portal-navy-deep)); }
+.portal-text-ink { color: hsl(var(--portal-ink)); }
+.portal-text-amber-ink { color: hsl(var(--portal-amber-ink)); }
+.portal-text-amber-soft { color: hsl(var(--portal-amber-soft)); }
+.portal-border-line { border-color: hsl(var(--portal-line)); }
+.portal-text-danger { color: hsl(var(--portal-danger)); }
+
+/* Filter chip (design .lx-chip: 40px, 0 14px, #D9C7B1 border, 11px / 0.16em, navy when pressed). */
+.portal-chip {
+  min-height: 40px;
+  padding: 0 14px;
+  border: 1px solid #d9c7b1;
+  border-radius: 0;
+  background: transparent;
+  color: hsl(var(--portal-navy));
+  font-size: 11px;
+  font-weight: 400;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+.portal-chip[aria-pressed="true"] {
+  background: hsl(var(--portal-navy));
+  border-color: hsl(var(--portal-navy));
+  color: #fff;
+}
+
+/* Underlined multi-line field (design .lx-field on a textarea). */
+.portal-textarea {
+  width: 100%;
+  min-height: 76px;
+  padding: 10px 0;
+  border: 0;
+  border-bottom: 1px solid hsl(var(--input));
+  border-radius: 0;
+  background: transparent;
+  color: hsl(var(--portal-ink));
+  font-family: var(--portal-font-serif);
+  font-size: 22px;
+  line-height: 1.3;
+  resize: vertical;
+}
+
+/* Sheet entrance (design lxUp). */
+@keyframes portalSheetUp {
+  from { transform: translateY(24px); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+.portal-sheet-in {
+  animation: portalSheetUp 0.28s ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .portal-sheet-in { animation: none; }
+}
+
+/* The navy fade over a photo hero (also used over the plain navy hero for consistency) */
+.portal-hero-fade {
+  background: linear-gradient(
+    to bottom,
+    rgba(0, 26, 58, 0.55) 0%,
+    rgba(0, 26, 58, 0) 22%,
+    rgba(0, 26, 58, 0) 38%,
+    rgba(0, 26, 58, 0.88) 72%,
+    rgba(0, 26, 58, 0.96) 100%
+  );
+}
+}
+
+@layer base {
+/*
+ * Existing inner pages (home, quotes, bookings, deals, messages ...) keep their dark
+ * look for now. They were written against the staff app's tokens (rounded-xl = 1rem
+ * radius, Poppins), so this restores the radius inside them.
+ */
+.portal-legacy {
+  --radius: 1rem;
+  font-size: 16px;
+  line-height: 1.5;
+}
+
+/* ...and gives back the placeholder and focus ring those pages had before the portal theme existed. */
+.portal-legacy ::placeholder {
+  color: color-mix(in oklab, currentColor 50%, transparent);
+}
+.portal-legacy :focus-visible {
+  outline: revert;
+  outline-offset: revert;
+}
+
+/* Respect the reduced-motion preference everywhere inside the portal */
+@media (prefers-reduced-motion: reduce) {
+  .portal-theme *,
+  .portal-theme *::before,
+  .portal-theme *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+}
+
+/*
+ * The app declares its fonts with `@theme inline`, so the `font-sans` / `font-serif` utilities compile to Poppins / Fraunces
+ * and a custom property cannot change them. Inside the portal they must be Jost / Cormorant. This sits in the utilities
+ * layer with a higher specificity (.portal-theme .font-x) so it wins over the app's utility, in the page and in sheets
+ * and dialogs (which mount inside the wrapper).
+ */
+@layer utilities {
+  .portal-theme .font-sans { font-family: var(--portal-font-sans); }
+  .portal-theme .font-serif { font-family: var(--portal-font-serif); }
+}
+
+@layer base {
+  /* Browsers do not inherit the family into form controls by default. */
+  .portal-theme button,
+  .portal-theme input,
+  .portal-theme select,
+  .portal-theme textarea {
+    font-family: inherit;
+  }
+}
+
+/* Passport scanner: the line that moves over the photo while it is read (design lxScan). */
+@layer components {
+  @keyframes portalScan {
+    0% { top: 6%; }
+    50% { top: 90%; }
+    100% { top: 6%; }
+  }
+  .portal-scan-line {
+    animation: portalScan 1.8s ease-in-out infinite;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .portal-scan-line { animation: none; }
+  }
+}

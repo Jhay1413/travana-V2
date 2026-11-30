@@ -16,7 +16,8 @@ export type AiUsageFeature =
   | "social_post"
   | "image_upscale"
   | "embedding"
-  | "staff_chat_test";
+  | "staff_chat_test"
+  | "passport_read";
 
 export interface AiUsageTokens {
   promptTokens: number;
@@ -35,7 +36,8 @@ export interface RecordAiUsageInput {
   userId?: string | null;
 }
 
-export type SendsevenSendSource = "manual" | "ai";
+/** "auto" = sent by the system with no agent (automatic customer messages); it is metered like a manual send. */
+export type SendsevenSendSource = "manual" | "ai" | "auto";
 
 export interface RecordSendsevenSendInput {
   orgId: string;

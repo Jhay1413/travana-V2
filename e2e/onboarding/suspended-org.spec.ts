@@ -92,9 +92,9 @@ test.describe("suspended organisation", () => {
     const platform = await seedPlatformAdmin();
     const adminCtx = await playwright.request.newContext({ baseURL: baseURL! });
     await expectLoginOk(adminCtx, platform.email);
-
-    // Signed in, then the agency is suspended: the next page load lands on sign-in with the reason.
     await expectLoginOk(page.request, agency.adminEmail);
+
+    // Signed in, then the agency is suspended: the next load of "/" goes to the sign-in form with the reason (not the marketing home).
     await page.goto("/");
     await expect(page).not.toHaveURL(/\/forgot-password/);
     await expect(page.getByTestId("input-email")).toHaveCount(0);

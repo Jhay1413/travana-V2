@@ -48,7 +48,7 @@ export async function expectToast(page: Page, text: string | RegExp): Promise<vo
 
 /** The sign-in page's form. */
 export async function loginViaUi(page: Page, email: string, password: string = TEST_PASSWORD): Promise<void> {
-  await page.goto("/");
+  await page.goto("/login");
   await page.getByTestId("input-email").fill(email);
   await page.getByTestId("input-password").fill(password);
   await page.getByTestId("button-login").click();
