@@ -1,0 +1,157 @@
+/*
+ * Marketing site styles, copied from the design's shared <style> block. Everything is scoped under .marketing-site
+ * (the specificity is kept at the design's by using :where), so none of it can reach the CRM. Tailwind's preflight is
+ * undone inside the wrapper where the design relies on the browser's own defaults (content-box sizing, underlined
+ * links, inline images and icons, normal line height).
+ */
+:where(.marketing-site) {
+  font-family: Inter, system-ui, sans-serif;
+  color: #1f2937;
+  background: #ffffff;
+  line-height: normal;
+}
+:where(.marketing-site) * {
+  box-sizing: content-box;
+}
+:where(.marketing-site) button,
+:where(.marketing-site) table {
+  box-sizing: border-box;
+}
+:where(.marketing-site) img {
+  display: inline;
+  max-width: none;
+}
+:where(.marketing-site) svg {
+  display: inline;
+  vertical-align: baseline;
+}
+:where(.marketing-site) a {
+  color: #a4561a;
+  text-decoration: underline;
+}
+:where(.marketing-site) a:hover {
+  color: #7a3f12;
+}
+:where(.marketing-site) .wrap {
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: 0 24px;
+  box-sizing: border-box;
+}
+:where(.marketing-site) .h {
+  font-family: Montserrat, sans-serif;
+  font-weight: 800;
+  margin: 0;
+  letter-spacing: -0.01em;
+}
+:where(.marketing-site) .eb {
+  margin: 0 0 10px;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+}
+:where(.marketing-site) .bo {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 0 22px;
+  border-radius: 10px;
+  background: #dc7e2e;
+  color: #011c3e;
+  font-weight: 700;
+  font-size: 15px;
+  text-decoration: none;
+}
+:where(.marketing-site) .bo:hover {
+  background: #e8914a;
+  color: #011c3e;
+}
+:where(.marketing-site) .bg {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 0 22px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  color: #ffffff;
+  font-weight: 600;
+  font-size: 15px;
+  text-decoration: none;
+}
+:where(.marketing-site) .bg:hover {
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.08);
+}
+:where(.marketing-site) .bn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 0 22px;
+  border-radius: 10px;
+  background: #012c5f;
+  color: #ffffff;
+  font-weight: 700;
+  font-size: 15px;
+  text-decoration: none;
+}
+:where(.marketing-site) .bn:hover {
+  color: #ffffff;
+  background: #011c3e;
+}
+:where(.marketing-site) .bl {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  padding: 0 22px;
+  border-radius: 10px;
+  border: 1px solid #c9d2df;
+  color: #012c5f;
+  font-weight: 700;
+  font-size: 15px;
+  text-decoration: none;
+}
+:where(.marketing-site) .nl {
+  color: #c9d4e3;
+  text-decoration: none;
+  padding: 10px 12px;
+  font-size: 14px;
+  font-weight: 500;
+}
+:where(.marketing-site) .nl:hover {
+  color: #ffffff;
+}
+:where(.marketing-site) .cd {
+  border: 1px solid #e3e8ef;
+  border-radius: 12px;
+  padding: 14px;
+  background: #ffffff;
+}
+:where(.marketing-site) .ft {
+  border: 1px solid #e3e8ef;
+  border-radius: 18px;
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: #ffffff;
+}
+:where(.marketing-site) .li {
+  display: flex;
+  gap: 10px;
+  font-size: 14px;
+  line-height: 1.5;
+}
+:where(.marketing-site) td,
+:where(.marketing-site) th {
+  padding: 14px 18px;
+  text-align: left;
+  border-top: 1px solid #e3e8ef;
+}

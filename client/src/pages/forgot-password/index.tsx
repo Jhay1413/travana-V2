@@ -58,7 +58,7 @@ export default function ForgotPasswordPage() {
                     Please contact your administrator if you need further assistance.
                   </p>
                   <a
-                    href="/"
+                    href="/login"
                     className="inline-flex items-center gap-2 text-blue-400 hover:text-blue-300 transition-colors text-sm mt-4"
                     data-testid="link-back-login"
                   >
@@ -107,7 +107,7 @@ export default function ForgotPasswordPage() {
 
                   <div className="mt-6 text-center">
                     <a
-                      href="/"
+                      href="/login"
                       className="inline-flex items-center gap-2 text-blue-400 hover:text-blue-300 transition-colors text-sm"
                       data-testid="link-back-login"
                     >

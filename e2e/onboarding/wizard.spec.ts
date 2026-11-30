@@ -328,7 +328,7 @@ test.describe("setup wizard", () => {
 
   test("signing in as a pending owner lands in the wizard", async ({ page }) => {
     const owner = await createVerifiedOwner(page.request);
-    await page.goto("/");
+    await page.goto("/login");
     await page.getByTestId("input-email").fill(owner.email);
     await page.getByTestId("input-password").fill(owner.password);
     await page.getByTestId("button-login").click();

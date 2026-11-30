@@ -46,7 +46,7 @@ Forbidden:
 A single page that fits comfortably in one file lives at the top level:
 
 ```
-pages/landing.tsx
+pages/tools.tsx
 pages/clients.tsx
 ```
 

@@ -6,6 +6,9 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { useAuth } from "@/hooks/use-auth";
+import { useAuthStatus } from "@/stores/auth-store";
+import { peekAuthNotice } from "@/lib/auth-notice";
+import { LOGIN_PATH, staffRouteFor } from "@/lib/staff-route";
 import { useAuthSync } from "@/hooks/use-auth-sync";
 import { useRole } from "@/hooks/use-role";
 import { BrandingApplier } from "@/components/branding-applier";
@@ -27,7 +30,10 @@ import { canRunOnboarding, onboardingRedirectFor, shouldHoldForOnboarding, useOn
 // ── Lazy page imports ──────────────────────────────────────────────────────────
 const NotFound = lazy(() => import("@/pages/not-found"));
 const ForbiddenPage = lazy(() => import("@/pages/forbidden"));
-const LandingPage = lazy(() => import("@/pages/landing"));
+const MarketingHomePage = lazy(() => import("@/pages/marketing/home"));
+const MarketingPlatformPage = lazy(() => import("@/pages/marketing/platform"));
+const MarketingPricingPage = lazy(() => import("@/pages/marketing/pricing"));
+const LoginPage = lazy(() => import("@/pages/login"));
 const SignupAgencyPage = lazy(() => import("@/pages/signup-agency"));
 const OnboardingRoute = lazy(() => import("@/pages/onboarding"));
 const WelcomeTeamPage = lazy(() => import("@/pages/welcome-team"));
@@ -312,10 +318,11 @@ function isPortalPath(location: string): boolean {
 /** Everything on the main host (and on the only host when there is just one): staff session plumbing plus every page. */
 function StaffHostRouter() {
   const { isLoading, isAuthenticated } = useAuth();
+  const status = useAuthStatus();
   const [location] = useLocation();
 
   // On a 401, re-validate the session instead of hard-reloading the page. If the
-  // session is gone, useCurrentUser resolves to null and the landing view renders;
+  // session is gone, useCurrentUser resolves to null and the signed-out view renders;
   // if the 401 was resource-specific, the user stays put — no reload either way.
   useEffect(() => {
     const onUnauthorized = () => {
@@ -341,6 +348,10 @@ function StaffHostRouter() {
     return <ForgotPasswordPage />;
   }
 
+  // The public marketing pages: the same for signed-in and signed-out visitors, so they come before the auth check.
+  if (location === "/platform") return <MarketingPlatformPage />;
+  if (location === "/pricing") return <MarketingPricingPage />;
+
   if (location === "/signup" || location === "/signup-agency") {
     return <SignupAgencyPage />;
   }
@@ -365,13 +376,20 @@ function StaffHostRouter() {
     );
   }
 
-  if (isLoading) {
-    return <LoadingScreen />;
-  }
-
-  if (!isAuthenticated) {
-    return <LandingPage />;
-  }
+  // /login waits for the confirmed session status; signed-out "/" is the marketing home (or /login when a session just
+  // ended with a reason to show); any other signed-out path is a deep link and shows the sign-in form.
+  const route = staffRouteFor({
+    location,
+    status,
+    isLoading,
+    isAuthenticated,
+    hasAuthNotice: peekAuthNotice(typeof window === "undefined" ? null : window.sessionStorage) !== null,
+  });
+  if (route === "loading") return <LoadingScreen />;
+  if (route === "redirect-home") return <Redirect to="/" />;
+  if (route === "redirect-login") return <Redirect to={LOGIN_PATH} />;
+  if (route === "home") return <MarketingHomePage />;
+  if (route === "login") return <LoginPage />;
 
   return (
     <>

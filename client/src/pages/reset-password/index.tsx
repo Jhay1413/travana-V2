@@ -70,7 +70,7 @@ export default function ResetPasswordPage() {
                     Your password has been successfully reset. You can now sign in with your new password.
                   </p>
                   <a
-                    href="/"
+                    href="/login"
                     className="inline-flex items-center gap-2 text-blue-400 hover:text-blue-300 transition-colors text-sm mt-4"
                     data-testid="link-goto-login"
                   >
@@ -142,7 +142,7 @@ export default function ResetPasswordPage() {
 
                   <div className="mt-6 text-center">
                     <a
-                      href="/"
+                      href="/login"
                       className="inline-flex items-center gap-2 text-blue-400 hover:text-blue-300 transition-colors text-sm"
                       data-testid="link-back-login"
                     >
