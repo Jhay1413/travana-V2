@@ -461,7 +461,7 @@ export function GrowthNavbar() {
         </div>
 
         <div className="hidden lg:flex items-center gap-3">
-          <Link href="/">
+          <Link href="/login">
             <span
               className={`text-sm font-medium tracking-wide transition-colors cursor-pointer px-3 py-2 ${
                 scrolled ? "text-slate-700 hover:text-slate-900" : "text-white/80 hover:text-white"
@@ -515,7 +515,7 @@ export function GrowthNavbar() {
                 {link.label}
               </button>
             ))}
-            <Link href="/">
+            <Link href="/login">
               <span className="block py-3 text-base font-medium text-slate-700 cursor-pointer" data-testid="link-growth-mobile-login">
                 Login
               </span>

@@ -65,16 +65,16 @@ export default function AcceptInvitePage() {
         </div>
 
         {!token ? (
-          <InviteError message="No invitation token in the link." onBack={() => setLocation("/")} />
+          <InviteError message="No invitation token in the link." onBack={() => setLocation("/login")} />
         ) : isLoading ? (
           <InviteLoading />
         ) : error || !invite ? (
           <InviteError
             message={(error as any)?.message ?? "This invitation link is invalid or has expired."}
-            onBack={() => setLocation("/")}
+            onBack={() => setLocation("/login")}
           />
         ) : accepted ? (
-          <InviteSuccess onContinue={() => setLocation("/")} />
+          <InviteSuccess onContinue={() => setLocation("/login")} />
         ) : (
           <form onSubmit={submit} className="space-y-5" data-testid="form-accept-invite">
             <div>

@@ -92,7 +92,7 @@ async function warmUpClient(): Promise<void> {
     // Same guard as the tests: no request leaves the machine, even while warming up.
     await installBrowserGuard(context);
     const page = await context.newPage();
-    for (const url of ["/", "/signup", "/verify-email?email=warm@e2e.test", "/accept-invite?token=warm", "/pipeline"]) {
+    for (const url of ["/", "/login", "/platform", "/pricing", "/signup", "/verify-email?email=warm@e2e.test", "/accept-invite?token=warm", "/pipeline"]) {
       await page.goto(url, { waitUntil: "load" });
       await page.locator("h1, h2").first().waitFor({ timeout: 120_000 });
     }

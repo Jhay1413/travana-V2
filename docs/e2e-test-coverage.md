@@ -489,3 +489,23 @@ All of this stays inert while `PORTAL_BASE_URL` is unset, except the link-previe
 **Link previews** (`e2e/hosts/page-meta-and-images.spec.ts`). Portal host (and `/portal*`, `/view-quote/*` on a single host): title "<Agency> - your holiday quote" and "Open to see the details." with the agency logo only if it passed the portal's safe-URL check, for a quote the public link would open; "Your holiday portal" for blocked, unknown or malformed tokens and for portal pages; `noindex` on all; every value escaped; one query per token, 60-second cache, the public quote API's per-IP budget (over it: neutral head, no lookup). Staff host and every other route keep today's tags. Unit: `page-meta.*.test.ts`.
 
 **Security-review fixes.** `/view-quote` pages stay `no-store` (index.html headers only filled in when nothing set them earlier); with a portal host index.html is `no-cache, private` with `Vary: Host, X-Forwarded-Host`; the portal host also serves the image proxy `GET/HEAD /api/v2/files/img` (the stored image address); on the staff host a state-changing `/api` request whose `Origin` is the portal origin is 403 (portal and public quote APIs excepted); staff pages send `frame-ancestors 'self'`; `/mockup-previews` is a staff page; `/` on the portal host keeps its query string; an unsafe link path in production makes the send fail with the "site address is not configured" error. Unit: `host-routing.hardening.test.ts`, `hosts.test.ts`.
+
+
+## Public marketing site (Home, Platform, Pricing) and the /login page (28 Nov 2026; WRITTEN, NOT RUN: practice database unavailable)
+
+**Not run yet.** The practice database was not available, so `e2e/marketing/marketing-site.spec.ts` and the edits to the existing specs below were only type-checked (`npx tsc -p e2e/tsconfig.json`). The unit tests (links, tab switcher, FAQ, plan data, fonts, scroll helper, login error narrowing) were run and pass.
+
+What changed in the app: signed-out `/` is now the marketing Home page; `/login` is the staff sign-in page (a signed-in visitor is sent to `/`); any other signed-out path (a deep link such as `/clients`) still shows the sign-in form; `/platform` and `/pricing` are public for signed-in and signed-out visitors alike. The "Back to sign in" / "Continue to sign in" links on the accept-invite, verify-email, forgot-password, reset-password and sign-up screens now go to `/login`.
+
+**`e2e/marketing/marketing-site.spec.ts`** (not run):
+- Signed-out `/` shows the Home hero heading ("Work smarter. Sell faster. Profit more.") and no sign-in form.
+- The header reaches Platform and Pricing through the router (no page reload, checked with a window marker); the current page link carries `aria-current="page"`.
+- `/platform` and `/pricing` open directly; "Our story" from Pricing lands on Home scrolled to the story section.
+- Platform tabs: starts on Dashboard; each of the five tabs shows exactly one panel and marks only itself selected.
+- Pricing: the three plans and prices (£69 / £169 / £199, Agency marked MOST POPULAR); the FAQ starts with the first answer open, opening another closes it, clicking the open one closes it.
+- "Log in" reaches the sign-in form (email, password, button, forgot-password link, Start your agency link to `/signup`); a real sign-in from `/login` lands in the CRM and `/login` then redirects away; a wrong password shows `text-login-error`; a signed-out deep link (`/clients`) shows the form and signing in returns to that page; a plan button goes to `/signup`.
+- 360px: no horizontal overflow on Home, Platform (every tab), Pricing (the compare table scrolls inside its own box) and the sign-in page, using `expectFitsViewport`.
+
+**Existing specs changed for the new signed-out root:** `e2e/helpers/fixtures.ts` (`loginViaUi` now opens `/login`), `e2e/onboarding/suspended-org.spec.ts` (the signed-out visit after suspension opens `/login`), `e2e/onboarding/wizard.spec.ts` (the pending-owner sign-in opens `/login`), `e2e/global-setup.ts` (the dev warm-up also opens `/login`, `/platform`, `/pricing`). `invite.spec.ts` and `verify-email.spec.ts` click "Continue to sign in", which now goes to `/login`; they need no edit.
+
+**Not covered:** the design's dashboard screenshot on the Platform Dashboard tab was not supplied, so nothing checks it; the HubAgents, HubOperators and Join pages do not exist (their links go to `/#hub`, `/#operators`, `/signup`); the two-host redirect of these paths to the staff host is covered by the existing host rules (`shared/host-routing.ts`: any path that is not a portal or public-quote page belongs to the staff host) and was not given its own test.
