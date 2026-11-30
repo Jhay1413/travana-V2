@@ -2924,6 +2924,30 @@ export const supplierScraperSeed: SupplierScraperSeed[] = [
     }
   },
   {
+    "supplierKey": "tui-cruise",
+    "supplierName": "TUI Cruises (Marella)",
+    "adapterType": "dom",
+    "isActive": true,
+    "config": {
+      "auth": {
+        "type": "none"
+      },
+      "deepLink": {
+        "hostIncludes": "tui.co.uk",
+        "pathIncludes": "/cruise/"
+      },
+      "specDefaults": {
+        "constants": {
+          "tour_operator": "TUI"
+        },
+        "packageType": "cruise"
+      },
+      "adapterType": "dom",
+      "captureOnly": true,
+      "specNeedsReview": true
+    }
+  },
+  {
     "supplierKey": "usairtours",
     "supplierName": "Usairtours",
     "adapterType": "dom",

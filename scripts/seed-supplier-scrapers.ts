@@ -17,6 +17,7 @@
  *   npm run db:seed-supplier-scrapers                # insert missing only
  *   npm run db:seed-supplier-scrapers -- --overwrite # replace existing too
  *   npm run db:seed-supplier-scrapers -- --dry-run   # show the plan, write nothing
+ *   npm run db:seed-supplier-scrapers -- --only=tui-cruise   # touch only the named supplier(s), comma-separated
  *
  * To refresh the seed data from a database you've curated:
  *   select supplier_key, supplier_name, adapter_type, is_active, config
@@ -30,8 +31,31 @@ import { supplierScraperSeed } from "./seed-data/supplier-scrapers";
 
 const OVERWRITE = process.argv.includes("--overwrite");
 const DRY_RUN = process.argv.includes("--dry-run");
+// --only=key[,key]: every other seed entry is left completely alone (not
+// inserted, not overwritten), so one new supplier can be added on its own.
+const ONLY_ARG = process.argv.find((a) => a.startsWith("--only="));
+const ONLY = ONLY_ARG
+  ? new Set(
+      ONLY_ARG.slice("--only=".length)
+        .split(",")
+        .map((k) => k.trim())
+        .filter(Boolean),
+    )
+  : null;
 
 async function main() {
+  if (ONLY) {
+    const known = new Set(supplierScraperSeed.map((s) => s.supplierKey));
+    const unknown = [...ONLY].filter((k) => !known.has(k));
+    if (ONLY.size === 0 || unknown.length > 0) {
+      console.error(
+        ONLY.size === 0
+          ? "--only needs at least one supplier key"
+          : `--only names suppliers that are not in the seed file: ${unknown.join(", ")}`,
+      );
+      process.exit(1);
+    }
+  }
   // Land one connection on a reachable pooler IP first (see database.ts) so a
   // single stalled connect doesn't fail the whole run.
   await warmPool(1);
@@ -45,6 +69,7 @@ async function main() {
   let skipped = 0;
 
   for (const s of supplierScraperSeed) {
+    if (ONLY && !ONLY.has(s.supplierKey)) continue;
     const rules = Object.keys((s.config as { extraction?: { fields?: object } })?.extraction?.fields ?? {}).length;
     const current = byKey.get(s.supplierKey);
 

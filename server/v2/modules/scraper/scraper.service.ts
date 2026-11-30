@@ -57,6 +57,8 @@ import {
   type PickedField,
   type PickerCaptureContext,
 } from './extraction/picker-spec';
+import { archiveKeyFor, isCruisePageOnHolidaySpec, pickMostSpecificMatch } from './scraper-matching';
+import { applySpecDefaults } from './extraction/spec-defaults';
 import { easyjetService } from '../easyjet/easyjet.service';
 import type {
   ResolvedScraper,
@@ -331,7 +333,7 @@ async function applyPickedFields(
   const { spec: pickedSpec, derived, problems: derivationProblems } = deriveSpecFromPicks(picked, ctx);
   const problems: DerivationProblem[] = [...derivationProblems];
 
-  const hostIncludes = deepLink?.hostIncludes ?? '';
+  const hostIncludes = archiveKeyFor(deepLink);
 
   // Archive the PRE-merge spec before writing, reusing the same archiveSpec
   // path approveSpec/remove use, so a bad picking session is recoverable —
@@ -392,6 +394,8 @@ interface AiFallbackArgs {
   revalidate: () => ValidationResult;
   // Fields whose rule is on probation: sent to the AI to be verified, never applied.
   shadowFields?: FallbackField[];
+  // config.specDefaults.packageType: honoured only when neither the spec nor the capture declares one.
+  packageTypeHint?: ExtractionSpec['packageType'];
 }
 
 // What recordRepairCandidates needs from a fallback run. Internal only: never returned to clients or logged.
@@ -411,7 +415,7 @@ async function runAiFieldFallback(args: AiFallbackArgs): Promise<{ validation: V
   const unchanged: { validation: ValidationResult; aiFilled: string[]; repair?: RepairInput } = { validation: args.validation, aiFilled: [] };
   let snapshot: ScrapedQuoteJson | null = null;
   try {
-    const plan = planAiFallback(quote, args.validation, spec, input.packageType, { title: args.title, url: input.url, headings: input.headings }, args.shadowFields);
+    const plan = planAiFallback(quote, args.validation, spec, input.packageType ?? args.packageTypeHint, { title: args.title, url: input.url, headings: input.headings }, args.shadowFields);
     const shadowSet = new Set<string>(plan.shadow ?? []);
     const planned = plan.fields.filter((f) => !shadowSet.has(f));
     // Which fields the regex spec failed on, for repair monitoring even when the AI is skipped.
@@ -831,7 +835,7 @@ export const scraperService = {
     // Approving is the moment the spec becomes worth protecting: archive it so
     // it survives this supplier being deleted and re-captured later.
     await scraperRepository.archiveSpec({
-      hostIncludes: config.deepLink?.hostIncludes ?? '',
+      hostIncludes: archiveKeyFor(config.deepLink),
       supplierKey: existing.supplier_key,
       extraction: config.extraction,
       approved: approve,
@@ -849,7 +853,7 @@ export const scraperService = {
     const config = (existing.config as ScraperConfig) ?? ({} as ScraperConfig);
     if (config.extraction) {
       await scraperRepository.archiveSpec({
-        hostIncludes: config.deepLink?.hostIncludes ?? '',
+        hostIncludes: archiveKeyFor(config.deepLink),
         supplierKey: existing.supplier_key,
         extraction: config.extraction,
         approved: config.specNeedsReview !== true,
@@ -920,11 +924,9 @@ export const scraperService = {
     }
 
     const rows = await scraperRepository.findAllActive();
-    const match = rows.find((row) => {
-      const dl = (row.config as ScraperConfig)?.deepLink;
-      if (!dl) return false;
-      return host.includes(dl.hostIncludes) && pathname.includes(dl.pathIncludes);
-    });
+    // Several suppliers can share a host (TUI holidays / TUI cruises): the most
+    // specific deepLink wins, independent of the order rows come back in.
+    const match = pickMostSpecificMatch(rows, host, pathname);
 
     if (!match) {
       throw new AppError(
@@ -1124,7 +1126,7 @@ export const scraperService = {
     let specRestored = false;
 
     if (!spec) {
-      const archived = await scraperRepository.findArchivedSpec(resolved.config.deepLink?.hostIncludes ?? '');
+      const archived = await scraperRepository.findArchivedSpec(archiveKeyFor(resolved.config.deepLink));
       if (archived?.extraction) {
         spec = archived.extraction as ScraperConfig['extraction'];
         specRestored = true;
@@ -1136,6 +1138,7 @@ export const scraperService = {
 
     if (!spec) {
       specGenerated = true;
+      const defaults = resolved.config.specDefaults;
       spec = await extractionAiService.generateSpecFromDom(
         {
           title,
@@ -1146,7 +1149,9 @@ export const scraperService = {
           deepText: input.deepText,
         },
         resolved.supplierName,
+        defaults?.packageType,
       );
+      spec = applySpecDefaults(spec, defaults);
       // A freshly-learned spec is derived from ONE page, so it can be overfitted
       // to that deal (a literal board basis, this hotel's name, one airport).
       // Flag it for a human read; clearing the flag is the approve action.
@@ -1257,13 +1262,16 @@ export const scraperService = {
       validation: firstValidation,
       revalidate: runValidation,
       shadowFields,
+      packageTypeHint: resolved.config.specDefaults?.packageType,
     });
 
     // Repair bookkeeping: candidates, monitoring, auto-promotion / rollback. Awaited inside its own
     // try/catch (nothing on this path offers post-response work); every error is swallowed and the
     // response below is built from values captured before it ran. Skipped when this very import
     // generated the spec, and when there is no stored row to write to.
-    if (repair && resolved.id && !specGenerated) {
+    // Also skipped for a cruise URL read by a package-holiday spec (a TUI cruise before its own supplier
+    // row exists): such a page must never record candidates for, or promote rules into, a holiday spec.
+    if (repair && resolved.id && !specGenerated && !isCruisePageOnHolidaySpec(spec, input.url)) {
       const scrapedAt = new Date().toISOString();
       const run = (candidateSpec: ExtractionSpec): SpecRun => {
         const detailed = runExtractionSpecDetailed(
@@ -1292,7 +1300,7 @@ export const scraperService = {
       await maintainRepairState({
         supplierId: resolved.id,
         supplierKey: resolved.supplierKey,
-        hostIncludes: resolved.config.deepLink?.hostIncludes ?? '',
+        hostIncludes: archiveKeyFor(resolved.config.deepLink),
         spec,
         repair,
         aiFilled,

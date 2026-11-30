@@ -540,6 +540,7 @@ export const extractionAiService = {
   async generateSpecFromDom(
     dom: { title: string; text: string; url: string; apiJson?: unknown; headings?: string[]; deepText?: string },
     supplierName?: string,
+    declaredPackageType?: ExtractionSpec['packageType'],
   ): Promise<ExtractionSpec> {
     const openai = getOpenAI();
     const clipped = dom.text.length > 16_000 ? dom.text.slice(0, 16_000) : dom.text;
@@ -574,7 +575,7 @@ export const extractionAiService = {
         { role: 'system', content: SYSTEM_PROMPT },
         {
           role: 'user',
-          content: `Supplier: ${supplierName ?? '(unknown)'}\nPage title: ${dom.title}\nDeep-link URL: ${dom.url}\n\nPage innerText:\n"""\n${clipped}\n"""${headingsBlock}${apiBlock}${deepTextBlock}`,
+          content: `Supplier: ${supplierName ?? '(unknown)'}${declaredPackageType ? `\nDeclared package type for this supplier: ${declaredPackageType} (set "packageType" to this)` : ''}\nPage title: ${dom.title}\nDeep-link URL: ${dom.url}\n\nPage innerText:\n"""\n${clipped}\n"""${headingsBlock}${apiBlock}${deepTextBlock}`,
         },
       ],
     });
