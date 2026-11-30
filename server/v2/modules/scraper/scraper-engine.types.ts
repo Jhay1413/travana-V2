@@ -131,6 +131,14 @@ export interface ScraperConfig {
   // (a literal board basis, one hotel's name, one airport code), so this marks
   // them for a human read. Cleared by editing the supplier config.
   specNeedsReview?: boolean;
+  // Declared ahead of the first capture for a supplier that has no stored spec
+  // (e.g. a seeded cruise supplier): applied to the spec generated from that
+  // capture, and used as the package type when a spec declares none. No
+  // hand-written rules - the rules still come from the capture.
+  specDefaults?: {
+    packageType?: ExtractionSpec['packageType'];
+    constants?: Record<string, string | number>;
+  };
   // Candidate replacement rules recorded from verified AI reads (record-only; the
   // interpreter never reads them). Hashes only — see RepairCandidate.
   repairCandidates?: RepairCandidates;
