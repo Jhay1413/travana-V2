@@ -15,6 +15,7 @@ const GROUP_STYLE: CSSProperties = {
   background: "rgba(255,255,255,0.06)",
 };
 const GROUP_LABEL_STYLE: CSSProperties = { fontSize: "11px", fontWeight: 800, letterSpacing: "0.14em", padding: "0 8px" };
+const DIVIDER_STYLE: CSSProperties = { color: "rgba(255,255,255,0.35)" };
 
 function HeaderButtons({ page }: { page: MarketingPage }) {
   if (page === "home") {
@@ -64,9 +65,22 @@ export function MarketingHeader({ page }: { page: MarketingPage }) {
           </MarketingLink>
           <nav aria-label="Main" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "2px", flex: "1 1 420px" }}>
             {/*
-              The design's "THE HUB · For agents · For tour operators" group was removed on request (29 Nov), and its
-              "PLATFORM · For agencies · Pricing" group became "PLATFORM FOR: Agencies | Agents" (30 Nov). Pricing sits beside it.
+              The design's two groups, reworded on request (30 Nov): "THE HUB: Agents | Tour Operators" and
+              "PLATFORM FOR: Agencies | Agents". The Hub links open the Hub's own site; the Platform "Agents" link
+              stays on this site. Pricing sits beside the groups.
             */}
+            <span style={GROUP_STYLE}>
+              <span style={{ ...GROUP_LABEL_STYLE, color: "#F2A766" }}>THE HUB:</span>
+              <MarketingLink className="nl" href={MARKETING_LINKS.hubAgents} data-testid="marketing-nav-hub-agents">
+                Agents
+              </MarketingLink>
+              <span aria-hidden="true" style={DIVIDER_STYLE}>
+                |
+              </span>
+              <MarketingLink className="nl" href={MARKETING_LINKS.hubOperators} data-testid="marketing-nav-hub-operators">
+                Tour Operators
+              </MarketingLink>
+            </span>
             <span style={GROUP_STYLE}>
               <span style={{ ...GROUP_LABEL_STYLE, color: "#7DD3FC" }}>PLATFORM FOR:</span>
               <MarketingLink
@@ -77,7 +91,7 @@ export function MarketingHeader({ page }: { page: MarketingPage }) {
               >
                 Agencies
               </MarketingLink>
-              <span aria-hidden="true" style={{ color: "rgba(255,255,255,0.35)" }}>
+              <span aria-hidden="true" style={DIVIDER_STYLE}>
                 |
               </span>
               <MarketingLink className="nl" href={MARKETING_LINKS.agentsSection} data-testid="marketing-nav-agents">

@@ -34,7 +34,7 @@ describe("marketing links", () => {
     expect(isExternalHref("#")).toBe(false);
   });
 
-  it("keeps the header's Agents link on this site, at Home's Hub section", () => {
+  it("keeps the header's Platform Agents link on this site, at Home's Hub section", () => {
     expect(MARKETING_LINKS.agentsSection).toBe("/#hub");
     expect(isExternalHref(MARKETING_LINKS.agentsSection)).toBe(false);
   });

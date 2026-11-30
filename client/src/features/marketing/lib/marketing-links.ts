@@ -41,7 +41,7 @@ export const MARKETING_LINKS = {
   startPlan: JOIN_TARGET,
   /** The sign-in page's "Start your agency" link. */
   startAgency: JOIN_TARGET,
-  /** The header's "Agents" link: stays on this site, at Home's Hub section. */
+  /** The header's Platform "Agents" link: stays on this site, at Home's Hub section. */
   agentsSection: `/#${HUB_ANCHOR_ID}`,
   /** HubAgents.dc.html: the Hub's own site. */
   hubAgents: HUB_SITE_URL,
