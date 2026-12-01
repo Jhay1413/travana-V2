@@ -2,6 +2,8 @@ import { z } from 'zod';
 import { CHAT_MODEL, getOpenAI } from '../../../utils/ai-model';
 import { AppError } from '../../../utils/error-handler';
 import type { ExtractionSpec } from './extraction.types';
+import { runExtractionSpec } from './extraction.interpreter';
+import { hasCodeShapeRule, looksLikeCode } from './extraction.validate';
 
 // AI generation of a declarative extraction spec from a captured DOM. The AI
 // only outputs DATA (regex/transform rules), which the fixed interpreter runs —
@@ -53,7 +55,7 @@ const normaliseFrom = (v: unknown): unknown => {
 // added to FieldRule — see spec-sources.test.ts's FieldRule round-trip test,
 // which fails to COMPILE if a future FieldRule key is added without a sample
 // here.
-export const fieldRuleSchema = z.object({
+const fieldRuleBaseSchema = z.object({
   from: z.preprocess(normaliseFrom, z.enum(SOURCES)),
   jsonPath: z.preprocess(nullToUndef, z.string().optional()),
   regex: z.preprocess(nullToUndef, z.string().optional()),
@@ -73,6 +75,8 @@ export const fieldRuleSchema = z.object({
   strategy: z.preprocess(nullToUndef, z.string().optional()),
   pickedAt: z.preprocess(nullToUndef, z.string().optional()),
 });
+// `backup`: a repair attached behind a picked rule (written only by the auto-repair promotion); one level, never nested.
+export const fieldRuleSchema = fieldRuleBaseSchema.extend({ backup: z.preprocess(nullToUndef, fieldRuleBaseSchema.optional()) });
 
 // A picked flights region (ExtractionSpec.flightsSection and its direction variants).
 const flightsSectionSchema = z.preprocess(
@@ -536,6 +540,62 @@ export function findUnsafeRules(spec: ExtractionSpec): RuleProblem[] {
   return problems;
 }
 
+// A generated ready-pattern (wait.textMatches) is stored and later re-applied as a "was this capture
+// complete?" gate, so it must be true of the very page it was learned from. One that is invalid, or does
+// not match that page's text, is dropped: a spec is then stored without `wait`, and can never reject the
+// page it was generated from.
+export function dropUnprovenWait(spec: ExtractionSpec, pageText: string): ExtractionSpec {
+  const pattern = spec.wait?.textMatches;
+  if (!pattern) return spec;
+  try {
+    if (new RegExp(pattern, 'i').test(pageText)) return spec;
+  } catch {
+    /* an invalid pattern is dropped too */
+  }
+  const { wait: _dropped, ...rest } = spec;
+  void _dropped;
+  return rest;
+}
+
+// The rule schema allows a `backup` (written only by the auto-repair promotion), but a GENERATED rule must
+// never carry one: whatever the model sent there is dropped.
+export function stripGeneratedBackups(spec: ExtractionSpec): ExtractionSpec {
+  if (!Object.values(spec.fields ?? {}).some((rule) => rule.backup !== undefined)) return spec;
+  const fields = Object.fromEntries(
+    Object.entries(spec.fields).map(([key, rule]) => {
+      const { backup: _dropped, ...rest } = rule;
+      void _dropped;
+      return [key, rest];
+    }),
+  );
+  return { ...spec, fields };
+}
+
+const ID_CHECKED_NAME_FIELDS = [
+  'accommodation', 'ship_name', 'cruise_line', 'cruise_title', 'resort', 'destination', 'country',
+  'cabin_type', 'room_type', 'embarkation', 'debarkation',
+];
+
+// A generated NAME rule that reads from the URL and yields an id-like value on its own source capture
+// (TUI cruise: ship_name from shipCode=150013 while "Marella Discovery 2" was printed on the page) is
+// dropped: the field falls through to the page-wording / AI-fallback path instead of storing a code.
+export function dropIdLikeUrlRules(
+  spec: ExtractionSpec,
+  dom: { title: string; text: string; url: string; apiJson?: unknown; headings?: string[]; deepText?: string },
+): ExtractionSpec {
+  const urlNameFields = ID_CHECKED_NAME_FIELDS.filter((f) => spec.fields?.[f]?.from === 'url');
+  if (urlNameFields.length === 0) return spec;
+  const record = runExtractionSpec(spec, dom, '') as unknown as Record<string, unknown>;
+  const bad = new Set(
+    urlNameFields.filter((f) => {
+      const value = record[f];
+      return typeof value === 'string' && looksLikeCode(value, dom.url, dom.text, hasCodeShapeRule(f));
+    }),
+  );
+  if (bad.size === 0) return spec;
+  return { ...spec, fields: Object.fromEntries(Object.entries(spec.fields).filter(([field]) => !bad.has(field))) };
+}
+
 export const extractionAiService = {
   async generateSpecFromDom(
     dom: { title: string; text: string; url: string; apiJson?: unknown; headings?: string[]; deepText?: string },
@@ -591,7 +651,7 @@ export const extractionAiService = {
     if (!parsed.success) {
       throw new AppError(`AI produced an invalid extraction spec: ${parsed.error.errors[0].message}`, 502);
     }
-    const spec = parsed.data as ExtractionSpec;
+    const spec = stripGeneratedBackups(dropUnprovenWait(parsed.data as ExtractionSpec, dom.text));
 
     // Schema-valid is not correct (§3/§4 Phase 2): reject the constructs behind
     // TUI's Prague fallback, Jet2's dead alternation and Carnival's
@@ -611,8 +671,8 @@ export const extractionAiService = {
     if (problems.length > 0) {
       const fields = new Set(problems.map((p) => p.field));
       const kept = Object.fromEntries(Object.entries(spec.fields).filter(([field]) => !fields.has(field)));
-      return { ...spec, fields: kept };
+      return dropIdLikeUrlRules({ ...spec, fields: kept }, dom);
     }
-    return spec;
+    return dropIdLikeUrlRules(spec, dom);
   },
 };

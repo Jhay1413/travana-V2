@@ -5,7 +5,15 @@ const { create, recordAiUsage, getOpenAI } = vi.hoisted(() => ({ create: vi.fn()
 vi.mock('../../../utils/ai-model', () => ({ CHAT_MODEL: 'test-chat-model', getOpenAI }));
 vi.mock('../../usage/usage.service', () => ({ usageService: { recordAiUsage } }));
 
-import { extractionFallbackAiService } from './extraction-fallback-ai.service';
+import {
+  clearFallbackAnswerCache,
+  extractionFallbackAiService,
+  FALLBACK_CACHE_MAX_ENTRIES,
+  FALLBACK_CACHE_TTL_MS,
+  FALLBACK_PROMPT_VERSION,
+  fallbackPromptFingerprint,
+} from './extraction-fallback-ai.service';
+import type { FallbackAiStatus } from './ai-empty';
 import { MAX_SLICE_CHARS, type FallbackSlice } from './capture-slice';
 import type { FallbackPlan } from './fallback-plan';
 
@@ -17,6 +25,8 @@ const reply = (payload: unknown) =>
   create.mockResolvedValue({ choices: [{ message: { content: JSON.stringify(payload) } }], usage: { prompt_tokens: 100, completion_tokens: 20, prompt_tokens_details: { cached_tokens: 5 } } });
 
 beforeEach(() => {
+  clearFallbackAnswerCache();
+  vi.useRealTimers();
   create.mockReset();
   recordAiUsage.mockReset();
   getOpenAI.mockReset();
@@ -113,5 +123,115 @@ describe('extractionFallbackAiService: logging', () => {
     const logged = JSON.stringify(errorSpy.mock.calls);
     expect(errorSpy).toHaveBeenCalled();
     expect(logged).not.toContain('SECRET-PAGE-TEXT');
+  });
+});
+
+describe('extractionFallbackAiService: remembered answers', () => {
+  const answer = { fields: { sales_price: { value: 1200, evidence: 'Total price £1,200' }, no_of_nights: { value: 7, evidence: '7 nights' } } };
+  const call = async (over: { sl?: FallbackSlice; pl?: FallbackPlan; c?: { supplierName: string; orgId?: string } } = {}) => {
+    const report: { status?: FallbackAiStatus } = {};
+    const fields = await extractionFallbackAiService.extractFields(over.sl ?? slice, over.pl ?? plan, { ...(over.c ?? ctx), report });
+    return { fields, status: report.status };
+  };
+
+  it('a second identical call makes no OpenAI call and records no usage, and reports a cache hit', async () => {
+    reply(answer);
+    const first = await call();
+    expect(first.status).toBe('answered');
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(recordAiUsage).toHaveBeenCalledTimes(1);
+
+    const second = await call();
+    expect(second.status).toBe('cached');
+    expect(second.fields).toEqual(first.fields);
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(recordAiUsage).toHaveBeenCalledTimes(1); // nothing was spent
+  });
+
+  it('hands out copies, so a caller mutating the answer cannot poison the cache', async () => {
+    reply(answer);
+    const first = await call();
+    delete (first.fields as Record<string, unknown>).sales_price;
+    const second = await call();
+    expect(second.fields).toHaveProperty('sales_price');
+  });
+
+  it('misses for a different org, different planned fields, a different slice or a different supplier', async () => {
+    reply(answer);
+    await call();
+    await call({ c: { supplierName: 'Acme', orgId: 'org-2' } });
+    await call({ pl: { ...plan, fields: ['sales_price', 'no_of_nights'] } });
+    await call({ sl: { ...slice, content: slice.content + ' changed' } });
+    await call({ c: { supplierName: 'Other', orgId: 'org-1' } });
+    expect(create).toHaveBeenCalledTimes(5);
+  });
+
+  it('treats the same fields in a different order as the same request', async () => {
+    reply(answer);
+    await call();
+    const reordered = await call({ pl: { ...plan, fields: ['accommodation', 'sales_price', 'no_of_nights'] } });
+    expect(reordered.status).toBe('cached');
+    expect(create).toHaveBeenCalledTimes(1);
+  });
+
+  it('forgets an answer after the TTL', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2028-01-01T10:00:00Z'));
+    reply(answer);
+    await call();
+    vi.setSystemTime(new Date(Date.now() + FALLBACK_CACHE_TTL_MS - 1000));
+    expect((await call()).status).toBe('cached');
+    vi.setSystemTime(new Date(Date.now() + 2000)); // the hit above does not extend the lifetime
+    expect((await call()).status).toBe('answered');
+    expect(create).toHaveBeenCalledTimes(2);
+  });
+
+  it('evicts the least recently used entry beyond the cap', async () => {
+    reply(answer);
+    const sliceN = (n: number): FallbackSlice => ({ ...slice, content: slice.content + n });
+    for (let n = 0; n < FALLBACK_CACHE_MAX_ENTRIES; n++) await call({ sl: sliceN(n) });
+    await call({ sl: sliceN(0) }); // touch the oldest: now the most recent
+    await call({ sl: sliceN(FALLBACK_CACHE_MAX_ENTRIES) }); // one over the cap evicts entry 1, not 0
+    create.mockClear();
+    expect((await call({ sl: sliceN(0) })).status).toBe('cached');
+    expect((await call({ sl: sliceN(1) })).status).toBe('answered');
+    expect(create).toHaveBeenCalledTimes(1);
+  });
+
+  it('never remembers a failure, a timeout, a bad reply or a missing key', async () => {
+    create.mockRejectedValueOnce(new Error('Request timed out.'));
+    expect((await call()).status).toBe('unavailable');
+    create.mockResolvedValueOnce({ choices: [{ message: { content: 'not json' } }] });
+    expect((await call()).status).toBe('unavailable');
+    create.mockResolvedValueOnce({ choices: [{ message: { content: JSON.stringify({ fields: 'nope' }) } }] });
+    expect((await call()).status).toBe('unavailable');
+    getOpenAI.mockImplementationOnce(() => {
+      throw new Error('OpenAI API key is not configured');
+    });
+    const noKey = await call();
+    expect(noKey).toEqual({ fields: {}, status: 'unavailable' });
+
+    reply(answer);
+    const real = await call();
+    expect(real.status).toBe('answered'); // nothing stale was served
+    expect(real.fields).toHaveProperty('sales_price');
+  });
+
+  it('remembers a genuine empty answer (the model really said nothing)', async () => {
+    reply({ fields: { sales_price: null, no_of_nights: null } });
+    expect((await call()).status).toBe('answered');
+    const again = await call();
+    expect(again).toEqual({ fields: {}, status: 'cached' });
+    expect(create).toHaveBeenCalledTimes(1);
+  });
+
+  it('keys on a hash of the actual prompt text (plus the manual version salt), so a prompt edit invalidates old entries', async () => {
+    expect(typeof FALLBACK_PROMPT_VERSION).toBe('number');
+    expect(fallbackPromptFingerprint()).toMatch(/^[0-9a-f]{64}$/);
+    expect(fallbackPromptFingerprint()).toBe(fallbackPromptFingerprint());
+    // The system prompt and field help are part of what the model is sent, so the same hash covers them.
+    reply(answer);
+    await call();
+    expect(JSON.stringify(create.mock.calls[0][0])).toContain('untrusted DATA');
   });
 });

@@ -134,10 +134,11 @@ describe("login across agencies with the same email", () => {
 describe("bookings", () => {
   it("LOST bookings are not listed; BOOKED and unset-status ones are", async () => {
     const agent = await makeUser();
-    const txn = await makeTransaction({ user_id: agent.id, org_id: orgA.id, client_id: clientA.id });
-    const booked = await makeBooking({ transaction_id: txn.id, is_active: true, booking_status: "BOOKED" });
-    const unset = await makeBooking({ transaction_id: txn.id, is_active: true, booking_status: null });
-    await makeBooking({ transaction_id: txn.id, is_active: true, booking_status: "LOST" });
+    // One booking per deal (booking.transaction_id is unique).
+    const txn = () => makeTransaction({ user_id: agent.id, org_id: orgA.id, client_id: clientA.id });
+    const booked = await makeBooking({ transaction_id: (await txn()).id, is_active: true, booking_status: "BOOKED" });
+    const unset = await makeBooking({ transaction_id: (await txn()).id, is_active: true, booking_status: null });
+    await makeBooking({ transaction_id: (await txn()).id, is_active: true, booking_status: "LOST" });
 
     const rows = await portalRepository.findClientBookings(clientA.id);
     expect(rows.map((r) => r.bookingId).sort()).toEqual([booked.id, unset.id].sort());

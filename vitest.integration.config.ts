@@ -12,6 +12,8 @@ export default defineConfig({
     include: ["server/**/*.integration.test.ts"],
     // Pushes shared/schema.ts into the test DB once before any test runs.
     globalSetup: ["./server/v2/test/integration-global-setup.ts"],
+    // Closes each file's database pool when the file finishes.
+    setupFiles: ["./server/v2/test/integration-setup.ts"],
     // config/database.ts reads DATABASE_URL at import — set it for the workers.
     env: { DATABASE_URL: TEST_DATABASE_URL },
     // One DB, shared across files: run serially so TRUNCATE in one file can't

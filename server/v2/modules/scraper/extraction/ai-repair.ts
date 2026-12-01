@@ -75,7 +75,20 @@ function valueWithin(field: string, span: string): { offset: number; value: stri
     const m = re.exec(span);
     return m ? { offset: m.index, value: m[0] } : null;
   };
-  if (MONEY_FIELDS.includes(field)) return pick(MONEY_TOKEN_RE);
+  if (MONEY_FIELDS.includes(field)) {
+    // "Total Price £1151.60" printed on ONE line: the element text a person would pick is the whole line, which is
+    // what the picker's inline-label strategy anchors on (a bare "£1151.60" has no stable neighbour on such pages).
+    // The label still has to pass the lexicon / total-label checks later; no amount ever reaches a stored rule.
+    const token = MONEY_TOKEN_RE.exec(span);
+    if (token && !span.includes('\n') && token.index > 0 && /\p{L}/u.test(span.slice(0, token.index))) {
+      const rest = span.slice(token.index + token[0].length);
+      if (!MONEY_TOKEN_RE.test(rest)) {
+        const value = span.trim();
+        return { offset: span.indexOf(value), value };
+      }
+    }
+    return pick(MONEY_TOKEN_RE);
+  }
   if (field === 'travel_date') return pick(DATE_TOKEN_RE);
   if (field === 'no_of_nights') return pick(/\d+\s*(?:nights?|n)\b/i) ?? pick(/\d+/);
   if (field === 'board_basis') {
@@ -465,7 +478,10 @@ function fromPick(pick: PickedField, field: string, aiValue: string | number, ca
   const src = winner.rule;
   if (!src.regex) return null;
   if (embedsPageContent(src.regex, [pick.value, String(aiValue)], hostOf(capture.url))) return null;
-  if (MONEY_FIELDS.includes(field) && !moneyLabelOk(field, src.regex)) return null;
+  // An inline-label rule captures the WHOLE "Label £amount" line, so its label sits INSIDE the capture group; take the
+  // group's parentheses off so the label is judged as a label (total / per-person) exactly like any other anchor.
+  const labelRegex = winner.strategy === 'inline-label' ? src.regex.replace(/^(\(\?:\^\|\\n\)\[ \\t\]\*)\(/, '$1').replace(/\[ \\t\]\*:\?\[ \\t\]\*(?:[£$€]\[ \\t\]\*)?\\d\[\^\\n\]\*\)$/, '') : src.regex;
+  if (MONEY_FIELDS.includes(field) && !moneyLabelOk(field, labelRegex)) return null;
 
   const clean = sanitiseRule(src);
   if (!clean) return null;
@@ -483,11 +499,17 @@ function fromPick(pick: PickedField, field: string, aiValue: string | number, ca
 
 /**
  * Fields worth recording a candidate for on this import: AI-filled (post-revert), planned
- * (so the current rule really failed on this page), scalar and in fallback scope, and not
- * guarded by a human-picked rule. Never the itinerary, never flights.
+ * (so the current rule really failed on this page), scalar and in fallback scope. A hand-picked
+ * rule is never replaced, but when it resolved EMPTY here (it is planned: a non-empty pick is
+ * protected and never planned) a candidate may be recorded to sit BEHIND it as a backup, unless
+ * it already has one. Never the itinerary, never flights.
  */
 export function eligibleRepairFields(aiFilled: readonly string[], planned: readonly string[], spec: ExtractionSpec): string[] {
-  return aiFilled.filter((f) => isRepairableField(f) && planned.includes(f) && spec.fields?.[f]?.origin !== 'picked');
+  return aiFilled.filter((f) => {
+    if (!isRepairableField(f) || !planned.includes(f)) return false;
+    const live = spec.fields?.[f];
+    return live?.origin !== 'picked' || !live.backup;
+  });
 }
 
 // ─── Fresh system validation before a candidate goes live ───────────────────
@@ -500,7 +522,9 @@ export type PromotionRefusal =
   | 'no_confirm'
   | 'field_mismatch'
   | 'other_field_changed'
-  | 'new_validation_issue';
+  | 'new_validation_issue'
+  | 'pick_not_empty'
+  | 'backup_exists';
 
 /** One full run of a spec over the capture: the quote plus the validation issues it raised. */
 export interface SpecRun {
@@ -523,6 +547,10 @@ const IGNORED_QUOTE_KEYS = new Set(['scraped_at']);
 const TOTAL_TOKENS = ['total'];
 const PER_PERSON_TOKENS = ['per', 'person', 'pp', 'each'];
 
+function isEmptyValue(v: unknown): boolean {
+  return v === undefined || v === null || v === '' || v === 0;
+}
+
 function issueKey(i: { code: string; field?: string }): string {
   return `${i.code}|${i.field ?? ''}`;
 }
@@ -534,8 +562,10 @@ export function validateForPromotion(args: {
   capture: RepairCapture;
   aiValue: string | number;
   run: (spec: ExtractionSpec) => SpecRun;
+  // The rule would be attached as `backup` behind the live PICKED rule (which is never modified or replaced).
+  asBackup?: boolean;
 }): { ok: true; rule: FieldRule } | { ok: false; reason: PromotionRefusal } {
-  const { field, storedRule, spec, capture, aiValue, run } = args;
+  const { field, storedRule, spec, capture, aiValue, run, asBackup } = args;
   const refuse = (reason: PromotionRefusal): { ok: false; reason: PromotionRefusal } => ({ ok: false, reason });
   if (!isRepairableField(field)) return refuse('rule_invalid');
 
@@ -566,8 +596,12 @@ export function validateForPromotion(args: {
 
   // (c) swap ONLY this field in the full current spec: it must give the AI value, change
   // nothing else, and add no validation issue.
+  const live = spec.fields?.[field];
+  if (asBackup && (live?.origin !== 'picked' || live.backup)) return refuse(live?.backup ? 'backup_exists' : 'rule_invalid');
   const baseline = run(spec);
-  const swapped = run({ ...spec, fields: { ...spec.fields, [field]: rule } });
+  // As a backup the pick is kept verbatim and the repair rides behind it; it must be the pick that is empty here.
+  if (asBackup && !isEmptyValue(baseline.quote[field])) return refuse('pick_not_empty');
+  const swapped = run({ ...spec, fields: { ...spec.fields, [field]: asBackup && live ? { ...live, backup: rule } : rule } });
   if (!sameValue(field, swapped.quote[field], aiValue)) return refuse('field_mismatch');
   const follows = new Set(FOLLOWS_FIELD[field] ?? []);
   for (const key of new Set([...Object.keys(baseline.quote), ...Object.keys(swapped.quote)])) {

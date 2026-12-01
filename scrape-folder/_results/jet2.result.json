@@ -1,0 +1,422 @@
+{
+  "name": "jet2",
+  "facts": {
+    "hostPath": "trade.jet2holidays.com/beach/greece/corfu/agios-ioannis-corfu/valmar-corfu-by-louis-hotels",
+    "textLength": 20114,
+    "deepTextLength": 50853,
+    "flightsTextLength": 6000,
+    "apiJsonLength": 1609,
+    "bookmarkletVersion": null
+  },
+  "pass1": {
+    "ok": true,
+    "wallMs": 7,
+    "supplierKey": "jet2holidays",
+    "supplierName": "Jet2holidays",
+    "created": false,
+    "specExisted": true,
+    "specGenerated": false,
+    "specRestored": false,
+    "specNeedsReview": true,
+    "generatedSpec": null,
+    "message": "Imported from Jet2holidays using an UNAPPROVED extraction spec",
+    "aiFilled": [],
+    "validation": {
+      "level": "ok",
+      "issues": []
+    },
+    "summary": {
+      "package_type": "package-holiday",
+      "tour_operator": "Jet2holidays",
+      "accommodation": "Valmar Corfu by Louis Hotels",
+      "cruise_line": null,
+      "ship_name": null,
+      "cruise_title": null,
+      "country": "Greece",
+      "destination": "Corfu",
+      "resort": "Agios Ioannis Corfu",
+      "board_basis": "All Inclusive Plus",
+      "room_type": "Superior room with Mountain View",
+      "cabin_type": null,
+      "travel_date": "2027-05-08",
+      "cruise_date": null,
+      "no_of_nights": 7,
+      "adults": 2,
+      "children": 0,
+      "infants": 0,
+      "sales_price": 2058,
+      "price_per_person": 1029,
+      "currency": "GBP",
+      "flights": [
+        "outbound: NCL (Newcastle) -> CFU (Corfu) | dep 2027-05-08T06:45 | arr 2027-05-08T12:20 | ",
+        "return: CFU (Corfu) -> NCL (Newcastle) | dep 2027-05-15T13:10 | arr 2027-05-15T14:55 | "
+      ],
+      "itinerary_days": 0,
+      "images": {
+        "hotel": 25,
+        "room": 0
+      }
+    },
+    "quote": {
+      "source_url": "https://trade.jet2holidays.com/beach/greece/corfu/agios-ioannis-corfu/valmar-corfu-by-louis-hotels?duration=7&airport=5&date=08-05-2027&occupancy=r2c&board=8&oflight=1478374&iflight=1478377&rooms=105774&gtmsearchtype=Smart%20Search&smartsearchid=58e653ab-80e5-4955-bb1b-c454e8a14bff",
+      "scraped_at": "2026-12-01T04:31:22.082Z",
+      "tour_operator": "Jet2holidays",
+      "travel_date": "2027-05-08",
+      "no_of_nights": 7,
+      "adults": 2,
+      "children": 0,
+      "infants": 0,
+      "sales_price": 2058,
+      "price_per_person": 1029,
+      "currency": "GBP",
+      "discount": 0,
+      "tourist_tax_total": 88,
+      "promotion_code": "",
+      "promotion_discount": 0,
+      "country": "Greece",
+      "destination": "Corfu",
+      "resort": "Agios Ioannis Corfu",
+      "accommodation": "Valmar Corfu by Louis Hotels",
+      "quote_title": "Valmar Corfu by Louis Hotels",
+      "board_basis": "All Inclusive Plus",
+      "room_type": "Superior room with Mountain View",
+      "check_in_date_time": "2027-05-08",
+      "transfer_type": "Shared Transfer",
+      "hotel_description": "",
+      "hotel_images": [
+        "https://media.jet2.com/is/image/jet2/CFU_85333_Valmar_Corfu_by_Louis_Hotels_0725_60?wid=1200",
+        "https://media.jet2.com/is/image/jet2/CFU_85333_Valmar_Corfu_by_Louis_Hotel_0725_87?wid=1200",
+        "https://media.jet2.com/is/image/jet2/CFU_85333_Valmar_Corfu_by_Louis_Hotels_0725_57?wid=1200",
+        "https://media.jet2.com/is/image/jet2/CFU_85333_Valmar_Corfu_by_Louis_Hotels_0725_58?wid=1200",
+        "https://media.jet2.com/is/image/jet2/CFU_85333_Valmar_Corfu_by_Louis_Hotel_0725_89?wid=1200",
+        "https://media.jet2.com/is/image/jet2/CFU_85333_Valmar_Corfu_by_Louis_Hotels_0725_62?wid=1200",
+        "https://media.jet2.com/is/image/jet2/CFU_85333_Valmar_Corfu_by_Louis_Hotels_0725_61?wid=1200",
+        "https://media.jet2.com/is/image/jet2/CFU_85333_Valmar_Corfu_by_Louis_Hotels_0725_01?wid=1200",
+        "https://media.jet2.com/is/image/jet2/CFU_85333_Valmar_Corfu_by_Louis_Hotels_0725_06?wid=1200",
+        "https://media.jet2.com/is/image/jet2/CFU_85333_Valmar_Corfu_by_Louis_Hotels_0725_25?wid=1200",
+        "https://media.jet2.com/is/image/jet2/CFU_85333_valmar-corfu-by-louis-hotels_210526_02-1?wid=1200",
+        "https://media.jet2.com/is/image/jet2/CFU_85333_valmar-corfu-by-louis-hotels_210526_04-1?wid=1200",
+        "https://media.jet2.com/is/image/jet2/CFU_85333_Valmar_Corfu_by_Louis_Hotels_0725_48?wid=1200",
+        "https://media.jet2.com/is/image/jet2/CFU_85333_Valmar_Corfu_by_Louis_Hotels_0725_32?wid=1200",
+        "https://media.jet2.com/is/image/jet2/CFU_85333_Valmar_Corfu_by_Louis_Hotels_0725_54?wid=1200",
+        "https://media.jet2.com/is/image/jet2/CFU_85333_Valmar_Corfu_by_Louis_Hotels_0725_49?wid=1200",
+        "https://media.jet2.com/is/image/jet2/CFU_85333_Valmar_Corfu_by_Louis_Hotels_0725_53?wid=1200",
+        "https://media.jet2.com/is/image/jet2/CFU_85333_Valmar_Corfu_by_Louis_Hotels_0725_50?wid=1200",
+        "https://media.jet2.com/is/image/jet2/CFU_85333_Valmar_Corfu_by_Louis_Hotels_0725_51?wid=1200",
+        "https://media.jet2.com/is/image/jet2/CFU_85333_Valmar_Corfu_by_Louis_Hotels_0725_52?wid=1200",
+        "https://media.jet2.com/is/image/jet2/CFU_85333_Valmar_Corfu_by_Louis_Hotels_0725_55?wid=1200",
+        "https://media.jet2.com/is/image/jet2/CFU_85333_Valmar_Corfu_by_Louis_Hotels_0725_56?wid=1200",
+        "https://media.jet2.com/is/image/jet2/CFU_85333_Valmar_Corfu_by_Louis_Hotels_0725_28?wid=1200",
+        "https://media.jet2.com/is/image/jet2/CFU_85333_Valmar_Corfu_by_Louis_Hotels_0725_59?wid=1200",
+        "https://media.jet2.com/is/image/jet2/CFU_85333_Valmar_Corfu_by_Louis_Hotels_0725_36?wid=1200"
+      ],
+      "room_images": [],
+      "flights": [
+        {
+          "flight_number": "",
+          "flight_type": "outbound",
+          "departing_airport": "NCL",
+          "departing_airport_name": "Newcastle",
+          "departure_date_time": "2027-05-08T06:45",
+          "arrival_airport": "CFU",
+          "arrival_airport_name": "Corfu",
+          "arrival_date_time": "2027-05-08T12:20"
+        },
+        {
+          "flight_number": "",
+          "flight_type": "return",
+          "departing_airport": "CFU",
+          "departing_airport_name": "Corfu",
+          "departure_date_time": "2027-05-15T13:10",
+          "arrival_airport": "NCL",
+          "arrival_airport_name": "Newcastle",
+          "arrival_date_time": "2027-05-15T14:55"
+        }
+      ],
+      "transfers": [
+        {
+          "tour_operator": "Jet2holidays",
+          "note": "Shared Transfer",
+          "cost": 0,
+          "is_included_in_package": true
+        }
+      ],
+      "included_luggage": [
+        "22 × baggage into one ATOL",
+        "22 × baggage and hire car are all included to make things easier for you",
+        "25 × baggage and private hotel transfers",
+        "22 × baggage are all included",
+        "22 × baggage included in your ATOL",
+        "22 × baggage and car hire is all included in the price",
+        "25 × baggage and private hotel transfers in one perfect package",
+        "22 × baggage all included",
+        "22 × baggage and car hire all included in one package",
+        "25 × baggage and private hotel transfers all included",
+        "10 × hand luggage",
+        "22 × baggage"
+      ],
+      "star_rating": "5",
+      "review_score": 4.4
+    },
+    "fallback": {
+      "plans": [
+        {
+          "packageType": "package-holiday",
+          "fields": [],
+          "itinerary": false,
+          "shadow": []
+        }
+      ],
+      "sliceLengths": [],
+      "modelAnsweredFields": [],
+      "answerSource": [],
+      "cacheHit": [],
+      "modelRaw": [],
+      "verifiedFields": [],
+      "rejected": [],
+      "sliceTexts": []
+    },
+    "ai": {
+      "keyPresent": true,
+      "usageCalls": 0,
+      "byFeature": {},
+      "promptTokens": 0,
+      "completionTokens": 0,
+      "totalTokens": 0,
+      "attempts": {},
+      "calls": []
+    },
+    "configAfter": {
+      "supplierKey": "jet2holidays",
+      "hasSpec": true,
+      "specFieldRules": 22,
+      "specPackageType": null,
+      "specHasWait": true,
+      "specNeedsReview": true,
+      "specGeneratedInThisRun": false,
+      "repairCandidates": {},
+      "repairedFields": {},
+      "repairRejected": {},
+      "repairRollbacks": {},
+      "aiEmpty": {}
+    },
+    "logs": [
+      "[scraper] import payload host=trade.jet2holidays.com supplier=jet2holidays text=20114 deepText=50853 flightsText=6000 apiJson=1609"
+    ]
+  },
+  "pass2": {
+    "ok": true,
+    "wallMs": 4,
+    "supplierKey": "jet2holidays",
+    "supplierName": "Jet2holidays",
+    "created": false,
+    "specExisted": true,
+    "specGenerated": false,
+    "specRestored": false,
+    "specNeedsReview": true,
+    "generatedSpec": null,
+    "message": "Imported from Jet2holidays using an UNAPPROVED extraction spec",
+    "aiFilled": [],
+    "validation": {
+      "level": "ok",
+      "issues": []
+    },
+    "summary": {
+      "package_type": "package-holiday",
+      "tour_operator": "Jet2holidays",
+      "accommodation": "Valmar Corfu by Louis Hotels",
+      "cruise_line": null,
+      "ship_name": null,
+      "cruise_title": null,
+      "country": "Greece",
+      "destination": "Corfu",
+      "resort": "Agios Ioannis Corfu",
+      "board_basis": "All Inclusive Plus",
+      "room_type": "Superior room with Mountain View",
+      "cabin_type": null,
+      "travel_date": "2027-05-08",
+      "cruise_date": null,
+      "no_of_nights": 7,
+      "adults": 2,
+      "children": 0,
+      "infants": 0,
+      "sales_price": 2058,
+      "price_per_person": 1029,
+      "currency": "GBP",
+      "flights": [
+        "outbound: NCL (Newcastle) -> CFU (Corfu) | dep 2027-05-08T06:45 | arr 2027-05-08T12:20 | ",
+        "return: CFU (Corfu) -> NCL (Newcastle) | dep 2027-05-15T13:10 | arr 2027-05-15T14:55 | "
+      ],
+      "itinerary_days": 0,
+      "images": {
+        "hotel": 25,
+        "room": 0
+      }
+    },
+    "quote": {
+      "source_url": "https://trade.jet2holidays.com/beach/greece/corfu/agios-ioannis-corfu/valmar-corfu-by-louis-hotels?duration=7&airport=5&date=08-05-2027&occupancy=r2c&board=8&oflight=1478374&iflight=1478377&rooms=105774&gtmsearchtype=Smart%20Search&smartsearchid=58e653ab-80e5-4955-bb1b-c454e8a14bff",
+      "scraped_at": "2026-12-01T04:31:22.089Z",
+      "tour_operator": "Jet2holidays",
+      "travel_date": "2027-05-08",
+      "no_of_nights": 7,
+      "adults": 2,
+      "children": 0,
+      "infants": 0,
+      "sales_price": 2058,
+      "price_per_person": 1029,
+      "currency": "GBP",
+      "discount": 0,
+      "tourist_tax_total": 88,
+      "promotion_code": "",
+      "promotion_discount": 0,
+      "country": "Greece",
+      "destination": "Corfu",
+      "resort": "Agios Ioannis Corfu",
+      "accommodation": "Valmar Corfu by Louis Hotels",
+      "quote_title": "Valmar Corfu by Louis Hotels",
+      "board_basis": "All Inclusive Plus",
+      "room_type": "Superior room with Mountain View",
+      "check_in_date_time": "2027-05-08",
+      "transfer_type": "Shared Transfer",
+      "hotel_description": "",
+      "hotel_images": [
+        "https://media.jet2.com/is/image/jet2/CFU_85333_Valmar_Corfu_by_Louis_Hotels_0725_60?wid=1200",
+        "https://media.jet2.com/is/image/jet2/CFU_85333_Valmar_Corfu_by_Louis_Hotel_0725_87?wid=1200",
+        "https://media.jet2.com/is/image/jet2/CFU_85333_Valmar_Corfu_by_Louis_Hotels_0725_57?wid=1200",
+        "https://media.jet2.com/is/image/jet2/CFU_85333_Valmar_Corfu_by_Louis_Hotels_0725_58?wid=1200",
+        "https://media.jet2.com/is/image/jet2/CFU_85333_Valmar_Corfu_by_Louis_Hotel_0725_89?wid=1200",
+        "https://media.jet2.com/is/image/jet2/CFU_85333_Valmar_Corfu_by_Louis_Hotels_0725_62?wid=1200",
+        "https://media.jet2.com/is/image/jet2/CFU_85333_Valmar_Corfu_by_Louis_Hotels_0725_61?wid=1200",
+        "https://media.jet2.com/is/image/jet2/CFU_85333_Valmar_Corfu_by_Louis_Hotels_0725_01?wid=1200",
+        "https://media.jet2.com/is/image/jet2/CFU_85333_Valmar_Corfu_by_Louis_Hotels_0725_06?wid=1200",
+        "https://media.jet2.com/is/image/jet2/CFU_85333_Valmar_Corfu_by_Louis_Hotels_0725_25?wid=1200",
+        "https://media.jet2.com/is/image/jet2/CFU_85333_valmar-corfu-by-louis-hotels_210526_02-1?wid=1200",
+        "https://media.jet2.com/is/image/jet2/CFU_85333_valmar-corfu-by-louis-hotels_210526_04-1?wid=1200",
+        "https://media.jet2.com/is/image/jet2/CFU_85333_Valmar_Corfu_by_Louis_Hotels_0725_48?wid=1200",
+        "https://media.jet2.com/is/image/jet2/CFU_85333_Valmar_Corfu_by_Louis_Hotels_0725_32?wid=1200",
+        "https://media.jet2.com/is/image/jet2/CFU_85333_Valmar_Corfu_by_Louis_Hotels_0725_54?wid=1200",
+        "https://media.jet2.com/is/image/jet2/CFU_85333_Valmar_Corfu_by_Louis_Hotels_0725_49?wid=1200",
+        "https://media.jet2.com/is/image/jet2/CFU_85333_Valmar_Corfu_by_Louis_Hotels_0725_53?wid=1200",
+        "https://media.jet2.com/is/image/jet2/CFU_85333_Valmar_Corfu_by_Louis_Hotels_0725_50?wid=1200",
+        "https://media.jet2.com/is/image/jet2/CFU_85333_Valmar_Corfu_by_Louis_Hotels_0725_51?wid=1200",
+        "https://media.jet2.com/is/image/jet2/CFU_85333_Valmar_Corfu_by_Louis_Hotels_0725_52?wid=1200",
+        "https://media.jet2.com/is/image/jet2/CFU_85333_Valmar_Corfu_by_Louis_Hotels_0725_55?wid=1200",
+        "https://media.jet2.com/is/image/jet2/CFU_85333_Valmar_Corfu_by_Louis_Hotels_0725_56?wid=1200",
+        "https://media.jet2.com/is/image/jet2/CFU_85333_Valmar_Corfu_by_Louis_Hotels_0725_28?wid=1200",
+        "https://media.jet2.com/is/image/jet2/CFU_85333_Valmar_Corfu_by_Louis_Hotels_0725_59?wid=1200",
+        "https://media.jet2.com/is/image/jet2/CFU_85333_Valmar_Corfu_by_Louis_Hotels_0725_36?wid=1200"
+      ],
+      "room_images": [],
+      "flights": [
+        {
+          "flight_number": "",
+          "flight_type": "outbound",
+          "departing_airport": "NCL",
+          "departing_airport_name": "Newcastle",
+          "departure_date_time": "2027-05-08T06:45",
+          "arrival_airport": "CFU",
+          "arrival_airport_name": "Corfu",
+          "arrival_date_time": "2027-05-08T12:20"
+        },
+        {
+          "flight_number": "",
+          "flight_type": "return",
+          "departing_airport": "CFU",
+          "departing_airport_name": "Corfu",
+          "departure_date_time": "2027-05-15T13:10",
+          "arrival_airport": "NCL",
+          "arrival_airport_name": "Newcastle",
+          "arrival_date_time": "2027-05-15T14:55"
+        }
+      ],
+      "transfers": [
+        {
+          "tour_operator": "Jet2holidays",
+          "note": "Shared Transfer",
+          "cost": 0,
+          "is_included_in_package": true
+        }
+      ],
+      "included_luggage": [
+        "22 × baggage into one ATOL",
+        "22 × baggage and hire car are all included to make things easier for you",
+        "25 × baggage and private hotel transfers",
+        "22 × baggage are all included",
+        "22 × baggage included in your ATOL",
+        "22 × baggage and car hire is all included in the price",
+        "25 × baggage and private hotel transfers in one perfect package",
+        "22 × baggage all included",
+        "22 × baggage and car hire all included in one package",
+        "25 × baggage and private hotel transfers all included",
+        "10 × hand luggage",
+        "22 × baggage"
+      ],
+      "star_rating": "5",
+      "review_score": 4.4
+    },
+    "fallback": {
+      "plans": [
+        {
+          "packageType": "package-holiday",
+          "fields": [],
+          "itinerary": false,
+          "shadow": []
+        }
+      ],
+      "sliceLengths": [],
+      "modelAnsweredFields": [],
+      "answerSource": [],
+      "cacheHit": [],
+      "modelRaw": [],
+      "verifiedFields": [],
+      "rejected": [],
+      "sliceTexts": []
+    },
+    "ai": {
+      "keyPresent": true,
+      "usageCalls": 0,
+      "byFeature": {},
+      "promptTokens": 0,
+      "completionTokens": 0,
+      "totalTokens": 0,
+      "attempts": {},
+      "calls": []
+    },
+    "configAfter": {
+      "supplierKey": "jet2holidays",
+      "hasSpec": true,
+      "specFieldRules": 22,
+      "specPackageType": null,
+      "specHasWait": true,
+      "specNeedsReview": true,
+      "specGeneratedInThisRun": false,
+      "repairCandidates": {},
+      "repairedFields": {},
+      "repairRejected": {},
+      "repairRollbacks": {},
+      "aiEmpty": {}
+    },
+    "logs": [
+      "[scraper] import payload host=trade.jet2holidays.com supplier=jet2holidays text=20114 deepText=50853 flightsText=6000 apiJson=1609"
+    ]
+  },
+  "secondPassDiff": {
+    "comparable": true,
+    "changedQuoteFields": [],
+    "specGeneratedFirst": false,
+    "specGeneratedSecond": false,
+    "aiFilledFirst": [],
+    "aiFilledSecond": [],
+    "aiCallsFirst": 0,
+    "aiCallsSecond": 0,
+    "aiAttemptsFirst": {},
+    "aiAttemptsSecond": {},
+    "repairCandidateCountsAfterFirst": {},
+    "repairCandidateCountsAfterSecond": {},
+    "repairedFieldsAfterSecond": [],
+    "answerSourceFirst": [],
+    "answerSourceSecond": [],
+    "aiEmptyAfterFirst": {},
+    "aiEmptyAfterSecond": {}
+  }
+}

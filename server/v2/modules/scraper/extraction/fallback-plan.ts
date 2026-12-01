@@ -54,6 +54,10 @@ export interface FallbackPlan {
 
 const MONEY_FIELDS: readonly FallbackField[] = ['sales_price', 'price_per_person'];
 const PROSE_FIELDS: readonly FallbackField[] = ['accommodation', 'ship_name', 'cruise_title'];
+const CODE_FIELDS: readonly FallbackField[] = [
+  'accommodation', 'ship_name', 'cruise_line', 'cruise_title', 'resort', 'destination', 'country',
+  'cabin_type', 'room_type', 'embarkation', 'debarkation',
+];
 const REQUIRED: Record<'package-holiday' | 'cruise', readonly FallbackField[]> = {
   'package-holiday': ['accommodation', 'no_of_nights', 'travel_date'],
   cruise: ['cruise_line', 'ship_name', 'travel_date'],
@@ -103,6 +107,13 @@ function looksLikeCruise(quote: ScrapedQuoteJson, spec: ExtractionSpec, signals?
   return [signals?.title, signals?.url, ...(signals?.headings ?? [])].some((s) => !!s && CRUISE_WORDS_RE.test(s));
 }
 
+// The interpreter substitutes the TOUR OPERATOR as the cruise line when no rule, constant or static fallback
+// produced one (so the cruise block is still emitted). That value says nothing about the sailing: a portal can
+// sell several lines. The interpreter reports it as a FACT (`cruiseLineFromOperator`), not a shape guess: a
+// line that equals the operator because the supplier IS the line (Celebrity, MSC, ...) never sets the flag.
+// For planning it counts as EMPTY so the AI may read the real line; if nothing verifiable comes back the
+// quote keeps it (apply only writes verified values).
+
 export function planAiFallback(
   quote: ScrapedQuoteJson,
   validation: ValidationResult,
@@ -110,6 +121,11 @@ export function planAiFallback(
   inputPackageType?: ExtractionSpec['packageType'],
   signals?: PlanSignals,
   shadowFields?: readonly FallbackField[],
+  // Fields the AI has repeatedly answered empty for this supplier (config.aiEmpty): simply not planned.
+  // Validation errors still show to the agent. Never affects shadow fields (rules on probation).
+  pausedFields?: readonly FallbackField[],
+  // The interpreter's cruise_line came only from the tour-operator substitution (see above).
+  cruiseLineFromOperator?: boolean,
 ): FallbackPlan {
   const packageType = resolvePackageType(quote, spec, inputPackageType);
   if (packageType === 'lodge') return EMPTY_PLAN(packageType);
@@ -117,7 +133,8 @@ export function planAiFallback(
 
   const scope: readonly FallbackField[] = packageType === 'cruise' ? CRUISE_FALLBACK_FIELDS : HOLIDAY_FALLBACK_FIELDS;
   const inScope = new Set<FallbackField>(scope);
-  const record = quote as unknown as Record<string, unknown>;
+  const record: Record<string, unknown> = { ...(quote as unknown as Record<string, unknown>) };
+  if (cruiseLineFromOperator === true && spec.fields?.cruise_line?.origin !== 'picked') record.cruise_line = '';
   const wanted = new Set<FallbackField>();
   const want = (f: FallbackField): void => {
     if (inScope.has(f)) wanted.add(f);
@@ -142,6 +159,11 @@ export function planAiFallback(
         // Only the identity fields; flights[i].* are the flight refiner's.
         if (PROSE_FIELDS.includes(issue.field as FallbackField)) want(issue.field as FallbackField);
         break;
+      case 'FIELD_LOOKS_LIKE_CODE':
+      case 'CRUISE_PORT_IS_AIRPORT':
+        // An id-like code (or an airport) where a name belongs: planned like prose, for the in-scope fields only.
+        if (issue.field && CODE_FIELDS.includes(issue.field as FallbackField)) want(issue.field as FallbackField);
+        break;
       case 'SPEC_COVERAGE_LOW':
         for (const f of scope) if (isEmpty(record[f])) want(f);
         break;
@@ -152,17 +174,19 @@ export function planAiFallback(
   for (const f of REQUIRED[packageType]) if (isEmpty(record[f])) want(f);
 
   const cruiseLike = packageType === 'package-holiday' && !spec.packageType && !inputPackageType && looksLikeCruise(quote, spec, signals);
+  const paused = new Set<FallbackField>(pausedFields ?? []);
   const fields = scope.filter(
-    (f) => wanted.has(f) && !isProtectedPick(f, record, spec) && !(cruiseLike && HOLIDAY_NAME_FIELDS.includes(f)),
+    (f) => wanted.has(f) && !paused.has(f) && !isProtectedPick(f, record, spec) && !(cruiseLike && HOLIDAY_NAME_FIELDS.includes(f)),
   );
   const itinerary =
     packageType === 'cruise' &&
     !spec.itinerarySection &&
     validation.issues.some((i) => i.code === 'CRUISE_ITINERARY_MISSING');
 
-  // A rule on probation produced a value, so the plan would not name it: add it as a shadow field.
+  // A rule on probation produced a value, so the plan would not name it: add it as a shadow field. A picked
+  // rule is never a shadow field, except when its value came from an auto-repair `backup` behind it.
   const shadow = (shadowFields ?? []).filter(
-    (f) => inScope.has(f) && !fields.includes(f) && !isEmpty(record[f]) && spec.fields?.[f]?.origin !== 'picked',
+    (f) => inScope.has(f) && !fields.includes(f) && !isEmpty(record[f]) && (spec.fields?.[f]?.origin !== 'picked' || !!spec.fields?.[f]?.backup),
   );
   return shadow.length > 0 ? { packageType, fields: [...fields, ...shadow], itinerary, shadow } : { packageType, fields, itinerary };
 }

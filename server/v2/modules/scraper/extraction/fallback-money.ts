@@ -340,7 +340,7 @@ function moneyContext(o: MoneyOccurrence): MoneyContext {
   return { before, after, above, creditedAbove, below, stacked, capHit, atLineStart: !(k > 0), headingAbove, roomAbove: li > 0 && ROOM_VOCAB_RE.test(lineText(h, li - 1)) };
 }
 
-type LabelStrength = 'strong' | 'weak' | null;
+export type LabelStrength = 'strong' | 'weak' | null;
 
 function totalLabelStrength(ctx: MoneyContext): LabelStrength {
   let weak = false;
@@ -412,7 +412,7 @@ function hasCompetingTotal(o: MoneyOccurrence): boolean {
 }
 
 // 'vetoed': a veto word / layout rule applies; otherwise the strength of the label (null: none).
-function salesStrength(o: MoneyOccurrence): LabelStrength | 'vetoed' {
+export function salesStrength(o: MoneyOccurrence): LabelStrength | 'vetoed' {
   const ctx = moneyContext(o);
   if (ctx.capHit) return 'vetoed';
   const around = `${ctx.above} ${ctx.before} £ ${ctx.after} ${ctx.below}`;

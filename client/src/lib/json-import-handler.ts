@@ -2,6 +2,7 @@ import type { UseFormReturn } from "react-hook-form";
 import type { QueryClient } from "@tanstack/react-query";
 import type { JsonMappingResult } from "@/features/json-mapper/api/json-mapper.api";
 import { normalizeTransferType, resolveImportedTransferType } from "@/features/quote/types/quote-form.types";
+import { mapScraperFlightsToFormFields, type ParsedConnectingLeg, type ScraperFlight } from "@/lib/scraper-json-parser";
 
 type AirportRecord = { id: string; airport_name: string; airport_code?: string | null };
 type PackageTypeRecord = { id: string; name: string };
@@ -709,9 +710,26 @@ async function handleCruiseJson(data: Record<string, any>, deps: JsonImportDeps)
 
   // Fly-cruise: map flight dates/times when the JSON carries a flights block and it's not cruise-only.
   // Airport NAMES are resolved to DB ids via the same mapToIds call below.
-  const flights = !cruiseOnly && data.flights && typeof data.flights === "object" ? data.flights : null;
+  // The scraper emits flights as a LIST of legs ({ flight_type, departing_airport, ... });
+  // an uploaded cruise JSON may instead carry { outbound, inbound } objects. Both are read.
+  const flightList: ScraperFlight[] = !cruiseOnly && Array.isArray(data.flights) ? data.flights : [];
+  const listed = flightList.length > 0 ? mapScraperFlightsToFormFields(flightList) : null;
+  const flights = !cruiseOnly && data.flights && typeof data.flights === "object" && !Array.isArray(data.flights) ? data.flights : null;
   const ob = flights?.outbound ?? {};
   const ib = flights?.inbound ?? {};
+  if (listed) {
+    for (const [key, value] of Object.entries(listed.fields)) {
+      // Airport codes/names are resolved to ids through mapToIds below, never set raw.
+      if (!key.includes("Airport")) setIfPresent(key, value);
+    }
+    const withIds = (leg: ParsedConnectingLeg) => ({
+      ...leg,
+      departAirportId: resolveAirportId(leg.departAirport, deps.airportsData),
+      arriveAirportId: resolveAirportId(leg.arriveAirport, deps.airportsData),
+    });
+    setValue("outboundConnectingLegs", listed.outboundConnectingLegs.map(withIds));
+    setValue("inboundConnectingLegs", listed.inboundConnectingLegs.map(withIds));
+  }
   if (flights) {
     setIfPresent("outboundDepartDate", toIsoDate(ob.departDate || ob.depart_date || ob.date));
     setIfPresent("outboundDepartTime", ob.departTime || ob.depart_time);
@@ -758,10 +776,18 @@ async function handleCruiseJson(data: Record<string, any>, deps: JsonImportDeps)
       cruiseTitle,
       cruiseItinerary: itinerary,
       // Fly-cruise airport names → resolved to DB ids below.
-      outboundDepartAirport: flights ? (ob.departAirport || ob.depart_airport) : undefined,
-      outboundArriveAirport: flights ? (ob.arriveAirport || ob.arrive_airport) : undefined,
-      inboundDepartAirport: flights ? (ib.departAirport || ib.depart_airport) : undefined,
-      inboundArriveAirport: flights ? (ib.arriveAirport || ib.arrive_airport) : undefined,
+      outboundDepartAirport: listed ? listed.fields.outboundDepartAirport : flights ? (ob.departAirport || ob.depart_airport) : undefined,
+      outboundArriveAirport: listed ? listed.fields.outboundArriveAirport : flights ? (ob.arriveAirport || ob.arrive_airport) : undefined,
+      inboundDepartAirport: listed ? listed.fields.inboundDepartAirport : flights ? (ib.departAirport || ib.depart_airport) : undefined,
+      inboundArriveAirport: listed ? listed.fields.inboundArriveAirport : flights ? (ib.arriveAirport || ib.arrive_airport) : undefined,
+      ...(listed
+        ? {
+            outboundDepartAirportName: listed.fields.outboundDepartAirportName,
+            outboundArriveAirportName: listed.fields.outboundArriveAirportName,
+            inboundDepartAirportName: listed.fields.inboundDepartAirportName,
+            inboundArriveAirportName: listed.fields.inboundArriveAirportName,
+          }
+        : {}),
       ...lineItemsInput,
     });
 
@@ -776,7 +802,7 @@ async function handleCruiseJson(data: Record<string, any>, deps: JsonImportDeps)
     // dropdown stays empty however well the name resolved.
     if (result.tourOperatorId) setValue("tourOperatorId", result.tourOperatorId as never);
 
-    if (flights) {
+    if (flights || listed) {
       if (result.outboundDepartAirportId) setValue("outboundDepartAirportId", result.outboundDepartAirportId as never);
       if (result.outboundArriveAirportId) setValue("outboundArriveAirportId", result.outboundArriveAirportId as never);
       if (result.inboundDepartAirportId) setValue("inboundDepartAirportId", result.inboundDepartAirportId as never);

@@ -158,7 +158,7 @@ describe("importFromPage repair candidates", () => {
     expect(Object.keys(written())).not.toContain("extraction");
   });
 
-  it("records nothing when the AI filled nothing", async () => {
+  it("records nothing when the AI filled nothing (a required field such as accommodation is never counted toward a pause)", async () => {
     extractFields.mockResolvedValue({});
     const result = await run();
     expect(result.aiFilled).toEqual([]);
@@ -171,9 +171,18 @@ describe("importFromPage repair candidates", () => {
     expect(upsert).not.toHaveBeenCalled();
   });
 
-  it("never records a field whose rule was picked", async () => {
+  it("records a candidate for a picked field whose rule resolved EMPTY (it can only ever sit behind the pick as a backup)", async () => {
     extractFields.mockResolvedValue(AI_READ);
     await run({ spec: specWith({ from: "text", group: 1, regex: "NOPE (.+)", origin: "picked" }) });
+    expect(upsert).toHaveBeenCalledTimes(1);
+    expect(Object.keys(written())).toEqual(["accommodation"]);
+    expect((written() as Entries).accommodation[0].rule.origin).toBe("ai-repaired");
+  });
+
+  it("never records a field whose picked rule produced a value (it is not even put to the AI)", async () => {
+    extractFields.mockResolvedValue(AI_READ);
+    await run({ spec: specWith({ from: "text", group: 1, regex: "Accommodation\\s*\\n+([^\\n]+)", origin: "picked" }) });
+    expect(extractFields).not.toHaveBeenCalled();
     expect(upsert).not.toHaveBeenCalled();
   });
 

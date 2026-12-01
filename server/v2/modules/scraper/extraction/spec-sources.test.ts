@@ -121,6 +121,8 @@ const FIELD_RULE_SAMPLES: Record<FieldRuleKey, unknown> = {
   verifiedValue: "£1,447.00 GBP",
   strategy: "label-anchored",
   pickedAt: "2026-09-06T12:00:00.000Z",
+  // An auto-repair rule kept behind a picked rule (written only by the repair promotion, never generated).
+  backup: { from: "text", regex: "Cruise line: ([A-Za-z ]+)", origin: "ai-repaired" },
 };
 
 describe("fieldRuleSchema round-trip: every FieldRule key survives parsing", () => {

@@ -16,7 +16,7 @@ let bookingLost: { id: string };
 let bookingNullStatus: { id: string };
 
 async function customerBooking(clientId: string, orgId: string, title: string, over: Record<string, unknown> = {}) {
-  const txn = await makeTransaction({ user_id: agent.id, org_id: orgId, client_id: clientId, status: "booked" });
+  const txn = await makeTransaction({ user_id: agent.id, org_id: orgId, client_id: clientId, status: "on_booking" });
   return makeBooking({ transaction_id: txn.id, title, sales_price: "1000.00", adult: 2, ...over });
 }
 
@@ -63,7 +63,7 @@ describe("test deals and booked quotes", () => {
   it("a booking on a TEST deal is in neither the list nor the detail, and does not mark its quote booked", async () => {
     const org = await makeOrg({ slug: "agency-test-deal" });
     const client = await makeClient({ orgId: org.id, firstName: "Tess", surename: "Tester" });
-    const txn = await makeTransaction({ user_id: agent.id, org_id: org.id, client_id: client.id, status: "booked", is_test: true });
+    const txn = await makeTransaction({ user_id: agent.id, org_id: org.id, client_id: client.id, status: "on_booking", is_test: true });
     const b = await makeBooking({ transaction_id: txn.id, title: "Test deal booking", sales_price: "500.00", adult: 2, booking_status: "BOOKED" });
     expect((await portalBookingsService.listBookings(client.id)).map((x) => x.id)).not.toContain(b.id);
     await expect(portalBookingDetailService.getBooking(client.id, b.id)).rejects.toMatchObject({ statusCode: 404 });
@@ -73,7 +73,7 @@ describe("test deals and booked quotes", () => {
     const org = await makeOrg({ slug: "agency-booked-quote" });
     const owner = await makeClient({ orgId: org.id, firstName: "Olive", surename: "Owner" });
     const stranger = await makeClient({ orgId: org.id, firstName: "Sam", surename: "Stranger" });
-    const txn = await makeTransaction({ user_id: agent.id, org_id: org.id, client_id: owner.id, status: "booked" });
+    const txn = await makeTransaction({ user_id: agent.id, org_id: org.id, client_id: owner.id, status: "on_booking" });
     const q = await makeQuote({ transaction_id: txn.id, title: "Booked quote", is_active: true, quote_token: "TOKBOOKED", sales_price: "1000.00", adult: 2 });
     const b = await makeBooking({ transaction_id: txn.id, quote_id: q.id, title: "Booked", sales_price: "1000.00", adult: 2, booking_status: "BOOKED" });
     await expect(portalQuotesService.getQuote(owner.id, "TOKBOOKED")).rejects.toMatchObject({ statusCode: 410, code: "BOOKED", details: { bookingId: b.id } });

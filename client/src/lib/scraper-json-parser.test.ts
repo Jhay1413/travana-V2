@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mapScraperJsonToFormFields, type ScraperJson } from "@/lib/scraper-json-parser";
+import { mapScraperFlightsToFormFields, mapScraperJsonToFormFields, type ScraperJson } from "@/lib/scraper-json-parser";
 
 // A picked flights section can yield N legs (a connection). The importer must
 // put the first of each direction in the main leg and the rest, in order, into
@@ -84,5 +84,34 @@ describe("mapScraperJsonToFormFields — check-in rule for every import", () => 
       }),
     );
     expect(out.fields.checkInTime).toBe("15:00");
+  });
+});
+
+describe("mapScraperFlightsToFormFields", () => {
+  const legs = [
+    flight("outbound", "NCL", "TFS", "2027-01-01T14:45", "2027-01-01T19:30"),
+    flight("return", "TFS", "NCL", "2027-01-15T20:05", "2027-01-16T00:40"),
+  ];
+
+  it("maps the first leg of each direction to the main fields", () => {
+    const { fields, outboundConnectingLegs, inboundConnectingLegs } = mapScraperFlightsToFormFields(legs);
+    expect(fields).toMatchObject({
+      outboundDepartAirport: "NCL", outboundDepartDate: "2027-01-01", outboundDepartTime: "14:45",
+      outboundArriveAirport: "TFS", outboundArriveDate: "2027-01-01", outboundArriveTime: "19:30",
+      inboundDepartAirport: "TFS", inboundDepartDate: "2027-01-15", inboundDepartTime: "20:05",
+      inboundArriveAirport: "NCL", inboundArriveDate: "2027-01-16", inboundArriveTime: "00:40",
+    });
+    expect(outboundConnectingLegs).toEqual([]);
+    expect(inboundConnectingLegs).toEqual([]);
+  });
+
+  it("gives the same flight fields as the holiday mapping", () => {
+    const full = mapScraperJsonToFormFields({ flights: legs } as ScraperJson).fields as Record<string, unknown>;
+    const { fields } = mapScraperFlightsToFormFields(legs);
+    for (const [key, value] of Object.entries(fields)) expect(full[key]).toBe(value);
+  });
+
+  it("returns empty fields for no legs", () => {
+    expect(Object.values(mapScraperFlightsToFormFields([]).fields).every((v) => v === "")).toBe(true);
   });
 });

@@ -11,7 +11,7 @@
 // small new adapter while still using this same store and resolution flow.
 
 import type { ScrapedQuoteJson } from '../easyjet/easyjet.types';
-import type { ExtractionSpec, RepairCandidates, RepairedFields, RepairRejected, RepairRollbacks } from './extraction/extraction.types';
+import type { AiEmptyState, ExtractionSpec, RepairCandidates, RepairedFields, RepairRejected, RepairRollbacks } from './extraction/extraction.types';
 
 // Which code adapter interprets this config.
 //  • 'easyjet' — form login → JSON offers API (interception).
@@ -148,6 +148,8 @@ export interface ScraperConfig {
   repairRejected?: RepairRejected;
   // Rollback history per field (hashes only), used to reject a rule that is rolled back twice.
   repairRollbacks?: RepairRollbacks;
+  // Per field: consecutive imports where the AI answered but nothing verified came back; pauses asking (hashes only).
+  aiEmpty?: AiEmptyState;
 }
 
 // A config resolved for a specific org + supplier, ready to run: parsed config

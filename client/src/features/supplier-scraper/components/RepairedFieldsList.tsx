@@ -17,7 +17,10 @@ export function RepairedFieldsList({ config }: { config: unknown }) {
       <div className="divide-y divide-black/5">
         {rows.map((row) => (
           <div key={row.field} className="grid grid-cols-[130px_1fr_auto] items-center gap-2 px-3 py-2 text-xs">
-            <div className="font-medium text-black/70">{row.label}</div>
+            <div className="font-medium text-black/70">
+              {row.label}
+              {row.asBackup && <div className="text-[10px] font-normal text-black/45">Backup for a picked rule</div>}
+            </div>
             <div className="text-black/50">
               {row.promotedAt
                 ? `${row.onProbation ? `On probation (${Math.min(row.agreements, PROBATION_AGREEMENTS_NEEDED)} of ${PROBATION_AGREEMENTS_NEEDED} agreements)` : "Verified"} · ${row.successes} ok / ${row.failures} failed`

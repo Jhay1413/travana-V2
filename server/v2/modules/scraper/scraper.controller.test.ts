@@ -23,6 +23,7 @@ const baseResult = {
   specRestored: false,
   specNeedsReview: false,
   aiFilled: [] as string[],
+  notes: [] as string[],
 };
 
 async function callImportPage(): Promise<{ status: number; body: Record<string, unknown> }> {
@@ -65,6 +66,21 @@ describe('scraperController.importPage', () => {
     const { body } = await callImportPage();
     expect(body.message).toBe('Imported deal from Acme. Some fields were read by AI from the page — check them.');
     expect(body.data).toEqual({ ...quote, validation, aiFilled: ['sales_price', 'itinerary'] });
+  });
+
+  it('says why the cruise section is missing when a cruise page met a holiday-only supplier', async () => {
+    const warned = { level: 'warn', issues: [{ code: 'CRUISE_PAGE_ON_HOLIDAY_SPEC', level: 'warn', message: 'x' }] };
+    // The sentence comes from the service (notes); the controller only joins it on.
+    importFromPage.mockResolvedValue({
+      ...baseResult,
+      validation: warned,
+      notes: ['This looks like a cruise page but no cruise supplier is set up for this site, so it was imported as a holiday.'],
+    });
+    const { body } = await callImportPage();
+    expect(body.message).toBe(
+      'Imported deal from Acme. This looks like a cruise page but no cruise supplier is set up for this site, so it was imported as a holiday.',
+    );
+    expect(Object.keys(body)).toEqual(['success', 'message', 'data']);
   });
 
   it('does not double a trailing full stop in the existing messages', async () => {

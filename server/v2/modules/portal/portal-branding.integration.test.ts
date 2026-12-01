@@ -151,7 +151,9 @@ describe("pin reset: durable caps count the minted links", () => {
     await mint(clientA.id, 3, "pin_reset");
     await portalPinResetService.processReset({ email: "ann@example.com", org: orgA.slug });
     expect(await db.select().from(portalLoginTokens)).toHaveLength(3);
-    expect(sendPinResetWhatsapp).not.toHaveBeenCalled();
+    // The sender is asked (the durable cap lives in reserve(), which it calls), and reports that it sent nothing.
+    expect(sendPinResetWhatsapp).toHaveBeenCalledTimes(1);
+    await expect(vi.mocked(sendPinResetWhatsapp).mock.results[0].value).resolves.toEqual({ status: "skipped", reason: "capped" });
   });
 
   it("staff-minted links (no source) do not count", async () => {

@@ -91,6 +91,12 @@ describe('planAiFallback', () => {
     expect(plan.itinerary).toBe(false);
   });
 
+  it('WAIT_PATTERN_STALE (a warning) does not switch the plan off', () => {
+    const q = holiday({ sales_price: 0 });
+    const plan = planAiFallback(q, result(issue('WAIT_PATTERN_STALE'), issue('PRICE_ZERO', 'sales_price', 'error')), spec());
+    expect(plan.fields).toContain('sales_price');
+  });
+
   it('never targets a non-empty picked value', () => {
     const q = holiday({ accommodation: 'Enjoy our best activities' });
     const s = spec({ fields: { accommodation: { origin: 'picked' } } });
@@ -187,5 +193,38 @@ describe('planAiFallback: lodge precedence', () => {
   it('a SPEC-declared type still wins over lodge signals', () => {
     const q = holiday({ sales_price: 0, lodge_code: 'ABC' } as Partial<ScrapedQuoteJson>);
     expect(planAiFallback(q, result(issue('PRICE_ZERO', 'sales_price', 'error')), spec({ packageType: 'package-holiday' }), 'lodge').packageType).toBe('package-holiday');
+  });
+});
+
+describe('planAiFallback — id-like codes and airports in name fields', () => {
+  it('FIELD_LOOKS_LIKE_CODE plans an in-scope name field, like prose does', () => {
+    const c = cruise({ ship_name: '150013' });
+    expect(planAiFallback(c, result(issue('FIELD_LOOKS_LIKE_CODE', 'ship_name')), spec({ packageType: 'cruise' })).fields).toEqual(['ship_name']);
+  });
+  it('plans resort / country for a holiday but ignores a cruise-only field there', () => {
+    const h = holiday({ resort: 'ZO03' });
+    expect(planAiFallback(h, result(issue('FIELD_LOOKS_LIKE_CODE', 'resort'), issue('FIELD_LOOKS_LIKE_CODE', 'ship_name')), spec()).fields).toEqual(['resort']);
+  });
+  it('never replaces a picked rule\'s value', () => {
+    const c = cruise({ ship_name: '150013' });
+    const s = spec({ packageType: 'cruise', fields: { ship_name: { from: 'text', regex: 'x', origin: 'picked' } } });
+    expect(planAiFallback(c, result(issue('FIELD_LOOKS_LIKE_CODE', 'ship_name')), s).fields).toEqual([]);
+  });
+  it('CRUISE_PORT_IS_AIRPORT plans the port field', () => {
+    const c = cruise({ embarkation: 'Tenerife South' });
+    expect(planAiFallback(c, result(issue('CRUISE_PORT_IS_AIRPORT', 'embarkation')), spec({ packageType: 'cruise' })).fields).toEqual(['embarkation']);
+  });
+});
+
+describe('planAiFallback — derived nights are a trace, not a failure', () => {
+  it('NIGHTS_DERIVED_FROM_FLIGHTS never plans no_of_nights', () => {
+    expect(planAiFallback(holiday({ no_of_nights: 4 }), result(issue('NIGHTS_DERIVED_FROM_FLIGHTS', 'no_of_nights')), spec()).fields).toEqual([]);
+  });
+  it('plans cruise_line only on the interpreter fact, not on cruise_line === tour_operator', () => {
+    const same = cruise({ cruise_line: 'Celebrity', tour_operator: 'Celebrity' });
+    const s = spec({ packageType: 'cruise' });
+    expect(planAiFallback(same, result(), s).fields).not.toContain('cruise_line');
+    expect(planAiFallback(same, result(), s, undefined, undefined, undefined, undefined, false).fields).not.toContain('cruise_line');
+    expect(planAiFallback(same, result(), s, undefined, undefined, undefined, undefined, true).fields).toContain('cruise_line');
   });
 });

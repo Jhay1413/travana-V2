@@ -8,7 +8,8 @@ const mapToIds = vi.fn();
 vi.mock("@/features/json-mapper/api/json-mapper.api", () => ({
   jsonMapperApi: { mapToIds: (...args: unknown[]) => mapToIds(...args) },
 }));
-vi.mock("@/lib/scraper-json-parser", () => ({
+vi.mock("@/lib/scraper-json-parser", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/scraper-json-parser")>()),
   mapScraperJsonToFormFields: () => ({ fields: {} }),
 }));
 
@@ -105,5 +106,115 @@ describe("cruise import: package type", () => {
     expect((deps as any).toast).toHaveBeenCalledWith(
       expect.objectContaining({ title: "Package type not set", variant: "destructive" }),
     );
+  });
+});
+
+// Fly-cruise: the scraper emits flights as a LIST of legs. The cruise importer only
+// read an { outbound, inbound } object, so a list (what the server really sends)
+// filled no flight field at all. Cruise-only deals must still get none.
+describe("cruise import: flights", () => {
+  beforeEach(() => {
+    mapToIds.mockReset();
+    mapToIds.mockResolvedValue({
+      tourOperatorId: "op-1",
+      outboundDepartAirportId: "a-ncl",
+      outboundArriveAirportId: "a-tfs",
+      inboundDepartAirportId: "a-tfs",
+      inboundArriveAirportId: "a-ncl",
+      warnings: [],
+    });
+  });
+
+  const leg = (type: string, from: [string, string], to: [string, string], dep: string, arr: string) => ({
+    flight_number: "",
+    flight_type: type,
+    departing_airport: from[1],
+    departing_airport_name: from[0],
+    departure_date_time: dep,
+    arrival_airport: to[1],
+    arrival_airport_name: to[0],
+    arrival_date_time: arr,
+  });
+  const NCL: [string, string] = ["Newcastle", "NCL"];
+  const TFS: [string, string] = ["Tenerife South", "TFS"];
+  const flyCruise = {
+    cruise_line: "Marella Cruises",
+    ship_name: "Marella Discovery 2",
+    cruise_date: "2027-01-01",
+    tour_operator: "TUI",
+    flights: [
+      leg("outbound", NCL, TFS, "2027-01-01T14:45", "2027-01-01T19:30"),
+      leg("return", TFS, NCL, "2027-01-15T20:05", "2027-01-16T00:40"),
+    ],
+  };
+
+  it("fills the outbound and return flight fields from a list of legs", async () => {
+    const { values, deps } = makeDeps();
+    await handleJsonData(flyCruise, deps);
+    expect(values).toMatchObject({
+      outboundDepartDate: "2027-01-01",
+      outboundDepartTime: "14:45",
+      outboundArriveDate: "2027-01-01",
+      outboundArriveTime: "19:30",
+      inboundDepartDate: "2027-01-15",
+      inboundDepartTime: "20:05",
+      inboundArriveDate: "2027-01-16",
+      inboundArriveTime: "00:40",
+    });
+    expect(values.outboundConnectingLegs).toEqual([]);
+    expect(values.inboundConnectingLegs).toEqual([]);
+  });
+
+  it("sends the airports to the mapper and sets the resolved ids", async () => {
+    const { values, deps } = makeDeps();
+    await handleJsonData(flyCruise, deps);
+    expect(mapToIds).toHaveBeenCalledWith(
+      expect.objectContaining({
+        outboundDepartAirport: "NCL",
+        outboundDepartAirportName: "Newcastle",
+        outboundArriveAirport: "TFS",
+        outboundArriveAirportName: "Tenerife South",
+        inboundDepartAirport: "TFS",
+        inboundArriveAirport: "NCL",
+      }),
+    );
+    expect(values).toMatchObject({
+      outboundDepartAirportId: "a-ncl",
+      outboundArriveAirportId: "a-tfs",
+      inboundDepartAirportId: "a-tfs",
+      inboundArriveAirportId: "a-ncl",
+    });
+  });
+
+  it("keeps extra legs as connecting legs", async () => {
+    const { values, deps } = makeDeps();
+    const extra = leg("outbound", TFS, ["La Palma", "SPC"], "2027-01-01T21:00", "2027-01-01T22:00");
+    await handleJsonData({ ...flyCruise, flights: [flyCruise.flights[0], extra, flyCruise.flights[1]] }, deps);
+    expect(values.outboundConnectingLegs).toEqual([expect.objectContaining({ departAirport: "TFS", arriveAirport: "SPC", departTime: "21:00" })]);
+  });
+
+  it("still reads the { outbound, inbound } object shape", async () => {
+    const { values, deps } = makeDeps();
+    await handleJsonData(
+      { cruise_line: "Cunard", ship_name: "Queen Elizabeth", flights: { outbound: { departDate: "2027-10-29", departTime: "10:00" } } },
+      deps,
+    );
+    expect(values.outboundDepartDate).toBe("2027-10-29");
+    expect(values.outboundDepartTime).toBe("10:00");
+  });
+
+  it("sets no flight field for a cruise-only deal, even when legs are present", async () => {
+    const { values, deps } = makeDeps();
+    await handleJsonData({ ...flyCruise, cruise_only: true }, deps);
+    expect(values.outboundDepartDate).toBeUndefined();
+    expect(values.outboundConnectingLegs).toBeUndefined();
+    expect(mapToIds).toHaveBeenCalledWith(expect.objectContaining({ outboundDepartAirport: undefined }));
+  });
+
+  it("sets no flight field for a cruise with an empty flights list", async () => {
+    const { values, deps } = makeDeps();
+    await handleJsonData({ ...flyCruise, flights: [] }, deps);
+    expect(values.outboundDepartDate).toBeUndefined();
+    expect(values.outboundConnectingLegs).toBeUndefined();
   });
 });

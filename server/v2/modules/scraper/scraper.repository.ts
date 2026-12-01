@@ -63,8 +63,8 @@ export const scraperRepository = {
     return row || null;
   },
 
-  // Writes ONLY config.repairCandidates (one UPDATE; the new value is computed from the
-  // row as locked at write time), so a concurrent write to config.extraction survives.
+  // Writes ONLY config.repairCandidates / repairedFields / aiEmpty (ONE UPDATE; the new value is computed
+  // from the row as locked at write time), so a concurrent write to config.extraction survives.
   // `entries` maps field -> its full candidate list and replaces just those fields.
   // A missing repairCandidates key is created. updated_at is deliberately NOT bumped: this is
   // background bookkeeping, not an admin edit, and must not look like one in the admin list.
@@ -72,6 +72,7 @@ export const scraperRepository = {
     id: string,
     entries: Record<string, unknown[]>,
     repaired?: { set: Record<string, unknown>; drop: string[] },
+    aiEmpty?: { set: Record<string, unknown>; drop: string[] },
   ): Promise<void> {
     const cfg = supplier_scraper.config;
     let expr = sql`COALESCE(${cfg}, '{}'::jsonb)`;
@@ -81,6 +82,10 @@ export const scraperRepository = {
     if (repaired && (Object.keys(repaired.set).length > 0 || repaired.drop.length > 0)) {
       // Monitoring counters of auto-promoted rules: drop stale fields, then overlay updated ones.
       expr = sql`jsonb_set(${expr}, '{repairedFields}', (COALESCE(${cfg}->'repairedFields', '{}'::jsonb) - ARRAY(SELECT jsonb_array_elements_text(${JSON.stringify(repaired.drop)}::jsonb))) || ${JSON.stringify(repaired.set)}::jsonb, true)`;
+    }
+    if (aiEmpty && (Object.keys(aiEmpty.set).length > 0 || aiEmpty.drop.length > 0)) {
+      // AI-empty streaks: drop the fields whose streak ended, then overlay the updated ones.
+      expr = sql`jsonb_set(${expr}, '{aiEmpty}', (COALESCE(${cfg}->'aiEmpty', '{}'::jsonb) - ARRAY(SELECT jsonb_array_elements_text(${JSON.stringify(aiEmpty.drop)}::jsonb))) || ${JSON.stringify(aiEmpty.set)}::jsonb, true)`;
     }
     await db.update(supplier_scraper).set({ config: expr }).where(eq(supplier_scraper.id, id));
   },
@@ -95,16 +100,20 @@ export const scraperRepository = {
   // A config with no `extraction.fields` OBJECT makes promotion a deliberate no-op (the
   // jsonb_typeof guard below): there is no spec to repair, and jsonb_set would not create the
   // missing parents. The new rule starts ON PROBATION (shadow-verified against the AI).
+  // asBackup: the live rule is a hand-picked one that must NOT change. Only
+  // extraction.fields.<field>.backup is set (every other key of the pick is untouched), the guard is that the
+  // live rule still equals `livePick`, and the entry is stored with asBackup: true and previousRule null.
   async promoteRepairedRule(
     id: string,
-    args: { field: string; rule: unknown; previousRule: unknown | null; promotedAt: string },
+    args: { field: string; rule: unknown; previousRule: unknown | null; promotedAt: string; asBackup?: boolean; livePick?: unknown },
   ): Promise<boolean> {
     const cfg = supplier_scraper.config;
     const entry = {
       promotedAt: args.promotedAt,
       failures: 0,
       successes: 0,
-      previousRule: args.previousRule ?? null,
+      previousRule: args.asBackup ? null : (args.previousRule ?? null),
+      ...(args.asBackup ? { asBackup: true } : {}),
       failurePages: [],
       failureOrgs: [],
       probation: true,
@@ -112,8 +121,9 @@ export const scraperRepository = {
       agreementPages: [],
       shadowRuns: 0,
     };
-    const previousJson = args.previousRule == null ? null : JSON.stringify(args.previousRule);
-    const path = sql`ARRAY['extraction','fields',${args.field}]::text[]`;
+    const guardRule = args.asBackup ? args.livePick : args.previousRule;
+    const previousJson = guardRule == null ? null : JSON.stringify(guardRule);
+    const path = args.asBackup ? sql`ARRAY['extraction','fields',${args.field},'backup']::text[]` : sql`ARRAY['extraction','fields',${args.field}]::text[]`;
     const next = sql`jsonb_set(jsonb_set(jsonb_set(jsonb_set(COALESCE(${cfg}, '{}'::jsonb), ${path}, ${JSON.stringify(args.rule)}::jsonb, true), '{repairedFields}', COALESCE(${cfg}->'repairedFields', '{}'::jsonb) || ${JSON.stringify({ [args.field]: entry })}::jsonb, true), '{repairCandidates}', COALESCE(${cfg}->'repairCandidates', '{}'::jsonb) - ${args.field}::text, true), '{specNeedsReview}', 'true'::jsonb, true)`;
     const rows = await db
       .update(supplier_scraper)
@@ -134,15 +144,17 @@ export const scraperRepository = {
   // rule when there was none), deletes repairedFields.<field> and flags specNeedsReview. The
   // caller-computed rejection list / rollback history for the field (max 5 hashes each) are
   // written only when given: a rollback that does not reject leaves repairRejected untouched.
+  // asBackup: only extraction.fields.<field>.backup is removed; the picked rule itself is never touched.
   async rollbackRepairedRule(
     id: string,
-    args: { field: string; liveRule: unknown; previousRule: unknown | null; rejections?: unknown[]; rollbacks?: unknown[] },
+    args: { field: string; liveRule: unknown; previousRule: unknown | null; rejections?: unknown[]; rollbacks?: unknown[]; asBackup?: boolean },
   ): Promise<boolean> {
     const cfg = supplier_scraper.config;
     const path = sql`ARRAY['extraction','fields',${args.field}]::text[]`;
     const base = sql`COALESCE(${cfg}, '{}'::jsonb)`;
-    const restored =
-      args.previousRule == null
+    const restored = args.asBackup
+      ? sql`(${base} #- ARRAY['extraction','fields',${args.field},'backup']::text[])`
+      : args.previousRule == null
         ? sql`(${base} #- ${path})`
         : sql`jsonb_set(${base}, ${path}, ${JSON.stringify(args.previousRule)}::jsonb, true)`;
     let next = sql`jsonb_set(${restored}, '{repairedFields}', COALESCE(${cfg}->'repairedFields', '{}'::jsonb) - ${args.field}::text, true)`;

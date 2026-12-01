@@ -47,8 +47,25 @@ describe("synthesisePick", () => {
     expect(synthesisePick("resort", "playa   blanca", PAGE)?.value).toBe("Playa Blanca");
   });
 
-  it("extracts the money token from labelled evidence", () => {
-    expect(synthesisePick("sales_price", "Total price £1,299.00", text(["Total price £1,299.00", FILLER]))?.value).toBe("£1,299.00");
+  it("picks the whole line for a label + amount printed on ONE line, and the bare token otherwise", () => {
+    // Changed from the bare token: the inline-label strategy needs the whole "Total price £..." line as the value.
+    expect(synthesisePick("sales_price", "Total price £1,299.00", text(["Total price £1,299.00", FILLER]))?.value).toBe("Total price £1,299.00");
+    expect(synthesisePick("sales_price", "£1,299.00", text(["Total price", "£1,299.00", FILLER]))?.value).toBe("£1,299.00");
+    expect(synthesisePick("sales_price", "Total price £1,299.00", text(["Total price", "£1,299.00", FILLER]))?.value).toBe("£1,299.00"); // spans two lines
+  });
+
+  // The live TUI holiday page (shape only, no real data): the total sits on one labelled line below a bare per-person line.
+  const TUI_LIKE = text(["Edit Search", "New W Hotel", "", "IN TIRANA, ALBANIA", "", "£575.80pp", "Total Price £1151.60", "Continue", "Incl. mandatory fees & taxes", FILLER, FILLER]);
+  it("derives a lexicon-only total-price rule for a labelled one-line total (the TUI shape that recorded no candidate)", () => {
+    const c = deriveRepairCandidate({ field: "sales_price", evidence: "Total Price £1151.60", aiValue: 1151.6, capture: capture({ text: TUI_LIKE }) });
+    expect(c?.strategy).toBe("inline-label");
+    const json = JSON.stringify(c);
+    expect(json).not.toContain("1151");
+    expect(json).not.toContain("TIRANA");
+    expect(json).toContain("Total");
+  });
+  it("still derives nothing for a bare per-person amount whose only neighbours are page content or a total label", () => {
+    expect(deriveRepairCandidate({ field: "price_per_person", evidence: "£575.80pp", aiValue: 575.8, capture: capture({ text: TUI_LIKE }) })).toBeNull();
   });
 
   it("rejects evidence that is absent", () => {
@@ -152,9 +169,17 @@ describe("eligibleRepairFields", () => {
   it("keeps planned, AI-filled scalar fields only", () => {
     expect(eligibleRepairFields(["resort", "itinerary", "cruise_date", "country"], ["resort", "itinerary", "cruise_date"], spec({}))).toEqual(["resort"]);
   });
-  it("never offers a field guarded by a picked rule", () => {
-    const s = spec({ resort: { from: "text", regex: "(x)", origin: "picked" }, country: { from: "text", regex: "(x)", origin: "ai-repaired" } });
-    expect(eligibleRepairFields(["resort", "country"], ["resort", "country"], s)).toEqual(["country"]);
+  it("offers an EMPTY (planned) picked field so a repair may sit behind it as a backup, but never one that already has a backup", () => {
+    const s = spec({
+      resort: { from: "text", regex: "(x)", origin: "picked" },
+      country: { from: "text", regex: "(x)", origin: "ai-repaired" },
+      destination: { from: "text", regex: "(x)", origin: "picked", backup: { from: "text", regex: "(y)", origin: "ai-repaired" } },
+    });
+    expect(eligibleRepairFields(["resort", "country", "destination"], ["resort", "country", "destination"], s)).toEqual(["resort", "country"]);
+  });
+  it("never offers a picked field the AI was not asked about (a non-empty pick is not planned)", () => {
+    const s = spec({ resort: { from: "text", regex: "(x)", origin: "picked" } });
+    expect(eligibleRepairFields(["resort"], [], s)).toEqual([]);
   });
 });
 

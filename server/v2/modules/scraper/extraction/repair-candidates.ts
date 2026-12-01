@@ -12,6 +12,13 @@ import type { ExtractionSpec, FieldRule, RepairCandidate, RepairedField, RepairR
 // That is why promotion re-validates the rule from scratch on the triggering capture, a promoted
 // rule is shadow-verified against the AI while on PROBATION, and any one tenant needs DISTINCT
 // pages (and for a permanent rejection distinct orgs) to move a rule in or out.
+//
+// PICKED RULES ARE NEVER REPLACED OR EDITED. A hand-picked rule (origin 'picked') keeps every one of its
+// own keys byte-for-byte. When it resolves EMPTY and the AI verified a value, a candidate may be recorded
+// and, after the same checks and probation, promoted ONLY as `backup` attached behind the pick
+// (repairedFields.<f>.asBackup). The interpreter reads the backup only when the pick is empty; a rollback
+// removes the backup and never touches the pick; a human re-pick replaces the whole rule, backup included.
+// A non-empty picked value is never planned for the AI, so it never gets a candidate.
 
 /** host + pathname, lower-cased, duplicate slashes collapsed, trailing slashes stripped. No query. */
 export function canonicaliseCapturePath(rawUrl: string): string {
@@ -185,7 +192,9 @@ export function promotionBlock(
 ): PromotionBlock | null {
   if (!ctx.plannedThisImport) return 'not_planned';
   if (!ctx.aiValueKept) return 'no_verified_value';
-  if (ctx.liveRule?.origin === 'picked') return 'live_rule_picked';
+  // A picked rule is never replaced. A repair may only sit BEHIND it as `backup` (the caller checks the pick
+  // really was empty here); a pick that already has a backup is left alone.
+  if (ctx.liveRule?.origin === 'picked' && ctx.liveRule.backup) return 'live_rule_picked';
   if (ctx.rejected) return 'previously_rejected';
   if (ctx.rollbackLimited) return 'rollback_limit';
   if (missesBlockPromotion(candidate)) return 'has_misses';
@@ -222,8 +231,11 @@ export function classifyProbationField(args: { planned: boolean; shadowEvidence:
   return 'neutral';
 }
 
+/** A repaired-field entry with every counter defaulted (asBackup stays optional: absent unless true). */
+export type NormalisedRepaired = Required<Omit<RepairedField, 'asBackup'>> & { asBackup?: boolean };
+
 /** Defaults for entries written before probation existed (they count as graduated). */
-export function normaliseRepaired(entry: RepairedField): Required<RepairedField> {
+export function normaliseRepaired(entry: RepairedField): NormalisedRepaired {
   return {
     ...entry,
     failurePages: entry.failurePages ?? [],
@@ -240,7 +252,7 @@ export function normaliseRepaired(entry: RepairedField): Required<RepairedField>
  * already in the streak; a success or agreement resets the streak. An agreement counts once per
  * distinct page.
  */
-export function applyRepairedOutcome(entry: RepairedField, outcome: RepairedOutcome, keys: RepairKeys): Required<RepairedField> {
+export function applyRepairedOutcome(entry: RepairedField, outcome: RepairedOutcome, keys: RepairKeys): NormalisedRepaired {
   const e = normaliseRepaired(entry);
   if (outcome === 'success') return { ...e, successes: e.successes + 1, failures: 0, failurePages: [], failureOrgs: [] };
   if (outcome === 'agreement') {
@@ -267,19 +279,19 @@ export function applyRepairedOutcome(entry: RepairedField, outcome: RepairedOutc
 }
 
 /** An imported shadow run: the AI was actually asked about a probation field. */
-export function noteShadowRun(entry: Required<RepairedField>): Required<RepairedField> {
+export function noteShadowRun(entry: NormalisedRepaired): NormalisedRepaired {
   return { ...entry, shadowRuns: entry.shadowRuns + 1 };
 }
 
 /** Probation ends after enough agreements on enough distinct pages. */
-export function graduate(entry: Required<RepairedField>): Required<RepairedField> {
+export function graduate(entry: NormalisedRepaired): NormalisedRepaired {
   if (entry.probation && entry.agreements >= PROBATION_MIN_AGREEMENTS && entry.agreementPages.length >= PROBATION_MIN_PAGES) {
     return { ...entry, probation: false };
   }
   return entry;
 }
 
-export function probationUnproven(entry: Required<RepairedField>): boolean {
+export function probationUnproven(entry: NormalisedRepaired): boolean {
   return entry.probation && entry.shadowRuns >= PROBATION_MAX_SHADOW_RUNS;
 }
 
@@ -359,6 +371,15 @@ export function specForArchive(spec: ExtractionSpec, repairedFields: Record<stri
   if (entries.length === 0) return spec;
   const fields: Record<string, FieldRule> = { ...spec.fields };
   for (const [field, entry] of entries) {
+    if (entry.asBackup) {
+      // The pick itself is the human's and stays; only the attached repair is taken off.
+      const pick = fields[field];
+      if (pick?.origin === 'picked' && pick.backup?.origin === 'ai-repaired') {
+        const { backup: _repair, ...rest } = pick;
+        fields[field] = rest;
+      }
+      continue;
+    }
     if (fields[field]?.origin !== 'ai-repaired') continue; // a human changed it since: keep theirs
     if (entry.previousRule) fields[field] = entry.previousRule;
     else delete fields[field];

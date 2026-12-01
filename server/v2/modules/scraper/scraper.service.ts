@@ -14,6 +14,7 @@ import { buildFallbackSlice } from './extraction/capture-slice';
 import { extractionFallbackAiService } from './extraction/extraction-fallback-ai.service';
 import { verifyFallbackFields, type RawFallbackFields } from './extraction/fallback-verify';
 import { blamedNames } from './extraction/fallback-blame';
+import { pausedAiFields, updateAiEmpty, type AiEmptyUpdate, type FallbackAiStatus } from './extraction/ai-empty';
 import { applyFallbackFields, revertFallbackFields, snapshotItinerary } from './extraction/fallback-apply';
 import {
   deriveRepairCandidate,
@@ -394,8 +395,12 @@ interface AiFallbackArgs {
   revalidate: () => ValidationResult;
   // Fields whose rule is on probation: sent to the AI to be verified, never applied.
   shadowFields?: FallbackField[];
+  // The interpreter's cruise_line came only from the tour-operator substitution.
+  cruiseLineFromOperator?: boolean;
   // config.specDefaults.packageType: honoured only when neither the spec nor the capture declares one.
   packageTypeHint?: ExtractionSpec['packageType'];
+  // Fields the AI has repeatedly answered empty for this supplier (config.aiEmpty): not planned.
+  pausedFields?: FallbackField[];
 }
 
 // What recordRepairCandidates needs from a fallback run. Internal only: never returned to clients or logged.
@@ -406,8 +411,29 @@ interface RepairInput {
   evidence: Record<string, { value: string | number; evidence: string }>;
   // Verified AI values for SHADOW fields (rules on probation). Never applied to the quote.
   shadow: Record<string, { value: string | number; evidence: string }>;
-  // The AI was actually asked (a usage limit or a failure means "no evidence", not a verdict).
+  // The AI was actually asked and answered (or an identical earlier answer was replayed). A usage limit, a missing
+  // key, a timeout or a bad reply is "no evidence", never a verdict.
   aiCalled: boolean;
+  // What the fallback service really did; null when it was not consulted for fields.
+  aiStatus: FallbackAiStatus | null;
+  // Planned (non-shadow) fields for which the AI returned a value that passed verification.
+  verified: string[];
+  // Planned (non-shadow) fields the model answered null / absent ("not stated"). A rejected value is neither.
+  notStated: string[];
+}
+
+export const CRUISE_ON_HOLIDAY_NOTE = 'This looks like a cruise page but no cruise supplier is set up for this site, so it was imported as a holiday.';
+
+// A /cruise/ URL read by a spec declared package-holiday (no cruise supplier row exists for the site yet) is
+// imported as a holiday. Say so, without blocking: the cruise section is missing for this reason.
+function withCruiseOnHolidayWarning(active: boolean, v: ValidationResult): ValidationResult {
+  if (!active) return v;
+  const issue: Issue = {
+    code: 'CRUISE_PAGE_ON_HOLIDAY_SPEC',
+    level: 'warn',
+    message: 'This looks like a cruise page but no cruise supplier is set up for this site, so it was read with a package-holiday spec.',
+  };
+  return { level: v.level === 'error' ? 'error' : 'warn', issues: [...v.issues, issue] };
 }
 
 async function runAiFieldFallback(args: AiFallbackArgs): Promise<{ validation: ValidationResult; aiFilled: string[]; repair?: RepairInput }> {
@@ -415,11 +441,11 @@ async function runAiFieldFallback(args: AiFallbackArgs): Promise<{ validation: V
   const unchanged: { validation: ValidationResult; aiFilled: string[]; repair?: RepairInput } = { validation: args.validation, aiFilled: [] };
   let snapshot: ScrapedQuoteJson | null = null;
   try {
-    const plan = planAiFallback(quote, args.validation, spec, input.packageType ?? args.packageTypeHint, { title: args.title, url: input.url, headings: input.headings }, args.shadowFields);
+    const plan = planAiFallback(quote, args.validation, spec, input.packageType ?? args.packageTypeHint, { title: args.title, url: input.url, headings: input.headings }, args.shadowFields, args.pausedFields, args.cruiseLineFromOperator);
     const shadowSet = new Set<string>(plan.shadow ?? []);
     const planned = plan.fields.filter((f) => !shadowSet.has(f));
     // Which fields the regex spec failed on, for repair monitoring even when the AI is skipped.
-    unchanged.repair = { planned, evidence: {}, shadow: {}, aiCalled: false };
+    unchanged.repair = { planned, evidence: {}, shadow: {}, aiCalled: false, aiStatus: null, verified: [], notStated: [] };
     if (plan.fields.length === 0 && !plan.itinerary) return unchanged;
 
     // Metered: skip when the org is over its AI limit. A failing check must not
@@ -436,16 +462,24 @@ async function runAiFieldFallback(args: AiFallbackArgs): Promise<{ validation: V
       { title: args.title, url: input.url, headings: input.headings, text: input.text, flightsText: input.flightsText, deepText: input.deepText, apiJson: input.apiJson },
       plan,
     );
-    const context = { supplierName, orgId };
+    const report: { status?: FallbackAiStatus } = {};
+    const context = { supplierName, orgId, report };
     const [raw, days] = await Promise.all([
       plan.fields.length > 0 ? extractionFallbackAiService.extractFields(slice, plan, context) : Promise.resolve({}),
       plan.itinerary && slice.itineraryWindow
         ? itineraryExtractionAiService.extractItineraryFromSection(slice.itineraryWindow, supplierName, orgId)
         : Promise.resolve([]),
     ]);
-    unchanged.repair.aiCalled = plan.fields.length > 0;
+    // "Asked" comes from the service's real outcome: no key / usage / timeout / bad reply is 'unavailable' (a
+    // caller that does not report, e.g. a test double, is read as having answered).
+    const aiStatus: FallbackAiStatus | null = plan.fields.length > 0 ? (report.status ?? 'answered') : null;
+    const aiAnswered = aiStatus === 'answered' || aiStatus === 'cached';
+    unchanged.repair.aiCalled = aiAnswered;
+    unchanged.repair.aiStatus = aiStatus;
 
     const verified = verifyFallbackFields(raw, slice, new Date());
+    const verifiedNames = planned.filter((f) => verified.fields[f as keyof typeof verified.fields] !== undefined);
+    const notStatedNames = planned.filter((f) => (raw as RawFallbackFields)[f as FallbackField] == null);
     // Shadow values are verified exactly like planned ones but kept apart: never applied.
     const shadow: RepairInput['shadow'] = {};
     const applicable = { ...verified.fields };
@@ -482,7 +516,7 @@ async function runAiFieldFallback(args: AiFallbackArgs): Promise<{ validation: V
     }
 
     console.log(
-      `[scraper] AI field fallback supplier=${supplierName} targeted=${plan.fields.length}${plan.itinerary ? '+itinerary' : ''} filled=${application.names.length} rejected=${verified.rejected.length} slice=${slice.content.length} ms=${Date.now() - startedAt}`,
+      `[scraper] AI field fallback supplier=${supplierName} targeted=${plan.fields.length}${plan.itinerary ? '+itinerary' : ''} filled=${application.names.length} rejected=${verified.rejected.length} slice=${slice.content.length} cache=${aiStatus === 'cached' ? 'hit' : 'miss'} ms=${Date.now() - startedAt}`,
     );
     const evidence: RepairInput['evidence'] = {};
     for (const name of application.names) {
@@ -490,7 +524,7 @@ async function runAiFieldFallback(args: AiFallbackArgs): Promise<{ validation: V
       const proof = (raw as RawFallbackFields)[name as FallbackField]?.evidence;
       if (value !== undefined && proof) evidence[name] = { value, evidence: proof };
     }
-    return { validation, aiFilled: application.names, repair: { planned, evidence, shadow, aiCalled: plan.fields.length > 0 } };
+    return { validation, aiFilled: application.names, repair: { planned, evidence, shadow, aiCalled: aiAnswered, aiStatus, verified: verifiedNames, notStated: notStatedNames } };
   } catch (err) {
     // Whatever was written before the failure is taken back: the import keeps the regex result.
     if (snapshot) restoreQuote(quote, snapshot);
@@ -526,9 +560,18 @@ interface RepairMaintenanceArgs {
   firstIssues: Issue[];
   // Fields that were sent to the AI as shadow fields on this import.
   shadowFields: string[];
+  // Picked fields whose attached auto-repair backup produced the value on this import.
+  backupFields: string[];
   // Full run of a spec over this capture (interpreter + validateQuote); used only by fresh promotion validation.
   run: (spec: ExtractionSpec) => SpecRun;
   thresholds?: PromotionThresholds;
+}
+
+// Fields with at least one stored repair candidate: they are never paused (they still need to be read).
+function pendingCandidateFields(config: ScraperConfig): string[] {
+  const stored = config.repairCandidates;
+  if (!stored || typeof stored !== 'object') return [];
+  return Object.entries(stored).filter(([, list]) => Array.isArray(list) && list.length > 0).map(([f]) => f);
 }
 
 function isRepairedEntry(v: unknown): v is RepairedField {
@@ -549,9 +592,6 @@ async function maintainRepairState(args: RepairMaintenanceArgs): Promise<void> {
     const repairedFields = config.repairedFields && typeof config.repairedFields === 'object' ? config.repairedFields : {};
     const rejectedByField = config.repairRejected && typeof config.repairRejected === 'object' ? config.repairRejected : {};
     const rollbacksByField = config.repairRollbacks && typeof config.repairRollbacks === 'object' ? config.repairRollbacks : {};
-    const hasWork = args.aiFilled.length > 0 || Object.keys(repairedFields).length > 0;
-    if (!hasWork) return;
-
     const key = deriveSubkey(REPAIR_KEY_PURPOSE);
     const keys: RepairKeys = {
       captureKey: repairHash(key, 'capture', canonicaliseCapturePath(args.capture.url)),
@@ -560,6 +600,24 @@ async function maintainRepairState(args: RepairMaintenanceArgs): Promise<void> {
     const ruleHash = (rule: FieldRule): string => repairHash(key, 'rule', ruleIdentity(rule));
     const now = new Date().toISOString();
     const nowMs = Date.parse(now);
+
+    // AI-empty streaks: only an import where the AI really answered says anything about a field. Fields with an
+    // auto-repair entry (probation or graduated) are exempt: they are monitored by the repair bookkeeping instead.
+    const aiEmpty: AiEmptyUpdate = updateAiEmpty({
+      state: config.aiEmpty,
+      planned: repair.planned,
+      // Auto-repaired fields and fields with pending repair candidates keep being asked: they must gather evidence.
+      exempt: new Set([...Object.keys(repairedFields), ...pendingCandidateFields(config)]),
+      verified: new Set(repair.verified),
+      notStated: new Set(repair.notStated),
+      orgKey: keys.orgKey,
+      status: repair.aiStatus,
+      pageKey: keys.captureKey,
+      now,
+    });
+    const aiEmptyChanged = Object.keys(aiEmpty.set).length > 0 || aiEmpty.drop.length > 0;
+    const hasWork = args.aiFilled.length > 0 || Object.keys(repairedFields).length > 0 || aiEmptyChanged;
+    if (!hasWork) return;
     const rejectedHashes = (field: string): Set<string> => new Set(activeRejections(rejectedByField[field], nowMs).map((r) => r.ruleHash));
 
     // 1. Monitor auto-repaired fields.
@@ -569,6 +627,7 @@ async function maintainRepairState(args: RepairMaintenanceArgs): Promise<void> {
       field: string;
       liveRule: FieldRule;
       previousRule: FieldRule | null;
+      asBackup?: boolean;
       rejections?: RepairRejection[];
       rollbacks?: RepairRollbackRecord[];
     }[] = [];
@@ -576,7 +635,11 @@ async function maintainRepairState(args: RepairMaintenanceArgs): Promise<void> {
     for (const [field, raw] of Object.entries(repairedFields)) {
       const live = spec.fields?.[field];
       // A human edited / picked / regenerated the field (or the entry is junk): forget it, never touch extraction.
-      if (!isRepairableField(field) || !live || live.origin !== 'ai-repaired' || !isRepairedEntry(raw)) {
+      // A backup entry lives on a PICKED rule: it stays valid only while the pick still carries our backup (a
+      // re-pick replaces the whole rule, so the backup and this entry are both gone).
+      const asBackup = isRepairedEntry(raw) && raw.asBackup === true;
+      const stillOurs = asBackup ? live?.origin === 'picked' && live.backup?.origin === 'ai-repaired' : live?.origin === 'ai-repaired';
+      if (!isRepairableField(field) || !live || !stillOurs || !isRepairedEntry(raw)) {
         drop.push(field);
         continue;
       }
@@ -587,16 +650,21 @@ async function maintainRepairState(args: RepairMaintenanceArgs): Promise<void> {
         // Shadow verification: only the AI's verified opinion counts, never "produced a value".
         const asked = repair.aiCalled && args.shadowFields.includes(field);
         const proof = repair.shadow[field];
-        const evidence: 'agree' | 'disagree' | 'none' = !proof ? 'none' : valuesAgree(field, args.preFallback[field], proof.value) ? 'agree' : 'disagree';
+        let evidence: 'agree' | 'disagree' | 'none' = !proof ? 'none' : valuesAgree(field, args.preFallback[field], proof.value) ? 'agree' : 'disagree';
+        // A backup behind a pick that filled a field the AI, asked and answering, cannot verify is a failure: on a page
+        // where the pick is correctly empty (a room not chosen yet) nothing else would ever catch it. AI unavailable is not asked.
+        if (before.asBackup && asked && !proof && args.backupFields.includes(field)) evidence = 'disagree';
         after = applyRepairedOutcome(before, classifyProbationField({ planned, shadowEvidence: evidence }), keys);
         if (asked) after = noteShadowRun(after);
         after = graduate(after);
       } else {
-        const outcome = classifyRepairedField({
+        let outcome = classifyRepairedField({
           planned,
           value: args.preFallback[field],
           errorOnField: args.firstIssues.some((i) => i.field === field && i.level === 'error'),
         });
+        // A backup only earns a success when it is what produced the value (the pick matching again says nothing about it).
+        if (asBackup && outcome === 'success' && !args.backupFields.includes(field)) outcome = 'neutral';
         after = applyRepairedOutcome(before, outcome, keys);
       }
 
@@ -606,7 +674,7 @@ async function maintainRepairState(args: RepairMaintenanceArgs): Promise<void> {
         const decision = decideRollback({
           reason,
           entry: after,
-          ruleHash: ruleHash(live),
+          ruleHash: ruleHash(asBackup && live.backup ? live.backup : live),
           now,
           rollbacks: rollbacksByField[field],
           rejections: rejectedByField[field],
@@ -615,6 +683,7 @@ async function maintainRepairState(args: RepairMaintenanceArgs): Promise<void> {
           field,
           liveRule: live,
           previousRule: previous,
+          ...(asBackup ? { asBackup: true } : {}),
           ...(decision.reject ? { rejections: decision.rejections } : {}),
           rollbacks: decision.rollbacks, // every rollback is recorded (an unproven one flagged): it feeds the rollback_limit pause
         });
@@ -668,7 +737,7 @@ async function maintainRepairState(args: RepairMaintenanceArgs): Promise<void> {
     }
 
     // 3. Promotion: thresholds on the (updated) counts, then fresh validation on this capture.
-    const promotions: { field: string; rule: FieldRule; previousRule: FieldRule | null }[] = [];
+    const promotions: { field: string; rule: FieldRule; previousRule: FieldRule | null; asBackup: boolean }[] = [];
     for (const field of Object.keys(lists)) {
       const proof = repair.evidence[field];
       const live = spec.fields?.[field];
@@ -686,19 +755,22 @@ async function maintainRepairState(args: RepairMaintenanceArgs): Promise<void> {
           args.thresholds,
         );
         if (block) continue;
-        const verdict = validateForPromotion({ field, storedRule: candidate.rule, spec, capture: args.capture, aiValue: proof.value, run: args.run });
+        // A hand-picked rule is never replaced: the repair is attached BEHIND it as a backup instead.
+        const asBackup = live?.origin === 'picked';
+        const verdict = validateForPromotion({ field, storedRule: candidate.rule, spec, capture: args.capture, aiValue: proof.value, run: args.run, asBackup });
         if (!verdict.ok) {
           console.log('[scraper] repair promotion refused supplier=' + args.supplierKey + ' field=' + field + ' reason=' + verdict.reason);
           continue;
         }
-        promotions.push({ field, rule: verdict.rule, previousRule: live ?? null });
+        promotions.push({ field, rule: verdict.rule, previousRule: asBackup ? null : (live ?? null), asBackup });
         delete entries[field]; // promotion removes the candidate list itself
         break;
       }
     }
 
-    if (Object.keys(entries).length > 0 || Object.keys(counters).length > 0 || drop.length > 0) {
-      await scraperRepository.upsertRepairCandidates(args.supplierId, entries, { set: counters, drop });
+    // ONE batched write for candidates, counters and AI-empty streaks.
+    if (Object.keys(entries).length > 0 || Object.keys(counters).length > 0 || drop.length > 0 || aiEmptyChanged) {
+      await scraperRepository.upsertRepairCandidates(args.supplierId, entries, { set: counters, drop }, ...(aiEmptyChanged ? [aiEmpty] : []));
     }
     if (rollbacks.length === 0 && promotions.length === 0) return;
 
@@ -720,6 +792,7 @@ async function maintainRepairState(args: RepairMaintenanceArgs): Promise<void> {
         field: r.field,
         liveRule: r.liveRule,
         previousRule: r.previousRule,
+        ...(r.asBackup ? { asBackup: true } : {}),
         ...(r.rejections ? { rejections: r.rejections } : {}),
         ...(r.rollbacks ? { rollbacks: r.rollbacks } : {}),
       });
@@ -731,6 +804,7 @@ async function maintainRepairState(args: RepairMaintenanceArgs): Promise<void> {
         rule: promo.rule,
         previousRule: promo.previousRule,
         promotedAt: now,
+        ...(promo.asBackup ? { asBackup: true, livePick: spec.fields?.[promo.field] } : {}),
       });
       console.log('[scraper] repair promoted supplier=' + args.supplierKey + ' field=' + promo.field + (done ? '' : ' (lost race, no change)'));
     }
@@ -1038,6 +1112,9 @@ export const scraperService = {
     // Field names the AI fallback filled from the page (plus 'itinerary'). Empty
     // when nothing was AI-read; the controller only exposes it when non-empty.
     aiFilled: string[];
+    // Plain sentences the controller appends to the response message (e.g. why the cruise section is missing).
+    // The controller only formats them; the wording lives here.
+    notes: string[];
   }> {
     // An explicit supplier still wins (re-importing into a known config), but
     // the default is to work it out from the captured URL.
@@ -1191,7 +1268,7 @@ export const scraperService = {
       picks = applied.result;
     }
 
-    const { quote, flightsSection, directionSections, itinerarySection } = runExtractionSpecDetailed(
+    const { quote, flightsSection, directionSections, itinerarySection, backupFields, cruiseLineFromOperator, nightsDerivedFromFlights } = runExtractionSpecDetailed(
       spec,
       {
         title,
@@ -1225,8 +1302,9 @@ export const scraperService = {
     // rendered fully but was captured before the price replaced its loading
     // state — checkCaptureComplete inside validateQuote catches that shape by
     // re-checking the spec's own wait.textMatches against the captured text.
+    const cruiseOnHolidaySpec = isCruisePageOnHolidaySpec(spec, input.url);
     const runValidation = (): ValidationResult =>
-      validateQuote(quote, {
+      withCruiseOnHolidayWarning(cruiseOnHolidaySpec, validateQuote(quote, {
         url: input.url,
         text: input.text,
         title,
@@ -1237,7 +1315,9 @@ export const scraperService = {
         flightsReturnSectionFound: directionSections.return ? directionSections.return.found : undefined,
         itinerarySectionFound: itinerarySection ? itinerarySection.found : undefined,
         itinerarySectionText: itinerarySection?.text ?? undefined,
-      });
+        backupFields,
+        nightsDerivedFromFlights,
+      }));
     const firstValidation = runValidation();
 
     // One AI read of whatever the spec failed to extract (verified against the
@@ -1249,9 +1329,19 @@ export const scraperService = {
     const shadowFields: FallbackField[] = [];
     if (resolved.id && !specGenerated) {
       for (const [f, e] of Object.entries(resolved.config.repairedFields ?? {})) {
-        if (isRepairableField(f) && e && e.probation === true && spec.fields?.[f]?.origin === 'ai-repaired') shadowFields.push(f as FallbackField);
+        if (!isRepairableField(f) || !e || e.probation !== true) continue;
+        const live = spec.fields?.[f];
+        // A backup behind a picked rule is only checked on imports where it is what filled the field.
+        const onProbation = e.asBackup === true ? live?.origin === 'picked' && live.backup?.origin === 'ai-repaired' && backupFields.includes(f) : live?.origin === 'ai-repaired';
+        if (onProbation) shadowFields.push(f as FallbackField);
       }
     }
+    // Fields the AI keeps answering empty for this supplier are left out of the plan for a while. Fields with an
+    // auto-repair entry are never paused.
+    const pending = pendingCandidateFields(resolved.config);
+    const pausedFields = pausedAiFields(resolved.config.aiEmpty, Date.now()).filter(
+      (f) => isRepairableField(f) && !(f in (resolved.config.repairedFields ?? {})) && !pending.includes(f),
+    ) as FallbackField[];
     const { validation, aiFilled, repair } = await runAiFieldFallback({
       quote,
       spec,
@@ -1262,6 +1352,8 @@ export const scraperService = {
       validation: firstValidation,
       revalidate: runValidation,
       shadowFields,
+      pausedFields,
+      cruiseLineFromOperator,
       packageTypeHint: resolved.config.specDefaults?.packageType,
     });
 
@@ -1294,6 +1386,7 @@ export const scraperService = {
           flightsReturnSectionFound: detailed.directionSections.return ? detailed.directionSections.return.found : undefined,
           itinerarySectionFound: detailed.itinerarySection ? detailed.itinerarySection.found : undefined,
           itinerarySectionText: detailed.itinerarySection?.text ?? undefined,
+          backupFields: detailed.backupFields,
         });
         return { quote: q as unknown as Record<string, unknown>, issues: v.issues.map((i) => ({ code: i.code, field: i.field })) };
       };
@@ -1310,6 +1403,7 @@ export const scraperService = {
         preFallback,
         firstIssues: firstValidation.issues,
         shadowFields,
+        backupFields,
         run,
       });
     }
@@ -1318,6 +1412,7 @@ export const scraperService = {
       quote,
       validation,
       aiFilled,
+      notes: cruiseOnHolidaySpec ? [CRUISE_ON_HOLIDAY_NOTE] : [],
       supplierKey: resolved.supplierKey,
       supplierName: resolved.supplierName,
       created,

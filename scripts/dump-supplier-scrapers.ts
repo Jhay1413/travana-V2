@@ -18,6 +18,7 @@ import path from "path";
 import pg from "pg";
 import { fileURLToPath } from "url";
 import { supplierScraperSeed, type SupplierScraperSeed } from "./seed-data/supplier-scrapers";
+import { omitRuntimeConfigKeys } from "./dump-supplier-scrapers.runtime-keys";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const SEED_PATH = path.join(__dirname, "seed-data", "supplier-scrapers.ts");
@@ -59,16 +60,6 @@ function stripCredentials(value: unknown, trail: string, found: string[]): unkno
   return value;
 }
 
-// Live repair state is runtime data, not seed content: candidates (hash-keyed counts), the
-// monitoring counters of auto-promoted rules and the rolled-back rule hashes. The seed file must
-// never receive them. A PROMOTED RULE ITSELF stays in extraction.fields (origin 'ai-repaired'):
-// it is part of the spec.
-const RUNTIME_REPAIR_KEYS = ["repairCandidates", "repairedFields", "repairRejected"];
-function omitRepairCandidates(config: unknown): unknown {
-  if (!config || typeof config !== "object" || Array.isArray(config)) return config;
-  return Object.fromEntries(Object.entries(config as Record<string, unknown>).filter(([k]) => !RUNTIME_REPAIR_KEYS.includes(k)));
-}
-
 function render(rows: SupplierScraperSeed[]): string {
   const current = fs.readFileSync(SEED_PATH, "utf8");
   const marker = "export const supplierScraperSeed";
@@ -108,7 +99,7 @@ async function main() {
       supplierName: r.supplier_name,
       adapterType: r.adapter_type,
       isActive: r.is_active,
-      config: stripCredentials(omitRepairCandidates(r.config ?? {}), r.supplier_key, stripped),
+      config: stripCredentials(omitRuntimeConfigKeys(r.config ?? {}), r.supplier_key, stripped),
     } as SupplierScraperSeed;
     const before = local.get(r.supplier_key);
     const status = !before ? "new" : JSON.stringify(before) === JSON.stringify(entry) ? "same" : "changed";

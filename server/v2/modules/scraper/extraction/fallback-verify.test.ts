@@ -137,6 +137,20 @@ describe('verifyFallbackFields: names', () => {
     expect(name('ship_name', long, long, `Ship ${long}`).rejected[0].reason).toBe('name_length');
   });
 
+  it('accepts a name whose evidence quotes a longer stretch, using the page\'s own occurrence of the value', () => {
+    const page = 'Marella Discovery 2\nThe adults-only Marella Discovery 2 comes with plenty of top-notch facilities, bars and restaurants.';
+    const out = name('ship_name', 'Marella Discovery 2', 'Marella Discovery 2\nThe adults-only Marella Discovery 2 comes with plenty of top-notch facilities,', page);
+    expect(out.fields.ship_name).toBe('Marella Discovery 2');
+    expect(out.rejected).toEqual([]);
+  });
+
+  it('still rejects a long-evidence name that is a paraphrase or only inside a longer word', () => {
+    const page = 'Jerome is a lovely place with plenty of top-notch facilities';
+    expect(name('ship_name', 'Rome', 'Jerome is a lovely place', page).rejected[0].reason).toBe('name_not_exact');
+    expect(name('ship_name', 'Marella Discovery', 'Marella Discovery 2 comes with plenty of facilities', 'Marella Discovery 2 comes with plenty of facilities').fields.ship_name).toBe('Marella Discovery');
+    expect(name('ship_name', 'Discovery Marella', 'Marella Discovery 2 comes with plenty of facilities', 'Marella Discovery 2 comes with plenty of facilities').rejected[0].reason).toBe('name_not_exact');
+  });
+
   it('rejects prose', () => {
     expect(name('ship_name', 'Thrilling onboard activities', 'Thrilling onboard activities', 'Thrilling onboard activities').rejected[0].reason).toBe('name_prose');
   });

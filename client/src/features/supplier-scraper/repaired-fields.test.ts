@@ -16,7 +16,7 @@ describe("summariseRepairedFields", () => {
       repairRejected: { room_type: [{ ruleHash: "aaaaaaaaaaaaaaaa", rolledBackAt: "t" }] },
     });
     expect(rows).toEqual([
-      { field: "room_type", label: "Room type", promotedAt: "2028-01-02T10:00:00.000Z", onProbation: false, agreements: 0, successes: 4, failures: 1, rolledBack: 1 },
+      { field: "room_type", label: "Room type", promotedAt: "2028-01-02T10:00:00.000Z", onProbation: false, asBackup: false, agreements: 0, successes: 4, failures: 1, rolledBack: 1 },
     ]);
     expect(JSON.stringify(rows)).not.toContain("aaaa");
     expect(JSON.stringify(rows)).not.toContain("secret-looking");
@@ -31,6 +31,17 @@ describe("summariseRepairedFields", () => {
     });
     expect(rows.find((r) => r.field === "resort")).toMatchObject({ onProbation: true, agreements: 2 });
     expect(rows.find((r) => r.field === "country")).toMatchObject({ onProbation: false, agreements: 0 });
+  });
+
+  it("flags a repair that sits behind a picked rule as a backup", () => {
+    const rows = summariseRepairedFields({
+      repairedFields: {
+        resort: { promotedAt: "2028-01-02T10:00:00.000Z", asBackup: true, probation: true, previousRule: null },
+        country: { promotedAt: "2028-01-02T10:00:00.000Z" },
+      },
+    });
+    expect(rows.find((r) => r.field === "resort")?.asBackup).toBe(true);
+    expect(rows.find((r) => r.field === "country")?.asBackup).toBe(false);
   });
 
   it("keeps a rolled-back field visible after it is no longer repaired", () => {

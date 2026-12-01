@@ -6,10 +6,8 @@ vi.mock("../client/client-file.service", () => ({
   PRESIGNED_URL_EXPIRES_IN: 300,
   clientFileService: {
     resolveDownloadTarget: vi.fn().mockResolvedValue({ kind: "s3", url: "https://signed.example/file" }),
-    readObjectHead: vi.fn().mockResolvedValue({ head: Buffer.from("%PDF-1.7
-"), size: 10 }),
-    openObjectStream: vi.fn().mockImplementation(async () => ({ stream: Readable.from([Buffer.from("%PDF-1.7
-")]), size: 10 })),
+    readObjectHead: vi.fn().mockResolvedValue({ head: Buffer.from("%PDF-1.7\n"), size: 10 }),
+    openObjectStream: vi.fn().mockImplementation(async () => ({ stream: Readable.from([Buffer.from("%PDF-1.7\n")]), size: 10 })),
   },
 }));
 
@@ -44,7 +42,7 @@ async function makeFile(clientId: string, over: Partial<typeof clientFiles.$infe
 }
 
 async function deal(clientId: string, over: Record<string, unknown> = {}) {
-  return makeTransaction({ user_id: agent.id, org_id: orgId, client_id: clientId, status: "booked", ...over });
+  return makeTransaction({ user_id: agent.id, org_id: orgId, client_id: clientId, status: "on_booking", ...over });
 }
 
 async function makeEnquiry(transactionId: string) {
@@ -73,9 +71,9 @@ describe("only files linked to one of the customer's own deals are visible", () 
   it("booking, quote and enquiry links are listed with the deal; unlinked, placeholder and None files are hidden and 404 on download", async () => {
     const t1 = await deal(customerA.id);
     const booking = await makeBooking({ transaction_id: t1.id, title: "Rome", booking_status: "BOOKED" });
-    const t2 = await deal(customerA.id, { status: "quote" });
+    const t2 = await deal(customerA.id, { status: "on_quote" });
     const quote = await makeQuote({ transaction_id: t2.id });
-    const t3 = await deal(customerA.id, { status: "enquiry" });
+    const t3 = await deal(customerA.id, { status: "on_enquiry" });
     const enquiry = await makeEnquiry(t3.id);
 
     const onBooking = await makeFile(customerA.id, { allocationType: "Booking", allocationId: booking.id });
@@ -102,7 +100,7 @@ describe("only files linked to one of the customer's own deals are visible", () 
     const t1 = await deal(customerA.id);
     const booking = await makeBooking({ transaction_id: t1.id, title: "Rome", booking_status: "BOOKED" });
     const quote = await makeQuote({ transaction_id: t1.id });
-    const t2 = await deal(customerA.id, { status: "enquiry" });
+    const t2 = await deal(customerA.id, { status: "on_enquiry" });
     const enquiry = await makeEnquiry(t2.id);
     const onBooking = await makeFile(customerA.id, { allocationType: "Booking", allocationId: booking.id });
     const onQuote = await makeFile(customerA.id, { allocationType: "Quote", allocationId: quote.id });

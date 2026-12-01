@@ -158,24 +158,57 @@ function mapToConnectingLeg(flight: ScraperFlight): ParsedConnectingLeg {
   };
 }
 
-export function mapScraperJsonToFormFields(data: ScraperJson) {
-  const flights = Array.isArray(data.flights) ? data.flights : [];
+// The flight half of a scrape, on its own: the outbound/return form fields plus any
+// connecting legs, for importers (the cruise one) that don't go through the holiday
+// mapping below. Same selection rules as mapScraperJsonToFormFields — first outbound
+// leg and first return leg fill the main fields, the rest become connecting legs.
+export function mapScraperFlightsToFormFields(flights: ScraperFlight[]) {
   const outboundFlights = flights.filter((f) => isOutboundFlightType(f.flight_type));
   const inboundFlights = flights.filter((f) => isInboundFlightType(f.flight_type));
-
   const outbound = outboundFlights[0];
   const inbound = inboundFlights[0];
-  const outboundConnectingLegs = outboundFlights.slice(1).map(mapToConnectingLeg);
-  const inboundConnectingLegs = inboundFlights.slice(1).map(mapToConnectingLeg);
+  const outDep = parseDateTimePart(outbound?.departure_date_time);
+  const outArr = parseDateTimePart(outbound?.arrival_date_time);
+  const inDep = parseDateTimePart(inbound?.departure_date_time);
+  const inArr = parseDateTimePart(inbound?.arrival_date_time);
+  return {
+    fields: {
+      outboundDepartAirport: outbound?.departing_airport || "",
+      outboundDepartAirportName: outbound?.departing_airport_name || "",
+      outboundDepartDate: outDep.date,
+      outboundDepartTime: outDep.time,
+      outboundArriveAirport: outbound?.arrival_airport || "",
+      outboundArriveAirportName: outbound?.arrival_airport_name || "",
+      outboundArriveDate: outArr.date,
+      outboundArriveTime: outArr.time,
+      outboundFlightNumber: outbound?.flight_number || "",
+      inboundDepartAirport: inbound?.departing_airport || "",
+      inboundDepartAirportName: inbound?.departing_airport_name || "",
+      inboundDepartDate: inDep.date,
+      inboundDepartTime: inDep.time,
+      inboundArriveAirport: inbound?.arrival_airport || "",
+      inboundArriveAirportName: inbound?.arrival_airport_name || "",
+      inboundArriveDate: inArr.date,
+      inboundArriveTime: inArr.time,
+      inboundFlightNumber: inbound?.flight_number || "",
+    },
+    outboundConnectingLegs: outboundFlights.slice(1).map(mapToConnectingLeg),
+    inboundConnectingLegs: inboundFlights.slice(1).map(mapToConnectingLeg),
+  };
+}
+
+export function mapScraperJsonToFormFields(data: ScraperJson) {
+  // The flight half (leg selection, date/time split, connecting legs) lives in mapScraperFlightsToFormFields.
+  const flightParts = mapScraperFlightsToFormFields(Array.isArray(data.flights) ? data.flights : []);
+  const { outboundConnectingLegs, inboundConnectingLegs } = flightParts;
+  const ff = flightParts.fields;
 
   const hotel = Array.isArray(data.hotels) && data.hotels.length > 0 ? data.hotels[0] : undefined;
 
   const hotelCheckIn = parseDateTimePart(hotel?.check_in_date_time || data.check_in_date_time);
 
-  const outDep = parseDateTimePart(outbound?.departure_date_time);
-  const outArr = parseDateTimePart(outbound?.arrival_date_time);
-  const inDep = parseDateTimePart(inbound?.departure_date_time);
-  const inArr = parseDateTimePart(inbound?.arrival_date_time);
+  const outDep = { date: ff.outboundDepartDate, time: ff.outboundDepartTime };
+  const outArr = { date: ff.outboundArriveDate, time: ff.outboundArriveTime };
 
   if (!outDep.date && data.check_in_date_time) {
     const fallback = parseDateTimePart(data.check_in_date_time);
@@ -256,24 +289,16 @@ export function mapScraperJsonToFormFields(data: ScraperJson) {
       roomType: data.room_type || hotel?.room_type || "",
       checkInDate: checkInDate,
       checkInTime: checkInTime,
-      outboundDepartAirport: outbound?.departing_airport || data.departure_airport || "",
-      outboundDepartAirportName: outbound?.departing_airport_name || data.departure_airport_name || "",
+      ...ff,
+      // Page-level fallbacks for a scrape that carries no outbound leg.
+      outboundDepartAirport: ff.outboundDepartAirport || data.departure_airport || "",
+      outboundDepartAirportName: ff.outboundDepartAirportName || data.departure_airport_name || "",
       outboundDepartDate: outDep.date,
       outboundDepartTime: outDep.time,
-      outboundArriveAirport: outbound?.arrival_airport || data.arrival_airport || "",
-      outboundArriveAirportName: outbound?.arrival_airport_name || data.arrival_airport_name || "",
+      outboundArriveAirport: ff.outboundArriveAirport || data.arrival_airport || "",
+      outboundArriveAirportName: ff.outboundArriveAirportName || data.arrival_airport_name || "",
       outboundArriveDate: outArr.date,
       outboundArriveTime: outArr.time,
-      outboundFlightNumber: outbound?.flight_number || "",
-      inboundDepartAirport: inbound?.departing_airport || "",
-      inboundDepartAirportName: inbound?.departing_airport_name || "",
-      inboundDepartDate: inDep.date,
-      inboundDepartTime: inDep.time,
-      inboundArriveAirport: inbound?.arrival_airport || "",
-      inboundArriveAirportName: inbound?.arrival_airport_name || "",
-      inboundArriveDate: inArr.date,
-      inboundArriveTime: inArr.time,
-      inboundFlightNumber: inbound?.flight_number || "",
     },
     outboundConnectingLegs,
     inboundConnectingLegs,

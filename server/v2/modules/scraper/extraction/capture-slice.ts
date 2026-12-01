@@ -69,7 +69,11 @@ const DATE_RE = new RegExp(`\\b${MONTH}\\b|\\d{1,2}/\\d{1,2}/\\d{2,4}`, 'i');
 const NIGHTS_RE = /\d+\s*nights?/i;
 const BOARD_RE = /all inclusive|half board|full board|bed (?:and|&) breakfast|self[- ]catering|room only|board|breakfast/i;
 const ROOM_RE = /room|cabin|stateroom/i;
-const SHIP_RE = /ship|cruise line|embark|disembark/i;
+// Whole words only: a bare /ship/ also hit "worshippers", "relationship" and the "Ships" nav menu, and
+// those hits made the page look searched while the real ship name sat elsewhere.
+const SHIP_RE = /\bship\b|cruise line|\bembark|\bdisembark/i;
+// A cruise-identity label/value line is short. Prose paragraphs that merely mention "the ship" are not.
+const LABEL_LINE_MAX_CHARS = 80;
 const PLACE_RE = /hotel|resort|accommodation|destination|country|stay/i;
 
 const ANCHORS: Record<FallbackField, RegExp> = {
@@ -197,7 +201,7 @@ function anchorWindows(text: string, anchors: readonly RegExp[], budget: number)
   const perAnchor = anchors.map((re) => {
     const found: Range[] = [];
     for (let i = 0; i < lines.length && found.length < HITS_PER_ANCHOR; i++) {
-      if (!chrome[i] && lineHit(lines[i], re)) found.push(windowAround(lines, i));
+      if (!chrome[i] && lineHit(lines[i], re) && (re !== SHIP_RE || lines[i].length <= LABEL_LINE_MAX_CHARS)) found.push(windowAround(lines, i));
     }
     return found;
   });
@@ -217,6 +221,40 @@ function anchorWindows(text: string, anchors: readonly RegExp[], budget: number)
   }
   return { text: rendered.join(JOINER), segments: rendered, hit };
 }
+
+// ─── Named headings ──────────────────────────────────────────────────────────
+// A short heading that the paragraph right under it repeats ("Marella Discovery 2" over "The
+// adults-only Marella Discovery 2 comes with ...") is a page naming the thing it describes. That
+// is where a ship / cruise / line name usually lives, far from any "ship" label, so no keyword
+// anchor can reach it. Pure shape rule: nothing here knows a supplier or a literal string.
+const HEADING_MAX_CHARS = 50;
+const HEADING_MIN_CHARS = 4;
+const NAMED_HEADING_CAP = 800;
+const NAMED_HEADING_MAX = 4;
+const NAMED_HEADING_BODY_CHARS = 160;
+
+function namedHeadingWindows(text: string | undefined): { text: string; segments: string[] } {
+  const none = { text: '', segments: [] as string[] };
+  if (!text) return none;
+  const { lines, chrome } = cleanLines(text);
+  const segments: string[] = [];
+  let used = 0;
+  for (let i = 0; i + 1 < lines.length && segments.length < NAMED_HEADING_MAX; i++) {
+    const heading = lines[i];
+    const body = lines[i + 1];
+    if (chrome[i] || heading.length < HEADING_MIN_CHARS || heading.length > HEADING_MAX_CHARS) continue;
+    if (/[.!?:]$/.test(heading) || !/^\p{Lu}/u.test(heading)) continue;
+    if (body.length < heading.length + 20 || !body.includes(heading)) continue;
+    const seg = `${heading}\n${clip(body, NAMED_HEADING_BODY_CHARS)}`;
+    if (used + seg.length + JOINER.length > NAMED_HEADING_CAP) break;
+    if (segments.includes(seg)) continue;
+    segments.push(seg);
+    used += seg.length + JOINER.length;
+  }
+  return { text: segments.join(JOINER), segments };
+}
+
+const NAME_FIELDS: readonly FallbackField[] = ['ship_name', 'cruise_line', 'cruise_title'];
 
 // ─── apiJson pruning ─────────────────────────────────────────────────────────
 interface ApiResult {
@@ -334,6 +372,14 @@ export function buildFallbackSlice(capture: FallbackCapture, plan: FallbackPlan)
     const missing = anchors.filter((re) => !inText.hit.has(re));
     const deep = anchorWindows(capture.deepText, missing, DEEP_TOTAL_CAP);
     if (deep.text) blocks.push({ text: `HIDDEN TEXT EXCERPTS:\n${deep.text}`, segments: deep.segments });
+  }
+
+  // (4b) Named headings, for the cruise identity fields only: the visible text first, the hidden
+  // text only when the visible page names nothing this way.
+  if (plan.fields.some((f) => NAME_FIELDS.includes(f))) {
+    const named = namedHeadingWindows(capture.text);
+    const found = named.text ? named : namedHeadingWindows(capture.deepText);
+    if (found.text) blocks.push({ text: `NAMED HEADINGS:\n${found.text}`, segments: found.segments });
   }
 
   // (5) Pruned API JSON. Decision: the VALUES are evidence (each its own segment),

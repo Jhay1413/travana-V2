@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { validateQuote, type ValidationContext } from "./extraction.validate";
+import { UI_STOP_WORDS, validateQuote, type ValidationContext } from "./extraction.validate";
 import type { ScrapedQuoteJson } from "../../easyjet/easyjet.types";
 import type { ExtractionSpec } from "./extraction.types";
 
@@ -346,7 +346,7 @@ describe("validateQuote — capture completeness (wait.textMatches as a post-hoc
   const spec = { version: 1, fields: {}, wait: { textMatches: "£\\s?[\\d,]{2,}" } } as ExtractionSpec;
 
   it("flags a capture whose text never matches the spec's own ready-signal", () => {
-    const result = validateQuote(baseQuote(), ctx({ text: "Loading your quote…", spec }));
+    const result = validateQuote(baseQuote({ sales_price: 0, price_per_person: 0 }), ctx({ text: "Loading your quote…", spec }));
     expect(result.issues).toContainEqual(expect.objectContaining({ code: "CAPTURE_INCOMPLETE", level: "error" }));
   });
 
@@ -358,6 +358,54 @@ describe("validateQuote — capture completeness (wait.textMatches as a post-hoc
   it("skips the check entirely when no page text is available (e.g. the automated /scrape path)", () => {
     const result = validateQuote(baseQuote(), ctx({ text: "", spec }));
     expect(result.issues.some((i) => i.code === "CAPTURE_INCOMPLETE")).toBe(false);
+  });
+});
+
+describe("validateQuote — stale ready-pattern is not an incomplete capture", () => {
+  // The seeded TUI holiday pattern: it never matches a page that prints "£" and "pp" on separate lines.
+  const spec = { version: 1, fields: {}, wait: { textMatches: "£\\d+[.,]?\\d*pp" } } as ExtractionSpec;
+  // No price was extracted by the spec (zero quote): the page text alone decides stale vs incomplete.
+  const codes = (text: string, over: Partial<ScrapedQuoteJson> = { sales_price: 0, price_per_person: 0 }) =>
+    validateQuote(baseQuote(over), ctx({ text, spec })).issues;
+
+  it("warns WAIT_PATTERN_STALE, with no error, when the pattern misses but a price is on the page", () => {
+    const issues = codes("£\n1905.00\npp\nTotal price £3810.00\nIncl. mandatory fees & taxes");
+    expect(issues).toContainEqual(expect.objectContaining({ code: "WAIT_PATTERN_STALE", level: "warn" }));
+    expect(issues.some((i) => i.code === "CAPTURE_INCOMPLETE")).toBe(false);
+  });
+  it("reads a thousands-comma amount and a GBP amount as a price", () => {
+    expect(codes("Total £12,450 per party").some((i) => i.code === "WAIT_PATTERN_STALE")).toBe(true);
+    expect(codes("Total 2400.00 GBP").some((i) => i.code === "WAIT_PATTERN_STALE")).toBe(true);
+  });
+  it("keeps CAPTURE_INCOMPLETE when no price is on the page", () => {
+    expect(codes("Loading your quote…")).toContainEqual(expect.objectContaining({ code: "CAPTURE_INCOMPLETE", level: "error" }));
+  });
+  it("does not count small furniture such as '£5 off' as a price", () => {
+    const issues = codes("Loading… £5 off your next booking, £10 deposit");
+    expect(issues.some((i) => i.code === "CAPTURE_INCOMPLETE")).toBe(true);
+    expect(issues.some((i) => i.code === "WAIT_PATTERN_STALE")).toBe(false);
+  });
+  it("a half-loaded page showing only a from-price and a saving is still incomplete", () => {
+    const issues = validateQuote(baseQuote({ sales_price: 0, price_per_person: 0 }), ctx({ text: "Loading your price...\nHolidays from £299pp\nSave up to £400", spec: { version: 1, fields: {}, wait: { textMatches: "Total price" } } as ExtractionSpec })).issues;
+    expect(issues).toContainEqual(expect.objectContaining({ code: "CAPTURE_INCOMPLETE", level: "error" }));
+    expect(issues.some((i) => i.code === "WAIT_PATTERN_STALE")).toBe(false);
+  });
+  it("a price the spec extracted makes a missed pattern stale, whatever the page text says", () => {
+    const issues = codes("Loading…", { sales_price: 2000, price_per_person: 1000 });
+    expect(issues).toContainEqual(expect.objectContaining({ code: "WAIT_PATTERN_STALE", level: "warn" }));
+    expect(issues.some((i) => i.code === "CAPTURE_INCOMPLETE")).toBe(false);
+  });
+  it("the TUI cruise page (price not extracted, \"Total price £3810.00\" printed) is stale, not incomplete", () => {
+    const issues = codes("YOUR CRUISE\n£\n1905.00\npp\nTotal price £3810.00\nIncl. mandatory fees & taxes");
+    expect(issues.some((i) => i.code === "WAIT_PATTERN_STALE")).toBe(true);
+    expect(issues.some((i) => i.code === "CAPTURE_INCOMPLETE")).toBe(false);
+  });
+  it("a weak \"Price\" label alone does not make the page loaded", () => {
+    expect(codes("Price\n£1,200").some((i) => i.code === "CAPTURE_INCOMPLETE")).toBe(true);
+  });
+  it("raises nothing when the pattern matches", () => {
+    const issues = codes("Total £3810pp");
+    expect(issues.some((i) => i.code === "CAPTURE_INCOMPLETE" || i.code === "WAIT_PATTERN_STALE")).toBe(false);
   });
 });
 
@@ -634,5 +682,138 @@ describe('validateQuote — missing flights section', () => {
     const unchecked = validateQuote(quote, { url: 'https://a.com', text: '', spec });
     expect(found.issues.some((i) => i.field === 'flights_section')).toBe(false);
     expect(unchecked.issues.some((i) => i.field === 'flights_section')).toBe(false);
+  });
+});
+
+// A real name is printed all over its own page (title, breadcrumbs, flight rows), so repetition must not
+// make a proper noun look like a stock phrase. Counts below mirror the live Jet2 / easyJet / TUI captures.
+describe("validateQuote — repeated proper nouns are not prose", () => {
+  const repeated = (name: string, times: number) => Array(times).fill(`${name} - details`).join("\n");
+  const flight = (from: string, to: string) => ({
+    flight_number: "X1", flight_type: "outbound" as const, departing_airport: "AAA", departing_airport_name: from,
+    departure_date_time: "2026-12-27T10:00", arrival_airport: "BBB", arrival_airport_name: to, arrival_date_time: "2026-12-27T13:00",
+  });
+
+  it.each([
+    ["accommodation", "Valmar Corfu by Louis Hotels"],
+    ["quote_title", "Valmar Corfu by Louis Hotels"],
+  ] as [keyof ScrapedQuoteJson, string][])("leaves %s = %s alone when the page prints it many times", (field, value) => {
+    const result = validateQuote(baseQuote({ [field]: value } as Partial<ScrapedQuoteJson>), ctx({ text: repeated(value, 6) }));
+    expect(result.issues.filter((i) => i.code === "FIELD_LOOKS_LIKE_PROSE")).toEqual([]);
+  });
+
+  it.each(["Corfu", "London Luton", "Amsterdam", "Newcastle", "Tenerife South"])("leaves the airport name %s alone when repeated", (name) => {
+    const quote = baseQuote({ flights: [flight(name, name)] });
+    const result = validateQuote(quote, ctx({ text: repeated(name, 20) }));
+    expect(result.issues.filter((i) => i.code === "FIELD_LOOKS_LIKE_PROSE")).toEqual([]);
+  });
+
+  it("still flags a repeated SHOUTED phrase and a repeated lower-case fragment", () => {
+    expect(validateQuote(baseQuote({ quote_title: "IMPORTANT NOTICE" }), ctx({ text: repeated("IMPORTANT NOTICE", 5) })).issues).toContainEqual(
+      expect.objectContaining({ code: "FIELD_LOOKS_LIKE_PROSE", field: "quote_title" }),
+    );
+    expect(validateQuote(baseQuote({ accommodation: "to your hotel" }), ctx({ text: repeated("to your hotel", 5) })).issues).toContainEqual(
+      expect.objectContaining({ code: "FIELD_LOOKS_LIKE_PROSE", field: "accommodation" }),
+    );
+  });
+});
+
+describe("validateQuote — a code is not a name (FIELD_LOOKS_LIKE_CODE)", () => {
+  const URL_WITH_CODE = "https://x.test/cruise?shipCode=150013&to[]=L34386:CruiseArea&area=Canaries";
+  const codes = (over: Partial<ScrapedQuoteJson>, text = "Marella Discovery 2 sails from Tenerife") =>
+    validateQuote(baseQuote(over), ctx({ url: URL_WITH_CODE, text })).issues.filter((i) => i.code === "FIELD_LOOKS_LIKE_CODE");
+
+  it("flags an all-digit ship name (the shipCode URL param)", () => {
+    expect(codes({ ship_name: "150013" })).toContainEqual(expect.objectContaining({ field: "ship_name", level: "warn" }));
+  });
+  it.each(["ZO03", "L34386", "12", "5*"])("flags the id-like value %s", (value) => {
+    expect(codes({ resort: value }).map((i) => i.field)).toEqual(["resort"]);
+  });
+  it("flags a value equal to a URL parameter value the page never prints", () => {
+    expect(codes({ destination: "Canaries" }, "nothing about it").map((i) => i.field)).toEqual(["destination"]);
+  });
+  it("does not flag that URL value when the page prints it", () => {
+    expect(codes({ destination: "Canaries" }, "Explore the Canaries")).toEqual([]);
+  });
+  it.each(["Marella Discovery 2", "Hotel 4 You", "H10 Costa Adeje Palace", "Riu Palace 5*", "Hotel Regente"])("leaves the real name %s alone", (value) => {
+    expect(codes({ accommodation: value })).toEqual([]);
+  });
+});
+
+describe("validateQuote — a cruise port is not an airport (CRUISE_PORT_IS_AIRPORT)", () => {
+  const flights = [
+    { flight_number: "A1", flight_type: "outbound" as const, departing_airport: "NCL", departing_airport_name: "Newcastle", departure_date_time: "2027-01-01T14:45", arrival_airport: "TFS", arrival_airport_name: "Tenerife South", arrival_date_time: "2027-01-01T19:30" },
+  ];
+  const run = (over: Partial<ScrapedQuoteJson>) =>
+    validateQuote(baseQuote({ cruise_line: "Marella", ship_name: "Discovery 2", flights, ...over }), ctx()).issues.filter((i) => i.code === "CRUISE_PORT_IS_AIRPORT");
+
+  it("flags a bare IATA code from the flights, case-insensitively, and leaves a shared airport NAME alone", () => {
+    expect(run({ embarkation: "tfs", debarkation: "NCL" }).map((i) => i.field)).toEqual(["embarkation", "debarkation"]);
+    expect(run({ embarkation: "Tenerife South", debarkation: "Newcastle" })).toEqual([]);
+  });
+  it("does not flag a real port", () => {
+    expect(run({ embarkation: "Santa Cruz de Tenerife, Tenerife", debarkation: "Funchal" })).toEqual([]);
+  });
+  it("ignores a non-cruise quote", () => {
+    expect(validateQuote(baseQuote({ flights, embarkation: "Newcastle" }), ctx()).issues.some((i) => i.code === "CRUISE_PORT_IS_AIRPORT")).toBe(false);
+  });
+});
+
+// ─── Title-Case boilerplate is prose again; real names keep the repetition exemption ───
+describe("validateQuote — repeated Title-Case boilerplate is prose", () => {
+  const BOILERPLATE = [
+    "Free Cancellation", "Price Match Guarantee", "All Inclusive", "Your Holiday Summary", "Terms And Conditions",
+    "Book Now", "Low Deposit", "ATOL Protected", "Customer Reviews", "Check Availability", "Room Only", "Half Board",
+    "Manage My Booking", "Cookie Settings", "Read More",
+  ];
+  const repeated = (v: string) => Array(10).fill(v).join("\n");
+  it.each(BOILERPLATE)("flags %s repeated 10 times", (value) => {
+    const result = validateQuote(baseQuote({ accommodation: value }), ctx({ text: repeated(value) }));
+    expect(result.issues).toContainEqual(expect.objectContaining({ code: "FIELD_LOOKS_LIKE_PROSE", field: "accommodation" }));
+  });
+  it.each(["Valmar Corfu by Louis Hotels", "London Luton", "Corfu", "Amsterdam", "Tenerife South", "New W Hotel", "Marella Discovery 2"])(
+    "keeps the exemption for the real name %s repeated 10 times",
+    (value) => {
+      const result = validateQuote(baseQuote({ accommodation: value }), ctx({ text: repeated(value) }));
+      expect(result.issues.filter((i) => i.code === "FIELD_LOOKS_LIKE_PROSE")).toEqual([]);
+    },
+  );
+  it("exports one stop-lexicon constant", () => {
+    expect(UI_STOP_WORDS.has("cancellation")).toBe(true);
+    expect(UI_STOP_WORDS.has("corfu")).toBe(false);
+  });
+});
+
+describe("validateQuote — cabin / room codes and unrendered template text", () => {
+  const issuesFor = (over: Partial<ScrapedQuoteJson>) =>
+    validateQuote(baseQuote(over), ctx({ text: "Page text" })).issues.filter((i) => i.code === "FIELD_LOOKS_LIKE_CODE");
+  it.each(["1A", "B2", "12"])("does not flag the cabin / room category %s by shape", (v) => {
+    expect(issuesFor({ cabin_type: v, room_type: v })).toEqual([]);
+  });
+  it("still flags the SHAPE of a code in a name field such as accommodation", () => {
+    expect(issuesFor({ accommodation: "B2" }).map((i) => i.field)).toEqual(["accommodation"]);
+  });
+  it("flags a cabin_type URL parameter value the page never prints", () => {
+    const r = validateQuote(baseQuote({ cabin_type: "xk92" }), ctx({ url: "https://x.test/?c=xk92", text: "Page text" }));
+    expect(r.issues).toContainEqual(expect.objectContaining({ code: "FIELD_LOOKS_LIKE_CODE", field: "cabin_type" }));
+  });
+  it.each(["outside cabin UA_only 2 UA_typeLeft (other", "Hotel {{name}}", "Hotel ${name}", "Room %s", "[object Object]", "undefined", "null", "NaN"])(
+    "flags unrendered template text: %s",
+    (v) => {
+      const found = issuesFor({ accommodation: v, cabin_type: v });
+      expect(found.map((i) => i.field)).toEqual(["accommodation", "cabin_type"]);
+      expect(found[0].message).toContain("unrendered template text");
+    },
+  );
+  it("does not mistake a normal underscore-free name for a template", () => {
+    expect(issuesFor({ accommodation: "Nullarbor Hotel", cabin_type: "Outside Cabin" })).toEqual([]);
+  });
+});
+
+describe("validateQuote — NIGHTS_DERIVED_FROM_FLIGHTS", () => {
+  it("warns on no_of_nights only when the interpreter says it derived them", () => {
+    const warn = validateQuote(baseQuote({ no_of_nights: 4 }), ctx({ nightsDerivedFromFlights: true })).issues;
+    expect(warn).toContainEqual(expect.objectContaining({ code: "NIGHTS_DERIVED_FROM_FLIGHTS", level: "warn", field: "no_of_nights" }));
+    expect(validateQuote(baseQuote({ no_of_nights: 4 }), ctx()).issues.some((i) => i.code === "NIGHTS_DERIVED_FROM_FLIGHTS")).toBe(false);
   });
 });

@@ -1,0 +1,82 @@
+[
+  {
+    "supplierKey": "easyjet",
+    "hasSpec": true,
+    "specFieldRules": 18,
+    "specPackageType": null,
+    "specHasWait": true,
+    "specNeedsReview": true,
+    "specGeneratedInThisRun": false,
+    "repairCandidates": {},
+    "repairedFields": {},
+    "repairRejected": {},
+    "repairRollbacks": {},
+    "aiEmpty": {}
+  },
+  {
+    "supplierKey": "jet2holidays",
+    "hasSpec": true,
+    "specFieldRules": 22,
+    "specPackageType": null,
+    "specHasWait": true,
+    "specNeedsReview": true,
+    "specGeneratedInThisRun": false,
+    "repairCandidates": {},
+    "repairedFields": {},
+    "repairRejected": {},
+    "repairRollbacks": {},
+    "aiEmpty": {}
+  },
+  {
+    "supplierKey": "tui-cruise",
+    "hasSpec": true,
+    "specFieldRules": 18,
+    "specPackageType": "cruise",
+    "specHasWait": true,
+    "specNeedsReview": true,
+    "specGeneratedInThisRun": true,
+    "repairCandidates": {},
+    "repairedFields": {},
+    "repairRejected": {},
+    "repairRollbacks": {},
+    "aiEmpty": {}
+  },
+  {
+    "supplierKey": "tui",
+    "hasSpec": true,
+    "specFieldRules": 20,
+    "specPackageType": "package-holiday",
+    "specHasWait": true,
+    "specNeedsReview": true,
+    "specGeneratedInThisRun": false,
+    "repairCandidates": {
+      "sales_price": [
+        {
+          "rule": {
+            "from": "text",
+            "regex": "(?:^|\\n)[ \\t]*(Total[ \\t]+Price[ \\t]*:?[ \\t]*£[ \\t]*\\d[^\\n]*)",
+            "group": 1,
+            "transform": "number",
+            "origin": "ai-repaired",
+            "strategy": "inline-label"
+          },
+          "strategy": "inline-label",
+          "confirmations": 1,
+          "misses": 0,
+          "captureKeys": [
+            "5760b8165d282ef3"
+          ],
+          "orgKeys": [
+            "72aa6ddcabdc76fa"
+          ],
+          "firstSeenAt": "2026-12-01T04:31:33.178Z",
+          "lastSeenAt": "2026-12-01T04:31:33.201Z"
+        }
+      ]
+    },
+    "repairedFields": {},
+    "repairRejected": {},
+    "repairRollbacks": {},
+    "aiEmpty": {}
+  }
+]

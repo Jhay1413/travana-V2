@@ -75,7 +75,9 @@ export const scraperController = {
           : `Imported deal from ${result.supplierName}`;
     // Additive: only when the AI fallback filled something, so an import without
     // AI help returns exactly what it always did.
-    const message = result.aiFilled.length ? `${baseMessage.replace(/\.$/, '')}. Some fields were read by AI from the page — check them.` : baseMessage;
+    const aiMessage = result.aiFilled.length ? `${baseMessage.replace(/\.$/, '')}. Some fields were read by AI from the page — check them.` : baseMessage;
+    // Additive text only: the service's notes (e.g. why the cruise section is missing), joined onto the message.
+    const message = result.notes.reduce((text, note) => `${text.replace(/\.$/, '')}. ${note}`, aiMessage);
     // Same backward-compatible shape as `scrape` above: the quote's fields stay
     // at the top level of `data` (client/src/features/quote/api/use-page-capture-import.ts
     // reads `data` as the quote directly), `validation` is additive.

@@ -54,6 +54,12 @@ export interface FieldRule {
   verifiedValue?: string; // the exact value the agent's click reproduced at pick time (deriveSpecFromPicks only stores a rule that verifies against it)
   strategy?: string; // which derivation strategy produced this rule (see DerivationStrategy in picker-spec.ts) — 'url-param' | 'label-anchored' | 'heading-position' | 'title-prefix' | 'title-segment' | 'url-path-slug' | 'value-pattern-line' | 'line-offset'
   pickedAt?: string; // ISO timestamp of when the pick was made
+
+  // A repair attached BEHIND a hand-picked rule (origin 'ai-repaired'). The interpreter uses it ONLY when the
+  // rule itself resolves empty (one level: a backup's own backup is ignored). Written only by the auto-repair
+  // promotion; a human pick never carries one. Unrelated to `fallback` above, which is a static default value
+  // used after both the rule and its backup came back empty.
+  backup?: FieldRule;
 }
 
 // A picked region of the captured text (see ExtractionSpec.flightsSection and
@@ -204,6 +210,8 @@ export interface RepairedField {
   agreements?: number; // AI value equal to the rule's value, one per distinct page
   agreementPages?: string[]; // hashed canonical page keys, max 10
   shadowRuns?: number; // imports where the AI was actually asked about this field
+  // True when the repair sits as `backup` behind a hand-picked rule (the pick itself is never replaced).
+  asBackup?: boolean;
 }
 export type RepairedFields = Record<string, RepairedField>;
 
@@ -222,3 +230,17 @@ export interface RepairRollbackRecord extends RepairRejection {
 // Rollback history per field (max 5). Pauses re-promotion after MAX_ROLLBACKS_PER_RULE; a rollback
 // by a different org than an earlier one rejects the rule.
 export type RepairRollbacks = Record<string, RepairRollbackRecord[]>;
+
+// ─── AI-empty streaks (config.aiEmpty) ───────────────────────────────────────
+// Per field: consecutive imports where the AI was asked for the field, answered, and no verified value
+// came back (easyJet's nights are not on the page). At the threshold the field is not put to the AI for a
+// while. Hashed canonical page keys only (max 10): no page content, no raw URL.
+export interface AiEmptyEntry {
+  streak: number;
+  pageKeys: string[];
+  // Hashed org keys behind the streak (max 10): one tenant alone can never pause a field for everybody.
+  orgKeys?: string[];
+  lastAt: string;
+  pausedUntil?: string;
+}
+export type AiEmptyState = Record<string, AiEmptyEntry>;

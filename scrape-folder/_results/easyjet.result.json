@@ -1,0 +1,380 @@
+{
+  "name": "easyjet",
+  "facts": {
+    "hostPath": "www.easyjet.com/en/holidays/trade-portal/netherlands/amsterdam/amsterdam-city/zaan-hotel-amsterdam-zaandam",
+    "textLength": 19538,
+    "deepTextLength": 24905,
+    "flightsTextLength": 6000,
+    "apiJsonLength": 107525,
+    "bookmarkletVersion": null
+  },
+  "pass1": {
+    "ok": true,
+    "wallMs": 21,
+    "supplierKey": "easyjet",
+    "supplierName": "Easyjet",
+    "created": false,
+    "specExisted": true,
+    "specGenerated": false,
+    "specRestored": false,
+    "specNeedsReview": true,
+    "generatedSpec": null,
+    "message": "Imported from Easyjet using an UNAPPROVED extraction spec",
+    "aiFilled": [],
+    "validation": {
+      "level": "warn",
+      "issues": [
+        {
+          "code": "NIGHTS_DERIVED_FROM_FLIGHTS",
+          "level": "warn",
+          "field": "no_of_nights",
+          "message": "The page states no nights, so 4 was worked out from the flight dates - check it against the booking."
+        }
+      ]
+    },
+    "summary": {
+      "package_type": "package-holiday",
+      "tour_operator": "Easyjet",
+      "accommodation": "Zaan Hotel Amsterdam Zaandam",
+      "cruise_line": null,
+      "ship_name": null,
+      "cruise_title": null,
+      "country": "Netherlands",
+      "destination": "Amsterdam",
+      "resort": "Amsterdam City",
+      "board_basis": "Room Only",
+      "room_type": "twin standard + twin deluxe + double deluxe",
+      "cabin_type": null,
+      "travel_date": "2026-12-27",
+      "cruise_date": null,
+      "no_of_nights": 4,
+      "adults": 2,
+      "children": 0,
+      "infants": 0,
+      "sales_price": 794,
+      "price_per_person": 397,
+      "currency": "GBP",
+      "flights": [
+        "outbound: LTN (London Luton) -> AMS (Amsterdam) | dep 2026-12-27T20:10 | arr 2026-12-27T22:20 | EJU7832",
+        "return: AMS (Amsterdam) -> LTN (London Luton) | dep 2026-12-31T20:20 | arr 2026-12-31T20:30 | EZY2520"
+      ],
+      "itinerary_days": 0,
+      "images": {
+        "hotel": 17,
+        "room": 0
+      }
+    },
+    "quote": {
+      "source_url": "https://www.easyjet.com/en/holidays/trade-portal/netherlands/amsterdam/amsterdam-city/zaan-hotel-amsterdam-zaandam?ibf=true&to=31-12-2026&from=27-12-2026&dst=ALL&sAccId=&geog=ALL&flex=0&org=LGW,LTN,SEN,STN&aa=1&rooms=2&outId=E3ba9cb04c5c7a213ae7145d14e4a0b90&inId=Eae79efe16970766a626dfdcb8ee52392&accId=X9649971&packId=2196565114/2/3282/4&boardType=RO&offerRooms=2/TWN.ST!NRF.BAR%20RO%20NRF&transfer=&dtransfer=&isExt=1&lateRoomCheckout=0&theme=city",
+      "scraped_at": "2026-12-01T04:31:22.053Z",
+      "tour_operator": "Easyjet",
+      "travel_date": "2026-12-27",
+      "no_of_nights": 4,
+      "adults": 2,
+      "children": 0,
+      "infants": 0,
+      "sales_price": 794,
+      "price_per_person": 397,
+      "currency": "GBP",
+      "discount": 0,
+      "tourist_tax_total": 40,
+      "promotion_code": "",
+      "promotion_discount": 0,
+      "country": "Netherlands",
+      "destination": "Amsterdam",
+      "resort": "Amsterdam City",
+      "accommodation": "Zaan Hotel Amsterdam Zaandam",
+      "quote_title": "Zaan Hotel Amsterdam Zaandam",
+      "board_basis": "Room Only",
+      "room_type": "twin standard + twin deluxe + double deluxe",
+      "check_in_date_time": "2026-12-27",
+      "transfer_type": "None",
+      "hotel_description": "",
+      "hotel_images": [
+        "https://www.easyjet.com/holidays/_next/image?url=https%3A%2F%2Fejh-web-prod-images.s3-eu-west-1.amazonaws.com%2Fhbg%2F649971%2Fsmall%2F649971a_hb_a_002.jpg&w=3840&q=75",
+        "https://www.easyjet.com/holidays/_next/image?url=https%3A%2F%2Fejh-web-prod-images.s3-eu-west-1.amazonaws.com%2Fhbg%2F649971%2Fsmall%2F649971a_hb_ro_013.jpg&w=3840&q=75",
+        "https://www.easyjet.com/holidays/_next/image?url=https%3A%2F%2Fejh-web-prod-images.s3-eu-west-1.amazonaws.com%2Fhbg%2F649971%2Fsmall%2F649971a_hb_r_004.jpg&w=3840&q=75",
+        "https://www.easyjet.com/holidays/_next/image?url=https%3A%2F%2Fejh-web-prod-images.s3-eu-west-1.amazonaws.com%2Fhbg%2F649971%2Fsmall%2F649971a_hb_r_006.jpg&w=3840&q=75",
+        "https://www.easyjet.com/holidays/_next/image?url=https%3A%2F%2Fejh-web-prod-images.s3-eu-west-1.amazonaws.com%2Fhbg%2F649971%2Fsmall%2F649971a_hb_ro_027.jpg&w=3840&q=75",
+        "https://www.easyjet.com/holidays/_next/image?url=https%3A%2F%2Fejh-web-prod-images.s3-eu-west-1.amazonaws.com%2Fhbg%2F649971%2Fsmall%2F649971a_hb_ro_028.jpg&w=3840&q=75",
+        "https://www.easyjet.com/holidays/_next/image?url=https%3A%2F%2Fejh-web-prod-images.s3-eu-west-1.amazonaws.com%2Fhbg%2F649971%2Fsmall%2F649971a_hb_ro_014.jpg&w=3840&q=75",
+        "https://www.easyjet.com/holidays/_next/image?url=https%3A%2F%2Fejh-web-prod-images.s3-eu-west-1.amazonaws.com%2Fhbg%2F649971%2Fsmall%2F649971a_hb_ro_030.jpg&w=3840&q=75",
+        "https://www.easyjet.com/holidays/_next/image?url=https%3A%2F%2Fejh-web-prod-images.s3-eu-west-1.amazonaws.com%2Fhbg%2F649971%2Fsmall%2F649971a_hb_ro_033.jpg&w=3840&q=75",
+        "https://www.easyjet.com/holidays/_next/image?url=https%3A%2F%2Fejh-web-prod-images.s3-eu-west-1.amazonaws.com%2Fhbg%2F649971%2Fsmall%2F649971a_hb_ro_034.jpg&w=3840&q=75",
+        "https://www.easyjet.com/holidays/_next/image?url=https%3A%2F%2Fejh-web-prod-images.s3-eu-west-1.amazonaws.com%2Fhbg%2F649971%2Fsmall%2F649971a_hb_ro_038.jpg&w=3840&q=75",
+        "https://www.easyjet.com/holidays/_next/image?url=https%3A%2F%2Fejh-web-prod-images.s3-eu-west-1.amazonaws.com%2Fhbg%2F649971%2Fsmall%2F649971a_hb_ro_009.jpg&w=3840&q=75",
+        "https://www.easyjet.com/holidays/_next/image?url=https%3A%2F%2Fejh-web-prod-images.s3-eu-west-1.amazonaws.com%2Fhbg%2F649971%2Fsmall%2F649971a_hb_r_010.jpg&w=3840&q=75",
+        "https://www.easyjet.com/holidays/_next/image?url=https%3A%2F%2Fejh-web-prod-images.s3-eu-west-1.amazonaws.com%2Fhbg%2F649971%2Fsmall%2F649971a_hb_r_011.jpg&w=3840&q=75",
+        "https://www.easyjet.com/holidays/_next/image?url=https%3A%2F%2Fejh-web-prod-images.s3-eu-west-1.amazonaws.com%2Fhbg%2F649971%2Fsmall%2F649971a_hb_r_017.jpg&w=3840&q=75",
+        "https://www.easyjet.com/holidays/_next/image?url=https%3A%2F%2Fejh-web-prod-images.s3-eu-west-1.amazonaws.com%2Fhbg%2F649971%2Fsmall%2F649971a_hb_r_016.jpg&w=3840&q=75",
+        "https://www.easyjet.com/holidays/_next/image?url=https%3A%2F%2Fejh-web-prod-images.s3-eu-west-1.amazonaws.com%2Fhbg%2F649971%2Fsmall%2F649971a_hb_r_009.jpg&w=3840&q=75"
+      ],
+      "room_images": [],
+      "flights": [
+        {
+          "flight_number": "EJU7832",
+          "flight_type": "outbound",
+          "departing_airport": "LTN",
+          "departing_airport_name": "London Luton",
+          "departure_date_time": "2026-12-27T20:10",
+          "arrival_airport": "AMS",
+          "arrival_airport_name": "Amsterdam",
+          "arrival_date_time": "2026-12-27T22:20"
+        },
+        {
+          "flight_number": "EZY2520",
+          "flight_type": "return",
+          "departing_airport": "AMS",
+          "departing_airport_name": "Amsterdam",
+          "departure_date_time": "2026-12-31T20:20",
+          "arrival_airport": "LTN",
+          "arrival_airport_name": "London Luton",
+          "arrival_date_time": "2026-12-31T20:30"
+        }
+      ],
+      "transfers": [],
+      "included_luggage": [],
+      "star_rating": "",
+      "review_score": null
+    },
+    "fallback": {
+      "plans": [
+        {
+          "packageType": "package-holiday",
+          "fields": [],
+          "itinerary": false,
+          "shadow": []
+        }
+      ],
+      "sliceLengths": [],
+      "modelAnsweredFields": [],
+      "answerSource": [],
+      "cacheHit": [],
+      "modelRaw": [],
+      "verifiedFields": [],
+      "rejected": [],
+      "sliceTexts": []
+    },
+    "ai": {
+      "keyPresent": true,
+      "usageCalls": 0,
+      "byFeature": {},
+      "promptTokens": 0,
+      "completionTokens": 0,
+      "totalTokens": 0,
+      "attempts": {},
+      "calls": []
+    },
+    "configAfter": {
+      "supplierKey": "easyjet",
+      "hasSpec": true,
+      "specFieldRules": 18,
+      "specPackageType": null,
+      "specHasWait": true,
+      "specNeedsReview": true,
+      "specGeneratedInThisRun": false,
+      "repairCandidates": {},
+      "repairedFields": {},
+      "repairRejected": {},
+      "repairRollbacks": {},
+      "aiEmpty": {}
+    },
+    "logs": [
+      "[scraper] import payload host=www.easyjet.com supplier=easyjet text=19538 deepText=24905 flightsText=6000 apiJson=107525"
+    ]
+  },
+  "pass2": {
+    "ok": true,
+    "wallMs": 6,
+    "supplierKey": "easyjet",
+    "supplierName": "Easyjet",
+    "created": false,
+    "specExisted": true,
+    "specGenerated": false,
+    "specRestored": false,
+    "specNeedsReview": true,
+    "generatedSpec": null,
+    "message": "Imported from Easyjet using an UNAPPROVED extraction spec",
+    "aiFilled": [],
+    "validation": {
+      "level": "warn",
+      "issues": [
+        {
+          "code": "NIGHTS_DERIVED_FROM_FLIGHTS",
+          "level": "warn",
+          "field": "no_of_nights",
+          "message": "The page states no nights, so 4 was worked out from the flight dates - check it against the booking."
+        }
+      ]
+    },
+    "summary": {
+      "package_type": "package-holiday",
+      "tour_operator": "Easyjet",
+      "accommodation": "Zaan Hotel Amsterdam Zaandam",
+      "cruise_line": null,
+      "ship_name": null,
+      "cruise_title": null,
+      "country": "Netherlands",
+      "destination": "Amsterdam",
+      "resort": "Amsterdam City",
+      "board_basis": "Room Only",
+      "room_type": "twin standard + twin deluxe + double deluxe",
+      "cabin_type": null,
+      "travel_date": "2026-12-27",
+      "cruise_date": null,
+      "no_of_nights": 4,
+      "adults": 2,
+      "children": 0,
+      "infants": 0,
+      "sales_price": 794,
+      "price_per_person": 397,
+      "currency": "GBP",
+      "flights": [
+        "outbound: LTN (London Luton) -> AMS (Amsterdam) | dep 2026-12-27T20:10 | arr 2026-12-27T22:20 | EJU7832",
+        "return: AMS (Amsterdam) -> LTN (London Luton) | dep 2026-12-31T20:20 | arr 2026-12-31T20:30 | EZY2520"
+      ],
+      "itinerary_days": 0,
+      "images": {
+        "hotel": 17,
+        "room": 0
+      }
+    },
+    "quote": {
+      "source_url": "https://www.easyjet.com/en/holidays/trade-portal/netherlands/amsterdam/amsterdam-city/zaan-hotel-amsterdam-zaandam?ibf=true&to=31-12-2026&from=27-12-2026&dst=ALL&sAccId=&geog=ALL&flex=0&org=LGW,LTN,SEN,STN&aa=1&rooms=2&outId=E3ba9cb04c5c7a213ae7145d14e4a0b90&inId=Eae79efe16970766a626dfdcb8ee52392&accId=X9649971&packId=2196565114/2/3282/4&boardType=RO&offerRooms=2/TWN.ST!NRF.BAR%20RO%20NRF&transfer=&dtransfer=&isExt=1&lateRoomCheckout=0&theme=city",
+      "scraped_at": "2026-12-01T04:31:22.073Z",
+      "tour_operator": "Easyjet",
+      "travel_date": "2026-12-27",
+      "no_of_nights": 4,
+      "adults": 2,
+      "children": 0,
+      "infants": 0,
+      "sales_price": 794,
+      "price_per_person": 397,
+      "currency": "GBP",
+      "discount": 0,
+      "tourist_tax_total": 40,
+      "promotion_code": "",
+      "promotion_discount": 0,
+      "country": "Netherlands",
+      "destination": "Amsterdam",
+      "resort": "Amsterdam City",
+      "accommodation": "Zaan Hotel Amsterdam Zaandam",
+      "quote_title": "Zaan Hotel Amsterdam Zaandam",
+      "board_basis": "Room Only",
+      "room_type": "twin standard + twin deluxe + double deluxe",
+      "check_in_date_time": "2026-12-27",
+      "transfer_type": "None",
+      "hotel_description": "",
+      "hotel_images": [
+        "https://www.easyjet.com/holidays/_next/image?url=https%3A%2F%2Fejh-web-prod-images.s3-eu-west-1.amazonaws.com%2Fhbg%2F649971%2Fsmall%2F649971a_hb_a_002.jpg&w=3840&q=75",
+        "https://www.easyjet.com/holidays/_next/image?url=https%3A%2F%2Fejh-web-prod-images.s3-eu-west-1.amazonaws.com%2Fhbg%2F649971%2Fsmall%2F649971a_hb_ro_013.jpg&w=3840&q=75",
+        "https://www.easyjet.com/holidays/_next/image?url=https%3A%2F%2Fejh-web-prod-images.s3-eu-west-1.amazonaws.com%2Fhbg%2F649971%2Fsmall%2F649971a_hb_r_004.jpg&w=3840&q=75",
+        "https://www.easyjet.com/holidays/_next/image?url=https%3A%2F%2Fejh-web-prod-images.s3-eu-west-1.amazonaws.com%2Fhbg%2F649971%2Fsmall%2F649971a_hb_r_006.jpg&w=3840&q=75",
+        "https://www.easyjet.com/holidays/_next/image?url=https%3A%2F%2Fejh-web-prod-images.s3-eu-west-1.amazonaws.com%2Fhbg%2F649971%2Fsmall%2F649971a_hb_ro_027.jpg&w=3840&q=75",
+        "https://www.easyjet.com/holidays/_next/image?url=https%3A%2F%2Fejh-web-prod-images.s3-eu-west-1.amazonaws.com%2Fhbg%2F649971%2Fsmall%2F649971a_hb_ro_028.jpg&w=3840&q=75",
+        "https://www.easyjet.com/holidays/_next/image?url=https%3A%2F%2Fejh-web-prod-images.s3-eu-west-1.amazonaws.com%2Fhbg%2F649971%2Fsmall%2F649971a_hb_ro_014.jpg&w=3840&q=75",
+        "https://www.easyjet.com/holidays/_next/image?url=https%3A%2F%2Fejh-web-prod-images.s3-eu-west-1.amazonaws.com%2Fhbg%2F649971%2Fsmall%2F649971a_hb_ro_030.jpg&w=3840&q=75",
+        "https://www.easyjet.com/holidays/_next/image?url=https%3A%2F%2Fejh-web-prod-images.s3-eu-west-1.amazonaws.com%2Fhbg%2F649971%2Fsmall%2F649971a_hb_ro_033.jpg&w=3840&q=75",
+        "https://www.easyjet.com/holidays/_next/image?url=https%3A%2F%2Fejh-web-prod-images.s3-eu-west-1.amazonaws.com%2Fhbg%2F649971%2Fsmall%2F649971a_hb_ro_034.jpg&w=3840&q=75",
+        "https://www.easyjet.com/holidays/_next/image?url=https%3A%2F%2Fejh-web-prod-images.s3-eu-west-1.amazonaws.com%2Fhbg%2F649971%2Fsmall%2F649971a_hb_ro_038.jpg&w=3840&q=75",
+        "https://www.easyjet.com/holidays/_next/image?url=https%3A%2F%2Fejh-web-prod-images.s3-eu-west-1.amazonaws.com%2Fhbg%2F649971%2Fsmall%2F649971a_hb_ro_009.jpg&w=3840&q=75",
+        "https://www.easyjet.com/holidays/_next/image?url=https%3A%2F%2Fejh-web-prod-images.s3-eu-west-1.amazonaws.com%2Fhbg%2F649971%2Fsmall%2F649971a_hb_r_010.jpg&w=3840&q=75",
+        "https://www.easyjet.com/holidays/_next/image?url=https%3A%2F%2Fejh-web-prod-images.s3-eu-west-1.amazonaws.com%2Fhbg%2F649971%2Fsmall%2F649971a_hb_r_011.jpg&w=3840&q=75",
+        "https://www.easyjet.com/holidays/_next/image?url=https%3A%2F%2Fejh-web-prod-images.s3-eu-west-1.amazonaws.com%2Fhbg%2F649971%2Fsmall%2F649971a_hb_r_017.jpg&w=3840&q=75",
+        "https://www.easyjet.com/holidays/_next/image?url=https%3A%2F%2Fejh-web-prod-images.s3-eu-west-1.amazonaws.com%2Fhbg%2F649971%2Fsmall%2F649971a_hb_r_016.jpg&w=3840&q=75",
+        "https://www.easyjet.com/holidays/_next/image?url=https%3A%2F%2Fejh-web-prod-images.s3-eu-west-1.amazonaws.com%2Fhbg%2F649971%2Fsmall%2F649971a_hb_r_009.jpg&w=3840&q=75"
+      ],
+      "room_images": [],
+      "flights": [
+        {
+          "flight_number": "EJU7832",
+          "flight_type": "outbound",
+          "departing_airport": "LTN",
+          "departing_airport_name": "London Luton",
+          "departure_date_time": "2026-12-27T20:10",
+          "arrival_airport": "AMS",
+          "arrival_airport_name": "Amsterdam",
+          "arrival_date_time": "2026-12-27T22:20"
+        },
+        {
+          "flight_number": "EZY2520",
+          "flight_type": "return",
+          "departing_airport": "AMS",
+          "departing_airport_name": "Amsterdam",
+          "departure_date_time": "2026-12-31T20:20",
+          "arrival_airport": "LTN",
+          "arrival_airport_name": "London Luton",
+          "arrival_date_time": "2026-12-31T20:30"
+        }
+      ],
+      "transfers": [],
+      "included_luggage": [],
+      "star_rating": "",
+      "review_score": null
+    },
+    "fallback": {
+      "plans": [
+        {
+          "packageType": "package-holiday",
+          "fields": [],
+          "itinerary": false,
+          "shadow": []
+        }
+      ],
+      "sliceLengths": [],
+      "modelAnsweredFields": [],
+      "answerSource": [],
+      "cacheHit": [],
+      "modelRaw": [],
+      "verifiedFields": [],
+      "rejected": [],
+      "sliceTexts": []
+    },
+    "ai": {
+      "keyPresent": true,
+      "usageCalls": 0,
+      "byFeature": {},
+      "promptTokens": 0,
+      "completionTokens": 0,
+      "totalTokens": 0,
+      "attempts": {},
+      "calls": []
+    },
+    "configAfter": {
+      "supplierKey": "easyjet",
+      "hasSpec": true,
+      "specFieldRules": 18,
+      "specPackageType": null,
+      "specHasWait": true,
+      "specNeedsReview": true,
+      "specGeneratedInThisRun": false,
+      "repairCandidates": {},
+      "repairedFields": {},
+      "repairRejected": {},
+      "repairRollbacks": {},
+      "aiEmpty": {}
+    },
+    "logs": [
+      "[scraper] import payload host=www.easyjet.com supplier=easyjet text=19538 deepText=24905 flightsText=6000 apiJson=107525"
+    ]
+  },
+  "secondPassDiff": {
+    "comparable": true,
+    "changedQuoteFields": [],
+    "specGeneratedFirst": false,
+    "specGeneratedSecond": false,
+    "aiFilledFirst": [],
+    "aiFilledSecond": [],
+    "aiCallsFirst": 0,
+    "aiCallsSecond": 0,
+    "aiAttemptsFirst": {},
+    "aiAttemptsSecond": {},
+    "repairCandidateCountsAfterFirst": {},
+    "repairCandidateCountsAfterSecond": {},
+    "repairedFieldsAfterSecond": [],
+    "answerSourceFirst": [],
+    "answerSourceSecond": [],
+    "aiEmptyAfterFirst": {},
+    "aiEmptyAfterSecond": {}
+  }
+}

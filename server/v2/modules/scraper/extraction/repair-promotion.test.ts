@@ -65,7 +65,9 @@ describe("promotionBlock", () => {
 
   it("blocks misses that match the confirmations, a picked live rule, a rejected hash, an unplanned field and a missing AI value", () => {
     expect(promotionBlock(candidate({ confirmations: 5, misses: 5 }), ok)).toBe("has_misses");
-    expect(promotionBlock(candidate(), { ...ok, liveRule: { from: "text", regex: "(x)", origin: "picked" } })).toBe("live_rule_picked");
+    // A picked rule is never replaced: a repair may only be attached behind it, and not when it already has a backup.
+    expect(promotionBlock(candidate(), { ...ok, liveRule: { from: "text", regex: "(x)", origin: "picked" } })).toBeNull();
+    expect(promotionBlock(candidate(), { ...ok, liveRule: { from: "text", regex: "(x)", origin: "picked", backup: { regex: "(y)", origin: "ai-repaired" } } })).toBe("live_rule_picked");
     expect(promotionBlock(candidate(), { ...ok, liveRule: { from: "text", regex: "(x)", origin: "generated" } })).toBeNull();
     expect(promotionBlock(candidate(), { ...ok, rejected: true })).toBe("previously_rejected");
     expect(promotionBlock(candidate(), { ...ok, plannedThisImport: false })).toBe("not_planned");

@@ -63,6 +63,8 @@ export interface RepairedFieldRow {
   label: string;
   promotedAt: string | null;
   onProbation: boolean;
+  // The repair sits behind a hand-picked rule as a backup (the pick itself is never replaced).
+  asBackup: boolean;
   agreements: number;
   successes: number;
   failures: number;
@@ -80,13 +82,14 @@ export function summariseRepairedFields(config: unknown): RepairedFieldRow[] {
   const fields = new Set([...Object.keys(repaired), ...Object.keys(rejected)]);
   const rows: RepairedFieldRow[] = [];
   for (const field of fields) {
-    const entry = repaired[field] as { promotedAt?: unknown; successes?: unknown; failures?: unknown; probation?: unknown; agreements?: unknown } | undefined;
+    const entry = repaired[field] as { promotedAt?: unknown; successes?: unknown; failures?: unknown; probation?: unknown; agreements?: unknown; asBackup?: unknown } | undefined;
     const list = rejected[field];
     rows.push({
       field,
       label: fieldLabel(field),
       promotedAt: entry && typeof entry === "object" ? validDate(entry.promotedAt) : null,
       onProbation: !!entry && typeof entry === "object" && entry.probation === true,
+      asBackup: !!entry && typeof entry === "object" && entry.asBackup === true,
       agreements: entry && typeof entry === "object" ? num(entry.agreements) : 0,
       successes: entry && typeof entry === "object" ? num(entry.successes) : 0,
       failures: entry && typeof entry === "object" ? num(entry.failures) : 0,

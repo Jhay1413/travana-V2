@@ -127,3 +127,15 @@ describe('direction legs must chain', () => {
     expect(compact(run(EMPTY, { text, url: 'https://x.test/p?date=2027-06-01' }))).toEqual([]);
   });
 });
+
+describe('R5: Title-Case "Outbound" / "Inbound" filter lines are not leg labels', () => {
+  const filters = ['Departure airports', 'Outbound', 'Inbound', 'Sort by', 'Price: low to high'];
+  it('keeps both real OUT/RTN cards when filter labels sit above them', () => {
+    const text = [...filters, tuiCards(false)].join('\n');
+    expect(compact(run(EMPTY, { text }))).toEqual([STN_PRG, PRG_STN]);
+  });
+  it('still reads a lower-case "out" / "rtn" label alone on its line', () => {
+    const text = ['out', 'Sun 30 Aug 2026', '06:00', 'Direct', '08:50', 'London Stansted', 'STN', 'Prague', 'PRG', 'rtn', 'Sat 05 Sep 2026', '06:10', 'Direct', '07:05', 'Prague', 'PRG', 'London Stansted', 'STN'].join('\n');
+    expect(compact(run(EMPTY, { text }))).toEqual([STN_PRG, PRG_STN]);
+  });
+});

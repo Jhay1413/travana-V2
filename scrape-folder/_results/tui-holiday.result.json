@@ -1,0 +1,540 @@
+{
+  "name": "tui-holiday",
+  "facts": {
+    "hostPath": "retailagents.tui.co.uk/retail/bookaccommodation",
+    "textLength": 6901,
+    "deepTextLength": 17140,
+    "flightsTextLength": 6000,
+    "apiJsonLength": 96093,
+    "bookmarkletVersion": null
+  },
+  "pass1": {
+    "ok": true,
+    "wallMs": 974,
+    "supplierKey": "tui",
+    "supplierName": "Tui",
+    "created": false,
+    "specExisted": true,
+    "specGenerated": false,
+    "specRestored": false,
+    "specNeedsReview": true,
+    "generatedSpec": null,
+    "message": "Imported from Tui using an UNAPPROVED extraction spec. Some fields were read by AI from the page - check them.",
+    "aiFilled": [
+      "sales_price",
+      "price_per_person"
+    ],
+    "validation": {
+      "level": "ok",
+      "issues": []
+    },
+    "summary": {
+      "package_type": "package-holiday",
+      "tour_operator": "TUI",
+      "accommodation": "New W Hotel",
+      "cruise_line": null,
+      "ship_name": null,
+      "cruise_title": null,
+      "country": "Albania",
+      "destination": "Tirana",
+      "resort": "Tirana",
+      "board_basis": "Bed and Breakfast",
+      "room_type": "Double Standard Room",
+      "cabin_type": null,
+      "travel_date": "2026-12-24",
+      "cruise_date": null,
+      "no_of_nights": 7,
+      "adults": 2,
+      "children": 0,
+      "infants": 0,
+      "sales_price": 1151.6,
+      "price_per_person": 575.8,
+      "currency": "GBP",
+      "flights": [
+        "outbound: LGW (London Gatwick) -> TIA (Tirana International) | dep 2026-12-24T05:00 | arr 2026-12-24T09:00 | W95703",
+        "return: TIA (Tirana International) -> LGW (London Gatwick) | dep 2026-12-31T09:45 | arr 2026-12-31T11:55 | W95704"
+      ],
+      "itinerary_days": 0,
+      "images": {
+        "hotel": 23,
+        "room": 0
+      }
+    },
+    "quote": {
+      "source_url": "https://retailagents.tui.co.uk/retail/bookaccommodation?productCode=202061&tab=overview&noOfAdults=2&noOfChildren=0&childrenAge=&duration=7&flexibleDays=7&airports%5B%5D=LGW&flexibility=true&noOfSeniors=0&when=24-12-2026&pkg=8477085176/3/357/7&tra_o=Eb7e3d23777613d545aed4b06e2b0fcec&tra_i=E462d4953a55e57511cd92455894590d0&units%5B%5D=ALB:COUNTRY&packageId=202061A104367117980704000001798070400000W9570317986752000001798675200000W9570429587896-0243-4d98-8503-6d2d2ed291208477085176/3/357/7&index=2&multiSelect=true&brandType=T&bb=BB&room=&isVilla=false&searchType=search&durationCode=7115&rmpc=1%7C2%7C0%7C0%7C0%7C&rmtp=29587896-0243-4d98-8503-6d2d2ed29120&rmbb=BB&fc=n&greatDealDiscount=0&bb=BB&price=pp#page",
+      "scraped_at": "2026-12-01T04:31:32.220Z",
+      "tour_operator": "TUI",
+      "travel_date": "2026-12-24",
+      "no_of_nights": 7,
+      "adults": 2,
+      "children": 0,
+      "infants": 0,
+      "sales_price": 1151.6,
+      "price_per_person": 575.8,
+      "currency": "GBP",
+      "discount": 0,
+      "tourist_tax_total": 0,
+      "promotion_code": "",
+      "promotion_discount": 0,
+      "country": "Albania",
+      "destination": "Tirana",
+      "resort": "Tirana",
+      "accommodation": "New W Hotel",
+      "quote_title": "New W Hotel",
+      "board_basis": "Bed and Breakfast",
+      "room_type": "Double Standard Room",
+      "check_in_date_time": "2026-12-24",
+      "transfer_type": "None",
+      "hotel_description": "",
+      "hotel_images": [
+        "https://cdn.images.tui/tui-images/31129f8e14450ad04714958fe503e365.jpg?crop=edges&fit=crop&w=1080&h=608&q=70&auto=format",
+        "https://cdn.images.tui/tui-images/5897fde474e7bfc8a80b6b42da0070fe.jpg?crop=edges&fit=crop&w=1080&h=608&q=70&auto=format",
+        "https://cdn.images.tui/tui-images/418f9573d0a97afce15c8e5c07e0679c.jpg?crop=edges&fit=crop&w=1080&h=608&q=70&auto=format",
+        "https://cdn.images.tui/tui-images/091937beca403ecb88d4f92dc5f1425a.jpg?crop=edges&fit=crop&w=1080&h=608&q=70&auto=format",
+        "https://cdn.images.tui/tui-images/fe3033a2134bb8be8a3f4f3505bb9bd2.jpg?crop=edges&fit=crop&w=1080&h=608&q=70&auto=format",
+        "https://cdn.images.tui/tui-images/18a34a9fcb5d67dfee593164e6663ef0.jpg?crop=edges&fit=crop&w=1080&h=608&q=70&auto=format",
+        "https://cdn.images.tui/tui-images/23b47105848d2e5dc5d0bbdb8bf030fe.jpg?crop=edges&fit=crop&w=1080&h=608&q=70&auto=format",
+        "https://cdn.images.tui/tui-images/f346a08244af520d2494aac9095fa037.jpg?crop=edges&fit=crop&w=1080&h=608&q=70&auto=format",
+        "https://cdn.images.tui/tui-images/7becdab376cde5918503ff73915aa0c2.jpg?crop=edges&fit=crop&w=1080&h=608&q=70&auto=format",
+        "https://cdn.images.tui/tui-images/c0288cd5cc03d24d05b7e98a8c545c70.jpg?crop=edges&fit=crop&w=1080&h=608&q=70&auto=format",
+        "https://cdn.images.tui/tui-images/84ce97f6b7247105197bbbbdefa57a44.jpg?crop=edges&fit=crop&w=1080&h=608&q=70&auto=format",
+        "https://cdn.images.tui/tui-images/f6151f42030b9e6757c3b8922ae42d15.jpg?crop=edges&fit=crop&w=1080&h=608&q=70&auto=format",
+        "https://cdn.images.tui/tui-images/1fd39aeefda1045ce87e8896520a69df.jpg?crop=edges&fit=crop&w=1080&h=608&q=70&auto=format",
+        "https://cdn.images.tui/tui-images/15e6f426438330f45f2b2b7f8a9bdfc3.jpg?crop=edges&fit=crop&w=1080&h=608&q=70&auto=format",
+        "https://cdn.images.tui/tui-images/83fad477fc85eb1b80e2a16c3e845b2d.jpg?crop=edges&fit=crop&w=1080&h=608&q=70&auto=format",
+        "https://cdn.images.tui/tui-images/b8328ca9a910ef742c77ea856a3c3a33.jpg?crop=edges&fit=crop&w=1080&h=608&q=70&auto=format",
+        "https://cdn.images.tui/tui-images/af346ff995ace347e1d19b9833e09ef4.jpg?crop=edges&fit=crop&w=1080&h=608&q=70&auto=format",
+        "https://cdn.images.tui/tui-images/f9cb56b9a8be03716109288072f7df09.jpg?crop=edges&fit=crop&w=1080&h=608&q=70&auto=format",
+        "https://cdn.images.tui/tui-images/cbaa5b87de7d7cd79b09ffb2a2d76a9f.jpg?crop=edges&fit=crop&w=1080&h=608&q=70&auto=format",
+        "https://cdn.images.tui/tui-images/ffe1d97c22ada5417a9e0a5e563ea97b.jpg?crop=edges&fit=crop&w=1080&h=608&q=70&auto=format",
+        "https://cdn.images.tui/tui-images/2ea46a545a768ba77458d4f44fc545cc.jpg?crop=edges&fit=crop&w=1080&h=608&q=70&auto=format",
+        "https://content.tui.co.uk/adamtui/2023_3/1_13/5705f32f-0d6b-4684-beea-afb800e04877/LOC_L64442_shutterstock_1971148493WebOriginalCompressed.jpg?i10c=img.resize(width:488);img.crop(width:488%2Cheight:274)",
+        "https://content.tui.co.uk/adamtui/2016_12/18_13/1da2db69-c303-475d-ab30-a6e000d67a39/LIB_SHU_16_F0844WebOriginalCompressed.jpg?i10c=img.resize(width:488);img.crop(width:488%2Cheight:274)"
+      ],
+      "room_images": [],
+      "flights": [
+        {
+          "flight_number": "W95703",
+          "flight_type": "outbound",
+          "departing_airport": "LGW",
+          "departing_airport_name": "London Gatwick",
+          "departure_date_time": "2026-12-24T05:00",
+          "arrival_airport": "TIA",
+          "arrival_airport_name": "Tirana International",
+          "arrival_date_time": "2026-12-24T09:00"
+        },
+        {
+          "flight_number": "W95704",
+          "flight_type": "return",
+          "departing_airport": "TIA",
+          "departing_airport_name": "Tirana International",
+          "departure_date_time": "2026-12-31T09:45",
+          "arrival_airport": "LGW",
+          "arrival_airport_name": "London Gatwick",
+          "arrival_date_time": "2026-12-31T11:55"
+        }
+      ],
+      "transfers": [],
+      "included_luggage": [],
+      "star_rating": "4",
+      "review_score": 4.3
+    },
+    "fallback": {
+      "plans": [
+        {
+          "packageType": "package-holiday",
+          "fields": [
+            "sales_price",
+            "price_per_person"
+          ],
+          "itinerary": false,
+          "shadow": []
+        }
+      ],
+      "sliceLengths": [
+        {
+          "content": 2233,
+          "itineraryWindow": 0
+        }
+      ],
+      "modelAnsweredFields": [
+        [
+          "sales_price",
+          "price_per_person"
+        ]
+      ],
+      "answerSource": [
+        "answered"
+      ],
+      "cacheHit": [
+        false
+      ],
+      "modelRaw": [
+        {
+          "sales_price": {
+            "value": 1151.6,
+            "evidence": "Total Price £1151.60"
+          },
+          "price_per_person": {
+            "value": 575.8,
+            "evidence": "£575.80pp"
+          }
+        }
+      ],
+      "verifiedFields": [
+        {
+          "sales_price": 1151.6,
+          "price_per_person": 575.8
+        }
+      ],
+      "rejected": [
+        []
+      ],
+      "sliceTexts": [
+        "TITLE: TUI Holidays | Live Happy | tui.co.uk\nURL: https://retailagents.tui.co.uk/retail/bookaccommodation?productCode=202061&tab=overview&noOfAdults=2&noOfChildren=0&childrenAge=&duration=7&flexibleDays=7&airports%5B%5D=LGW&flexibility=true&noOfSeniors=0&when=24-12-2026&pkg=8477085176/3/357/7&tra_o=Eb7e3d23777613d545aed4b06e2b0fcec&tra_i=E462d4953a55e57511cd92455894590d0&units%5B%5D=ALB:COUNTRY&packageId=202061A104367117980704000001798070400000W9\nHEADINGS:\n1. New W Hotel\n2. About the hotel\n3. Your room\n4. Your board\n5. Location\n6. Hotel details\n7. We value your privacy\n\nTEXT EXCERPTS:\nBack to search\nEdit Search\nNew W Hotel\nIN TIRANA, ALBANIA\n£575.80pp\nTotal Price £1151.60\nContinue\nIncl. mandatory fees & taxes\n1/21\n4.3/5\n\nDATA:\npackageData.accommodation.code = 202061\npackageData.accommodation.name = New W Hotel\npackageData.accommodation.imageUrl = https://cdn.images.tui/tui-images/091937beca403ecb88d4f92dc5f1425a.jpg?crop=edges&fit=crop&w=658&h=370&q=70&auto=format\npackageData.accommodation.imageUrls[0] = https://cdn.images.tui/tui-images/31129f8e14450ad04714958fe503e365.jpg?crop=edges&fit=crop&w=232&h=130&q=70&auto=format\npackageData.accommodation.imageUrls[1] = https://cdn.images.tui/tui-images/5897fde474e7bfc8a80b6b42da0070fe.jpg?crop=edges&fit=crop&w=232&h=130&q=70&auto=format\npackageData.accommodation.imageUrls[2] = https://cdn.images.tui/tui-images/418f9573d0a97afce15c8e5c07e0679c.jpg?crop=edges&fit=crop&w=232&h=130&q=70&auto=format\npackageData.accommodation.differentiatedType = City Breaks\npackageData.accommodation.differentiatedCode = CIT\npackageData.accommodation.location.destination.code = L64442\npackageData.accommodation.location.country.code = ALB\npackageData.accommodation.locationMap.DESTINATION = Tirana\npackageData.accommodation.locationMap.COUNTRY = Albania\npackageData.accommodation.ratings.tripAdvisorRating = 4.3\npackageData.accommodation.rooms[0].roomType = Double Standard Room\npackageData.accommodation.rooms[0].roomCode = 29587896-0243-4d98-8503-6d2d2ed29120\npackageData.accommodation.rooms[0].sellingout = 9\npackageData.accommodation.rooms[0].boardType = Bed & Breakfast\npackageData.accommodation.rooms[0].boardBasisCode = BB\npackageData.accommodation.rooms[0].occupancy.adults = 2"
+      ]
+    },
+    "ai": {
+      "keyPresent": true,
+      "usageCalls": 1,
+      "byFeature": {
+        "scraper_fields": 1
+      },
+      "promptTokens": 1208,
+      "completionTokens": 45,
+      "totalTokens": 0,
+      "attempts": {
+        "extractFields": 1
+      },
+      "calls": [
+        {
+          "feature": "scraper_fields",
+          "model": "gpt-4.1",
+          "promptTokens": 1208,
+          "completionTokens": 45,
+          "totalTokens": null
+        }
+      ]
+    },
+    "configAfter": {
+      "supplierKey": "tui",
+      "hasSpec": true,
+      "specFieldRules": 20,
+      "specPackageType": "package-holiday",
+      "specHasWait": true,
+      "specNeedsReview": true,
+      "specGeneratedInThisRun": false,
+      "repairCandidates": {
+        "sales_price": [
+          {
+            "rule": {
+              "from": "text",
+              "regex": "(?:^|\\n)[ \\t]*(Total[ \\t]+Price[ \\t]*:?[ \\t]*£[ \\t]*\\d[^\\n]*)",
+              "group": 1,
+              "transform": "number",
+              "origin": "ai-repaired",
+              "strategy": "inline-label"
+            },
+            "strategy": "inline-label",
+            "confirmations": 1,
+            "misses": 0,
+            "captureKeys": [
+              "5760b8165d282ef3"
+            ],
+            "orgKeys": [
+              "72aa6ddcabdc76fa"
+            ],
+            "firstSeenAt": "2026-12-01T04:31:33.178Z",
+            "lastSeenAt": "2026-12-01T04:31:33.178Z"
+          }
+        ]
+      },
+      "repairedFields": {},
+      "repairRejected": {},
+      "repairRollbacks": {},
+      "aiEmpty": {}
+    },
+    "logs": [
+      "[scraper] import payload host=retailagents.tui.co.uk supplier=tui text=6901 deepText=17140 flightsText=6000 apiJson=96093",
+      "[scraper] AI field fallback supplier=Tui targeted=2 filled=2 rejected=0 slice=2233 cache=miss ms=953"
+    ]
+  },
+  "pass2": {
+    "ok": true,
+    "wallMs": 11,
+    "supplierKey": "tui",
+    "supplierName": "Tui",
+    "created": false,
+    "specExisted": true,
+    "specGenerated": false,
+    "specRestored": false,
+    "specNeedsReview": true,
+    "generatedSpec": null,
+    "message": "Imported from Tui using an UNAPPROVED extraction spec. Some fields were read by AI from the page - check them.",
+    "aiFilled": [
+      "sales_price",
+      "price_per_person"
+    ],
+    "validation": {
+      "level": "ok",
+      "issues": []
+    },
+    "summary": {
+      "package_type": "package-holiday",
+      "tour_operator": "TUI",
+      "accommodation": "New W Hotel",
+      "cruise_line": null,
+      "ship_name": null,
+      "cruise_title": null,
+      "country": "Albania",
+      "destination": "Tirana",
+      "resort": "Tirana",
+      "board_basis": "Bed and Breakfast",
+      "room_type": "Double Standard Room",
+      "cabin_type": null,
+      "travel_date": "2026-12-24",
+      "cruise_date": null,
+      "no_of_nights": 7,
+      "adults": 2,
+      "children": 0,
+      "infants": 0,
+      "sales_price": 1151.6,
+      "price_per_person": 575.8,
+      "currency": "GBP",
+      "flights": [
+        "outbound: LGW (London Gatwick) -> TIA (Tirana International) | dep 2026-12-24T05:00 | arr 2026-12-24T09:00 | W95703",
+        "return: TIA (Tirana International) -> LGW (London Gatwick) | dep 2026-12-31T09:45 | arr 2026-12-31T11:55 | W95704"
+      ],
+      "itinerary_days": 0,
+      "images": {
+        "hotel": 23,
+        "room": 0
+      }
+    },
+    "quote": {
+      "source_url": "https://retailagents.tui.co.uk/retail/bookaccommodation?productCode=202061&tab=overview&noOfAdults=2&noOfChildren=0&childrenAge=&duration=7&flexibleDays=7&airports%5B%5D=LGW&flexibility=true&noOfSeniors=0&when=24-12-2026&pkg=8477085176/3/357/7&tra_o=Eb7e3d23777613d545aed4b06e2b0fcec&tra_i=E462d4953a55e57511cd92455894590d0&units%5B%5D=ALB:COUNTRY&packageId=202061A104367117980704000001798070400000W9570317986752000001798675200000W9570429587896-0243-4d98-8503-6d2d2ed291208477085176/3/357/7&index=2&multiSelect=true&brandType=T&bb=BB&room=&isVilla=false&searchType=search&durationCode=7115&rmpc=1%7C2%7C0%7C0%7C0%7C&rmtp=29587896-0243-4d98-8503-6d2d2ed29120&rmbb=BB&fc=n&greatDealDiscount=0&bb=BB&price=pp#page",
+      "scraped_at": "2026-12-01T04:31:33.195Z",
+      "tour_operator": "TUI",
+      "travel_date": "2026-12-24",
+      "no_of_nights": 7,
+      "adults": 2,
+      "children": 0,
+      "infants": 0,
+      "sales_price": 1151.6,
+      "price_per_person": 575.8,
+      "currency": "GBP",
+      "discount": 0,
+      "tourist_tax_total": 0,
+      "promotion_code": "",
+      "promotion_discount": 0,
+      "country": "Albania",
+      "destination": "Tirana",
+      "resort": "Tirana",
+      "accommodation": "New W Hotel",
+      "quote_title": "New W Hotel",
+      "board_basis": "Bed and Breakfast",
+      "room_type": "Double Standard Room",
+      "check_in_date_time": "2026-12-24",
+      "transfer_type": "None",
+      "hotel_description": "",
+      "hotel_images": [
+        "https://cdn.images.tui/tui-images/31129f8e14450ad04714958fe503e365.jpg?crop=edges&fit=crop&w=1080&h=608&q=70&auto=format",
+        "https://cdn.images.tui/tui-images/5897fde474e7bfc8a80b6b42da0070fe.jpg?crop=edges&fit=crop&w=1080&h=608&q=70&auto=format",
+        "https://cdn.images.tui/tui-images/418f9573d0a97afce15c8e5c07e0679c.jpg?crop=edges&fit=crop&w=1080&h=608&q=70&auto=format",
+        "https://cdn.images.tui/tui-images/091937beca403ecb88d4f92dc5f1425a.jpg?crop=edges&fit=crop&w=1080&h=608&q=70&auto=format",
+        "https://cdn.images.tui/tui-images/fe3033a2134bb8be8a3f4f3505bb9bd2.jpg?crop=edges&fit=crop&w=1080&h=608&q=70&auto=format",
+        "https://cdn.images.tui/tui-images/18a34a9fcb5d67dfee593164e6663ef0.jpg?crop=edges&fit=crop&w=1080&h=608&q=70&auto=format",
+        "https://cdn.images.tui/tui-images/23b47105848d2e5dc5d0bbdb8bf030fe.jpg?crop=edges&fit=crop&w=1080&h=608&q=70&auto=format",
+        "https://cdn.images.tui/tui-images/f346a08244af520d2494aac9095fa037.jpg?crop=edges&fit=crop&w=1080&h=608&q=70&auto=format",
+        "https://cdn.images.tui/tui-images/7becdab376cde5918503ff73915aa0c2.jpg?crop=edges&fit=crop&w=1080&h=608&q=70&auto=format",
+        "https://cdn.images.tui/tui-images/c0288cd5cc03d24d05b7e98a8c545c70.jpg?crop=edges&fit=crop&w=1080&h=608&q=70&auto=format",
+        "https://cdn.images.tui/tui-images/84ce97f6b7247105197bbbbdefa57a44.jpg?crop=edges&fit=crop&w=1080&h=608&q=70&auto=format",
+        "https://cdn.images.tui/tui-images/f6151f42030b9e6757c3b8922ae42d15.jpg?crop=edges&fit=crop&w=1080&h=608&q=70&auto=format",
+        "https://cdn.images.tui/tui-images/1fd39aeefda1045ce87e8896520a69df.jpg?crop=edges&fit=crop&w=1080&h=608&q=70&auto=format",
+        "https://cdn.images.tui/tui-images/15e6f426438330f45f2b2b7f8a9bdfc3.jpg?crop=edges&fit=crop&w=1080&h=608&q=70&auto=format",
+        "https://cdn.images.tui/tui-images/83fad477fc85eb1b80e2a16c3e845b2d.jpg?crop=edges&fit=crop&w=1080&h=608&q=70&auto=format",
+        "https://cdn.images.tui/tui-images/b8328ca9a910ef742c77ea856a3c3a33.jpg?crop=edges&fit=crop&w=1080&h=608&q=70&auto=format",
+        "https://cdn.images.tui/tui-images/af346ff995ace347e1d19b9833e09ef4.jpg?crop=edges&fit=crop&w=1080&h=608&q=70&auto=format",
+        "https://cdn.images.tui/tui-images/f9cb56b9a8be03716109288072f7df09.jpg?crop=edges&fit=crop&w=1080&h=608&q=70&auto=format",
+        "https://cdn.images.tui/tui-images/cbaa5b87de7d7cd79b09ffb2a2d76a9f.jpg?crop=edges&fit=crop&w=1080&h=608&q=70&auto=format",
+        "https://cdn.images.tui/tui-images/ffe1d97c22ada5417a9e0a5e563ea97b.jpg?crop=edges&fit=crop&w=1080&h=608&q=70&auto=format",
+        "https://cdn.images.tui/tui-images/2ea46a545a768ba77458d4f44fc545cc.jpg?crop=edges&fit=crop&w=1080&h=608&q=70&auto=format",
+        "https://content.tui.co.uk/adamtui/2023_3/1_13/5705f32f-0d6b-4684-beea-afb800e04877/LOC_L64442_shutterstock_1971148493WebOriginalCompressed.jpg?i10c=img.resize(width:488);img.crop(width:488%2Cheight:274)",
+        "https://content.tui.co.uk/adamtui/2016_12/18_13/1da2db69-c303-475d-ab30-a6e000d67a39/LIB_SHU_16_F0844WebOriginalCompressed.jpg?i10c=img.resize(width:488);img.crop(width:488%2Cheight:274)"
+      ],
+      "room_images": [],
+      "flights": [
+        {
+          "flight_number": "W95703",
+          "flight_type": "outbound",
+          "departing_airport": "LGW",
+          "departing_airport_name": "London Gatwick",
+          "departure_date_time": "2026-12-24T05:00",
+          "arrival_airport": "TIA",
+          "arrival_airport_name": "Tirana International",
+          "arrival_date_time": "2026-12-24T09:00"
+        },
+        {
+          "flight_number": "W95704",
+          "flight_type": "return",
+          "departing_airport": "TIA",
+          "departing_airport_name": "Tirana International",
+          "departure_date_time": "2026-12-31T09:45",
+          "arrival_airport": "LGW",
+          "arrival_airport_name": "London Gatwick",
+          "arrival_date_time": "2026-12-31T11:55"
+        }
+      ],
+      "transfers": [],
+      "included_luggage": [],
+      "star_rating": "4",
+      "review_score": 4.3
+    },
+    "fallback": {
+      "plans": [
+        {
+          "packageType": "package-holiday",
+          "fields": [
+            "sales_price",
+            "price_per_person"
+          ],
+          "itinerary": false,
+          "shadow": []
+        }
+      ],
+      "sliceLengths": [
+        {
+          "content": 2233,
+          "itineraryWindow": 0
+        }
+      ],
+      "modelAnsweredFields": [
+        [
+          "sales_price",
+          "price_per_person"
+        ]
+      ],
+      "answerSource": [
+        "cached"
+      ],
+      "cacheHit": [
+        true
+      ],
+      "modelRaw": [
+        {
+          "sales_price": {
+            "value": 1151.6,
+            "evidence": "Total Price £1151.60"
+          },
+          "price_per_person": {
+            "value": 575.8,
+            "evidence": "£575.80pp"
+          }
+        }
+      ],
+      "verifiedFields": [
+        {
+          "sales_price": 1151.6,
+          "price_per_person": 575.8
+        }
+      ],
+      "rejected": [
+        []
+      ],
+      "sliceTexts": [
+        "TITLE: TUI Holidays | Live Happy | tui.co.uk\nURL: https://retailagents.tui.co.uk/retail/bookaccommodation?productCode=202061&tab=overview&noOfAdults=2&noOfChildren=0&childrenAge=&duration=7&flexibleDays=7&airports%5B%5D=LGW&flexibility=true&noOfSeniors=0&when=24-12-2026&pkg=8477085176/3/357/7&tra_o=Eb7e3d23777613d545aed4b06e2b0fcec&tra_i=E462d4953a55e57511cd92455894590d0&units%5B%5D=ALB:COUNTRY&packageId=202061A104367117980704000001798070400000W9\nHEADINGS:\n1. New W Hotel\n2. About the hotel\n3. Your room\n4. Your board\n5. Location\n6. Hotel details\n7. We value your privacy\n\nTEXT EXCERPTS:\nBack to search\nEdit Search\nNew W Hotel\nIN TIRANA, ALBANIA\n£575.80pp\nTotal Price £1151.60\nContinue\nIncl. mandatory fees & taxes\n1/21\n4.3/5\n\nDATA:\npackageData.accommodation.code = 202061\npackageData.accommodation.name = New W Hotel\npackageData.accommodation.imageUrl = https://cdn.images.tui/tui-images/091937beca403ecb88d4f92dc5f1425a.jpg?crop=edges&fit=crop&w=658&h=370&q=70&auto=format\npackageData.accommodation.imageUrls[0] = https://cdn.images.tui/tui-images/31129f8e14450ad04714958fe503e365.jpg?crop=edges&fit=crop&w=232&h=130&q=70&auto=format\npackageData.accommodation.imageUrls[1] = https://cdn.images.tui/tui-images/5897fde474e7bfc8a80b6b42da0070fe.jpg?crop=edges&fit=crop&w=232&h=130&q=70&auto=format\npackageData.accommodation.imageUrls[2] = https://cdn.images.tui/tui-images/418f9573d0a97afce15c8e5c07e0679c.jpg?crop=edges&fit=crop&w=232&h=130&q=70&auto=format\npackageData.accommodation.differentiatedType = City Breaks\npackageData.accommodation.differentiatedCode = CIT\npackageData.accommodation.location.destination.code = L64442\npackageData.accommodation.location.country.code = ALB\npackageData.accommodation.locationMap.DESTINATION = Tirana\npackageData.accommodation.locationMap.COUNTRY = Albania\npackageData.accommodation.ratings.tripAdvisorRating = 4.3\npackageData.accommodation.rooms[0].roomType = Double Standard Room\npackageData.accommodation.rooms[0].roomCode = 29587896-0243-4d98-8503-6d2d2ed29120\npackageData.accommodation.rooms[0].sellingout = 9\npackageData.accommodation.rooms[0].boardType = Bed & Breakfast\npackageData.accommodation.rooms[0].boardBasisCode = BB\npackageData.accommodation.rooms[0].occupancy.adults = 2"
+      ]
+    },
+    "ai": {
+      "keyPresent": true,
+      "usageCalls": 0,
+      "byFeature": {},
+      "promptTokens": 0,
+      "completionTokens": 0,
+      "totalTokens": 0,
+      "attempts": {
+        "extractFields": 1
+      },
+      "calls": []
+    },
+    "configAfter": {
+      "supplierKey": "tui",
+      "hasSpec": true,
+      "specFieldRules": 20,
+      "specPackageType": "package-holiday",
+      "specHasWait": true,
+      "specNeedsReview": true,
+      "specGeneratedInThisRun": false,
+      "repairCandidates": {
+        "sales_price": [
+          {
+            "rule": {
+              "from": "text",
+              "regex": "(?:^|\\n)[ \\t]*(Total[ \\t]+Price[ \\t]*:?[ \\t]*£[ \\t]*\\d[^\\n]*)",
+              "group": 1,
+              "transform": "number",
+              "origin": "ai-repaired",
+              "strategy": "inline-label"
+            },
+            "strategy": "inline-label",
+            "confirmations": 1,
+            "misses": 0,
+            "captureKeys": [
+              "5760b8165d282ef3"
+            ],
+            "orgKeys": [
+              "72aa6ddcabdc76fa"
+            ],
+            "firstSeenAt": "2026-12-01T04:31:33.178Z",
+            "lastSeenAt": "2026-12-01T04:31:33.201Z"
+          }
+        ]
+      },
+      "repairedFields": {},
+      "repairRejected": {},
+      "repairRollbacks": {},
+      "aiEmpty": {}
+    },
+    "logs": [
+      "[scraper] import payload host=retailagents.tui.co.uk supplier=tui text=6901 deepText=17140 flightsText=6000 apiJson=96093",
+      "[scraper] AI field fallback supplier=Tui targeted=2 filled=2 rejected=0 slice=2233 cache=hit ms=4"
+    ]
+  },
+  "secondPassDiff": {
+    "comparable": true,
+    "changedQuoteFields": [],
+    "specGeneratedFirst": false,
+    "specGeneratedSecond": false,
+    "aiFilledFirst": [
+      "sales_price",
+      "price_per_person"
+    ],
+    "aiFilledSecond": [
+      "sales_price",
+      "price_per_person"
+    ],
+    "aiCallsFirst": 1,
+    "aiCallsSecond": 0,
+    "aiAttemptsFirst": {
+      "extractFields": 1
+    },
+    "aiAttemptsSecond": {
+      "extractFields": 1
+    },
+    "repairCandidateCountsAfterFirst": {
+      "sales_price": 1
+    },
+    "repairCandidateCountsAfterSecond": {
+      "sales_price": 1
+    },
+    "repairedFieldsAfterSecond": [],
+    "answerSourceFirst": [
+      "answered"
+    ],
+    "answerSourceSecond": [
+      "cached"
+    ],
+    "aiEmptyAfterFirst": {},
+    "aiEmptyAfterSecond": {}
+  }
+}

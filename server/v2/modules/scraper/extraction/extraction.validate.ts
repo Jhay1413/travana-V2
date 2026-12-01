@@ -1,6 +1,7 @@
 import type { ScrapedQuoteJson } from '../../easyjet/easyjet.types';
 import type { ExtractionSpec } from './extraction.types';
-import { parsePortListItinerary } from './extraction.interpreter';
+import { salesStrength, type MoneyHaystack } from './fallback-money';
+import { BOARD_BASIS_VOCAB, TEMPLATE_TOKEN_RE, isFlightAirportValue, parsePortListItinerary } from './extraction.interpreter';
 
 // Post-extraction validator (EXTRACTION_AUDIT.md §4 Phase 1): a PURE function
 // that looks at an already-produced ScrapedQuoteJson and says what, if
@@ -60,6 +61,11 @@ export interface ValidationContext {
   // port-list comparison reads the section instead of the whole page when given.
   itinerarySectionFound?: boolean;
   itinerarySectionText?: string;
+  // Fields whose picked rule resolved empty and whose attached auto-repair `backup` produced the value
+  // (runExtractionSpecDetailed's backupFields). The pick still needs a human, so it is still warned about.
+  backupFields?: readonly string[];
+  // The interpreter derived no_of_nights from the flight dates (the page stated none): traceable warning.
+  nightsDerivedFromFlights?: boolean;
 }
 
 // ─── Money ────────────────────────────────────────────────────────────────
@@ -429,8 +435,50 @@ export function looksLikeProse(value: string, pageText: string): boolean {
   // the only one that catches a SHORT stock phrase like "Thrilling onboard
   // activities" (3 words, 27 chars) without flagging "Freedom of the Seas".
   if (MARKETING_LEXICON.test(trimmed)) return true;
-  if (pageText && countOccurrences(pageText, trimmed) > PROSE_REPEAT_LIMIT) return true;
+  // Repetition is evidence of a stock phrase (a nav link, a footer line) - but a real name repeats too:
+  // a hotel, resort or airport is printed in the title, the flight rows and the breadcrumbs ("Corfu" 22x,
+  // "Valmar Corfu by Louis Hotels" 4x on one Jet2 page). So a value shaped like a proper noun is exempt.
+  if (pageText && !isProperNounShape(trimmed) && countOccurrences(pageText, trimmed) > PROSE_REPEAT_LIMIT) return true;
   return false;
+}
+
+// Lower-case words a proper name may contain between capitalised ones ("Freedom of the Seas",
+// "Valmar Corfu by Louis Hotels", "Santa Cruz de Tenerife").
+const NAME_CONNECTORS = new Set([
+  'of', 'the', 'by', 'de', 'del', 'della', 'di', 'da', 'do', 'du', 'des', 'la', 'le', 'las', 'los', 'el', 'and', 'y', 'et',
+  'in', 'at', 'on', 'von', 'van', 'der', 'den', 'al', 'a', '&',
+]);
+
+// Title-cased words (every word starts upper-case or is a connector) with at least one lower-case letter,
+// so a SHOUTED phrase ("IMPORTANT NOTICE") and a sentence fragment ("Best room", "to your hotel") are not.
+// Common UI / commerce words. A Title-Case value made up ONLY of these ("Free Cancellation", "Book Now",
+// "Terms And Conditions") is page boilerplate, not a name, however capitalised: it never earns the
+// repetition exemption. One word outside the lexicon ("Valmar Corfu by Louis Hotels") keeps it.
+export const UI_STOP_WORDS: ReadonlySet<string> = new Set([
+  'free', 'cancellation', 'price', 'prices', 'pricing', 'match', 'guarantee', 'all', 'inclusive', 'your', 'holiday',
+  'holidays', 'summary', 'terms', 'and', 'conditions', 'book', 'now', 'low', 'deposit', 'atol', 'protected', 'customer',
+  'reviews', 'check', 'availability', 'room', 'only', 'half', 'full', 'board', 'manage', 'my', 'booking', 'cookie',
+  'cookies', 'settings', 'read', 'more', 'view', 'details', 'select', 'continue', 'total', 'flights', 'flight',
+  'included', 'save', 'offer', 'offers', 'deal', 'deals', 'from', 'per', 'person', 'night', 'nights', 'privacy',
+  'policy', 'contact', 'us', 'help', 'sign', 'login', 'log', 'out', 'search', 'home', 'menu', 'back', 'next', 'close',
+  'show', 'hide', 'see', 'get', 'best', 'great', 'special', 'important', 'information', 'add', 'remove', 'edit', 'pay',
+  'later', 'today', 'accept', 'decline', 'cancel', 'confirm', 'quote', 'quotes', 'plus', 'extra', 'extras', 'self',
+  'catering', 'bed', 'breakfast', 'dinner', 'lunch', 'meals', 'transfers', 'transfer', 'baggage', 'luggage',
+]);
+
+// A value made only of UI words, or exactly a board-basis term ("Half Board", "Room Only").
+function isBoilerplate(words: readonly string[], value: string): boolean {
+  const lower = value.toLowerCase().replace(/\s+/g, ' ');
+  if (BOARD_BASIS_VOCAB.some((t) => t.toLowerCase() === lower)) return true;
+  const significant = words.map((w) => w.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '')).filter((w) => w && !NAME_CONNECTORS.has(w));
+  return significant.length > 0 && significant.every((w) => UI_STOP_WORDS.has(w));
+}
+
+function isProperNounShape(value: string): boolean {
+  if (!/\p{Ll}/u.test(value)) return false;
+  const words = value.split(/\s+/).filter(Boolean);
+  if (!words.every((w, i) => /^[\p{Lu}\d]/u.test(w) || (i > 0 && NAME_CONNECTORS.has(w.toLowerCase())))) return false;
+  return !isBoilerplate(words, value);
 }
 
 const PROSE_IDENTITY_FIELDS = ['ship_name', 'accommodation', 'quote_title', 'cruise_title'] as const;
@@ -463,6 +511,87 @@ function checkProseFields(quote: ScrapedQuoteJson, ctx: ValidationContext, issue
   });
 }
 
+// ─── A code is not a name ────────────────────────────────────────────────────
+// A generated spec once set ship_name to "150013" (the page URL's shipCode param) while the real ship,
+// "Marella Discovery 2", was printed on the page. The value is non-empty, so nothing noticed. A name
+// field holding an id-like token is flagged so the AI fallback may read the real name.
+const CODE_NAME_FIELDS = [
+  'accommodation', 'ship_name', 'cruise_line', 'cruise_title', 'resort', 'destination', 'country',
+  'cabin_type', 'room_type', 'embarkation', 'debarkation',
+] as const;
+
+function urlParamValues(url: string): string[] {
+  try {
+    return [...new URL(url).searchParams.values()].map((v) => v.trim().toLowerCase()).filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+
+// Cabin / room category codes ("1A", "B2") are legitimate values, so those two fields skip the SHAPE rule
+// and keep only the URL-parameter rule (and the template-placeholder rule below).
+const NO_SHAPE_RULE_FIELDS: ReadonlySet<string> = new Set(['cabin_type', 'room_type']);
+export const hasCodeShapeRule = (field: string): boolean => !NO_SHAPE_RULE_FIELDS.has(field);
+
+// No letters at all; or ONE token mixing digits with at most 2 letters ("ZO03", "L34386") - both SHAPE rules,
+// skipped when `shape` is false; or a query-param value of the capture URL that the visible page text
+// never prints.
+export function looksLikeCode(value: string, url: string, pageText: string, shape = true): boolean {
+  const trimmed = value.trim();
+  if (!trimmed) return false;
+  if (shape) {
+    if (!/\p{L}/u.test(trimmed)) return true;
+    const letters = trimmed.match(/\p{L}/gu)?.length ?? 0;
+    if (!/\s/.test(trimmed) && /\d/.test(trimmed) && letters <= 2) return true;
+  }
+  const lower = trimmed.toLowerCase();
+  return !!pageText && urlParamValues(url).includes(lower) && !pageText.toLowerCase().includes(lower);
+}
+
+function checkCodeFields(quote: ScrapedQuoteJson, ctx: ValidationContext, issues: Issue[]): void {
+  const record = quote as unknown as Record<string, unknown>;
+  for (const field of CODE_NAME_FIELDS) {
+    const value = record[field];
+    if (typeof value !== 'string') continue;
+    if (TEMPLATE_TOKEN_RE.test(value)) {
+      issues.push({
+        code: 'FIELD_LOOKS_LIKE_CODE',
+        level: 'warn',
+        field,
+        message: `${field} ("${value}") contains unrendered template text (e.g. UA_only, {{...}}, undefined), not a name.`,
+      });
+    } else if (looksLikeCode(value, ctx.url, ctx.text, hasCodeShapeRule(field))) {
+      issues.push({
+        code: 'FIELD_LOOKS_LIKE_CODE',
+        level: 'warn',
+        field,
+        message: `${field} ("${value}") is an id-like code, not a name - e.g. a URL parameter such as shipCode=150013 read instead of the ship's printed name.`,
+      });
+    }
+  }
+}
+
+// A cruise port that is a bare IATA code from the quote's own flights ("TFS") was read from the flights
+// block, not the sailing. The interpreter swaps in the itinerary's port when it has one; this fires only
+// when it had none to swap in. A port that merely shares an airport's NAME (Barcelona, Southampton) is
+// normal and never warned about.
+const BARE_IATA_RE = /^[A-Za-z]{3}$/;
+
+function checkCruisePortIsAirport(quote: ScrapedQuoteJson, issues: Issue[]): void {
+  if (!quote.cruise_line || !quote.flights?.length) return;
+  for (const field of ['embarkation', 'debarkation'] as const) {
+    const value = quote[field];
+    if (typeof value === 'string' && BARE_IATA_RE.test(value.trim()) && isFlightAirportValue(value, quote.flights)) {
+      issues.push({
+        code: 'CRUISE_PORT_IS_AIRPORT',
+        level: 'warn',
+        field,
+        message: `${field} ("${value}") is an airport code from this quote's flights, not a cruise port - the sailing's own port is on the itinerary.`,
+      });
+    }
+  }
+}
+
 // ─── Capture completeness ────────────────────────────────────────────────────
 // A spec's own wait.textMatches already exists to tell the AUTOMATED /scrape
 // path when the priced quote has rendered (dom.adapter.ts waits for it before
@@ -473,7 +602,41 @@ function checkProseFields(quote: ScrapedQuoteJson, ctx: ValidationContext, issue
 // loading. Only evaluated when real page text is available (ctx.text) — an
 // empty ctx.text means "not supplied" here, not "the page was blank", so it
 // must never fabricate this error for a caller that has no text to check.
-function checkCaptureComplete(ctx: ValidationContext, issues: Issue[]): void {
+// A pound amount of at least £100 (3+ digits before any decimals, thousands commas allowed), or the same
+// with a GBP suffix. Three digits, not two: a still-loading page routinely shows small furniture such as
+// "£5 off" or a "£10 deposit", while a real holiday or cruise total is never under £100. "£" and its digits
+// may sit on separate lines (some portals print them that way).
+
+const AMOUNT_RE = /£\s?\d{1,3}(?:,\d{3})+|£\s?\d{3,}|\b\d{3,}(?:[.,]\d+)?\s?GBP\b/i;
+
+export function pageShowsAmount(text: string): boolean {
+  return AMOUNT_RE.test(text);
+}
+
+// True when the page prints an amount under a STRONG deal-total label ("Total price £3810.00") - the same
+// check the AI money verifier applies. Weak labels ("price", "now", "2 adults") and from / pp / deposit /
+// save amounts do not count: a half-loaded page shows those.
+export function pageShowsStrongTotal(text: string): boolean {
+  const lines = text.split(/\r?\n/).map((l) => l.replace(/\s+/g, ' ').trim()).filter(Boolean);
+  if (lines.length === 0) return false;
+  const lineStarts: number[] = [];
+  const lineLens: number[] = [];
+  let at = 0;
+  for (const l of lines) {
+    lineStarts.push(at);
+    lineLens.push(l.length);
+    at += l.length + 1;
+  }
+  const hay: MoneyHaystack = { flat: lines.join(' '), lineStarts, lineLens };
+  const token = /(?:[£$€]\s?\d[\d,]*(?:\.\d+)?|\d[\d,]*(?:\.\d+)?\s?(?:GBP|USD|EUR)(?!\p{L}))/giu;
+  for (const m of hay.flat.matchAll(token)) {
+    const start = m.index ?? 0;
+    if (salesStrength({ hay, start, end: start + m[0].length }) === 'strong') return true;
+  }
+  return false;
+}
+
+function checkCaptureComplete(quote: ScrapedQuoteJson, ctx: ValidationContext, issues: Issue[]): void {
   const textMatches = ctx.spec?.wait?.textMatches;
   if (!textMatches || !ctx.text) return;
   let re: RegExp | null = null;
@@ -482,13 +645,25 @@ function checkCaptureComplete(ctx: ValidationContext, issues: Issue[]): void {
   } catch {
     return; // an invalid stored pattern is a spec problem, not a capture one
   }
-  if (!re.test(ctx.text)) {
+  if (re.test(ctx.text)) return;
+  // The pattern missing is only evidence of an unfinished capture when no price was read AND none is on the
+  // page under a strong total label. A spec that extracted a price, or a page that plainly prints "Total
+  // price £3810.00", is a loaded page (a stray "from £299pp" is not): the pattern is what drifted (a portal re-laying its price, or
+  // the same spec reading a different kind of page). That is a spec-review signal, not a reason to refuse the
+  // import — and CAPTURE_INCOMPLETE would also switch the AI fallback off.
+  if (quote.sales_price > 0 || quote.price_per_person > 0 || pageShowsStrongTotal(ctx.text)) {
     issues.push({
-      code: 'CAPTURE_INCOMPLETE',
-      level: 'error',
-      message: `The captured page never showed the pattern the spec expects once the deal has fully rendered (/${textMatches}/) — the price hadn't finished loading. Re-open the deal, wait for the price to show, then capture again.`,
+      code: 'WAIT_PATTERN_STALE',
+      level: 'warn',
+      message: `The spec's ready-pattern (/${textMatches}/) did not match, although the page shows a price — the spec has probably drifted from the page's layout.`,
     });
+    return;
   }
+  issues.push({
+    code: 'CAPTURE_INCOMPLETE',
+    level: 'error',
+    message: `The captured page never showed the pattern the spec expects once the deal has fully rendered (/${textMatches}/) — the price hadn't finished loading. Re-open the deal, wait for the price to show, then capture again.`,
+  });
 }
 
 // ─── Coverage ────────────────────────────────────────────────────────────────
@@ -531,7 +706,7 @@ function checkPickedFieldsMissed(quote: ScrapedQuoteJson, ctx: ValidationContext
   if (!fields) return;
   const record = quote as unknown as Record<string, unknown>;
   for (const [key, rule] of Object.entries(fields)) {
-    if (rule.origin !== 'picked' || !isResolvedEmpty(record[key])) continue;
+    if (rule.origin !== 'picked' || !(isResolvedEmpty(record[key]) || ctx.backupFields?.includes(key))) continue;
     // 0 is a normal answer for these party counts ("0 Children"), so a picked
     // count that resolved to 0 is not treated as a missed pick. A rule that
     // truly stopped matching also yields 0 here — accepted: a silent 0 for a
@@ -542,7 +717,9 @@ function checkPickedFieldsMissed(quote: ScrapedQuoteJson, ctx: ValidationContext
       code: 'PICKED_FIELD_MISSED',
       level: 'warn',
       field: key,
-      message: `The field "${key}" you picked${when} no longer matches this page, so it was left blank. Re-pick it with the field picker.`,
+      message: ctx.backupFields?.includes(key)
+        ? `The field "${key}" you picked${when} no longer matches this page; an automatic backup rule filled it in. Re-pick it with the field picker.`
+        : `The field "${key}" you picked${when} no longer matches this page, so it was left blank. Re-pick it with the field picker.`,
     });
   }
 }
@@ -586,7 +763,18 @@ export function validateQuote(quote: ScrapedQuoteJson, ctx: ValidationContext): 
   checkCruiseItineraryPartial(quote, ctx, issues);
   checkNightsSourceConflict(quote, ctx, issues);
   checkProseFields(quote, ctx, issues);
-  checkCaptureComplete(ctx, issues);
+  checkCodeFields(quote, ctx, issues);
+  if (ctx.nightsDerivedFromFlights === true && quote.no_of_nights > 0) {
+    // Never planned by the AI fallback: a trace for the agent, not a failure.
+    issues.push({
+      code: 'NIGHTS_DERIVED_FROM_FLIGHTS',
+      level: 'warn',
+      field: 'no_of_nights',
+      message: `The page states no nights, so ${quote.no_of_nights} was worked out from the flight dates - check it against the booking.`,
+    });
+  }
+  checkCruisePortIsAirport(quote, issues);
+  checkCaptureComplete(quote, ctx, issues);
   checkSpecCoverage(quote, ctx, issues);
   checkPickedFieldsMissed(quote, ctx, issues);
   checkFlightsSectionMissed(ctx, issues);

@@ -205,4 +205,87 @@ describe("scraperRepository.promoteRepairedRule / rollbackRepairedRule", () => {
     expect(config.repairedFields).toEqual({ resort: { failures: 0, successes: 2 } });
     expect(Object.keys(config.repairCandidates as object)).toEqual(["accommodation"]);
   });
+
+  it("batches the AI-empty streaks into the SAME write, dropping ended streaks and overlaying updated ones", async () => {
+    const entry = (streak: number) => ({ streak, pageKeys: ["p1", "p2"], lastAt: "2028-01-01T00:00:00.000Z" });
+    const id = await makeScraper({ captureOnly: true, aiEmpty: { no_of_nights: entry(2), resort: entry(1) } });
+    await scraperRepository.upsertRepairCandidates(id, { accommodation: [candidate("z")] }, { set: {}, drop: [] }, { set: { no_of_nights: { ...entry(3), pausedUntil: "2028-01-15T00:00:00.000Z" } }, drop: ["resort"] });
+    const config = await configOf(id);
+    expect(config.aiEmpty).toEqual({ no_of_nights: { ...entry(3), pausedUntil: "2028-01-15T00:00:00.000Z" } });
+    expect(Object.keys(config.repairCandidates as object)).toEqual(["accommodation"]);
+    expect(config.captureOnly).toBe(true);
+  });
+
+  it("creates aiEmpty when absent, and writes nothing under it when the streak update is empty", async () => {
+    const id = await makeScraper({ captureOnly: true });
+    await scraperRepository.upsertRepairCandidates(id, {}, undefined, { set: { resort: { streak: 1, pageKeys: ["p1"], lastAt: "t" } }, drop: [] });
+    expect((await configOf(id)).aiEmpty).toEqual({ resort: { streak: 1, pageKeys: ["p1"], lastAt: "t" } });
+    const other = await makeScraper({ captureOnly: true });
+    await scraperRepository.upsertRepairCandidates(other, { accommodation: [candidate("z")] }, undefined, { set: {}, drop: [] });
+    expect((await configOf(other)).aiEmpty).toBeUndefined();
+  });
+});
+
+describe("scraperRepository: a repair attached as a backup behind a PICKED rule", () => {
+  const PICK = { from: "text", group: 1, regex: "NOPE (.+)", origin: "picked", verifiedValue: "Old Hotel", strategy: "label-anchored", pickedAt: "2028-01-01T00:00:00.000Z" };
+  const BACKUP = { from: "text", group: 1, regex: "Resort (.+)", origin: "ai-repaired", strategy: "label-anchored" };
+  const config = (fields: Record<string, unknown>) => ({
+    extraction: { version: 1, wait: { textMatches: "Total" }, constants: { tour_operator: "Acme" }, fields },
+    repairCandidates: { resort: [candidate("x")], country: [candidate("y")] },
+  });
+
+  beforeEach(async () => {
+    await truncateAll();
+  });
+
+  it("sets ONLY fields.<f>.backup: every key of the pick is untouched, the entry is flagged asBackup with a null previousRule", async () => {
+    const id = await makeScraper(config({ resort: PICK, country: { regex: "(c)" } }));
+    const won = await scraperRepository.promoteRepairedRule(id, { field: "resort", rule: BACKUP, previousRule: null, promotedAt: "2028-01-01T00:00:00.000Z", asBackup: true, livePick: PICK });
+    expect(won).toBe(true);
+    const stored = await configOf(id);
+    const fields = (stored.extraction as { fields: Record<string, Record<string, unknown>> }).fields;
+    const { backup, ...pickAfter } = fields.resort;
+    expect(pickAfter).toEqual(PICK);
+    // jsonb does not keep key order, so compare the key SET, not the sequence.
+    expect(Object.keys(pickAfter).sort()).toEqual(Object.keys(PICK).sort());
+    expect(backup).toEqual(BACKUP);
+    expect(fields.country).toEqual({ regex: "(c)" });
+    expect(stored.repairedFields).toMatchObject({ resort: { asBackup: true, previousRule: null, probation: true, failures: 0 } });
+    expect(Object.keys(stored.repairCandidates as object)).toEqual(["country"]);
+    expect(stored.specNeedsReview).toBe(true);
+  });
+
+  it("loses the race when the human changed the pick meanwhile (nothing written)", async () => {
+    const id = await makeScraper(config({ resort: { ...PICK, regex: "EDITED (.+)" } }));
+    expect(await scraperRepository.promoteRepairedRule(id, { field: "resort", rule: BACKUP, previousRule: null, promotedAt: "t", asBackup: true, livePick: PICK })).toBe(false);
+    const stored = await configOf(id);
+    expect((stored.extraction as { fields: Record<string, unknown> }).fields.resort).toEqual({ ...PICK, regex: "EDITED (.+)" });
+    expect(stored.repairedFields).toBeUndefined();
+  });
+
+  it("rolls back by removing only the backup: the pick stays byte-for-byte, repairedFields is cleared, rejections recorded", async () => {
+    const id = await makeScraper(config({ resort: PICK }));
+    await scraperRepository.promoteRepairedRule(id, { field: "resort", rule: BACKUP, previousRule: null, promotedAt: "t", asBackup: true, livePick: PICK });
+    const live = (await configOf(id)).extraction as { fields: Record<string, unknown> };
+    const done = await scraperRepository.rollbackRepairedRule(id, {
+      field: "resort",
+      liveRule: live.fields.resort,
+      previousRule: null,
+      asBackup: true,
+      rejections: [{ ruleHash: "aaaaaaaaaaaaaaaa", rolledBackAt: "t" }],
+      rollbacks: [{ ruleHash: "aaaaaaaaaaaaaaaa", rolledBackAt: "t" }],
+    });
+    expect(done).toBe(true);
+    const stored = await configOf(id);
+    expect((stored.extraction as { fields: Record<string, unknown> }).fields.resort).toEqual(PICK);
+    expect(stored.repairedFields).toEqual({});
+    expect(stored.repairRejected).toEqual({ resort: [{ ruleHash: "aaaaaaaaaaaaaaaa", rolledBackAt: "t" }] });
+    expect(stored.specNeedsReview).toBe(true);
+  });
+
+  it("refuses the backup rollback when the live rule is no longer the one being rolled back", async () => {
+    const id = await makeScraper(config({ resort: { ...PICK, backup: BACKUP } }));
+    expect(await scraperRepository.rollbackRepairedRule(id, { field: "resort", liveRule: { ...PICK, backup: { ...BACKUP, regex: "other" } }, previousRule: null, asBackup: true })).toBe(false);
+    expect(((await configOf(id)).extraction as { fields: Record<string, unknown> }).fields.resort).toEqual({ ...PICK, backup: BACKUP });
+  });
 });

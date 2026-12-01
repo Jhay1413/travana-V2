@@ -27,7 +27,7 @@ async function quoteFor(clientId: string, token: string, title: string, expiresI
 }
 
 async function bookingFor(clientId: string, title: string, startInDays: number, status: "BOOKED" | "LOST" = "BOOKED") {
-  const txn = await makeTransaction({ user_id: agent.id, org_id: orgId, client_id: clientId, status: "booked" });
+  const txn = await makeTransaction({ user_id: agent.id, org_id: orgId, client_id: clientId, status: "on_booking" });
   return makeBooking({ transaction_id: txn.id, title, travel_date: ymd(startInDays), num_of_nights: 7, adult: 2, booking_status: status });
 }
 
@@ -73,8 +73,8 @@ describe("portalSummaryService.getSummary (real database)", () => {
   });
 
   it("only allowlisted keys, nothing from the cost side", async () => {
-    await quoteFor(me.id, "MINE0002", "Cost check", 4);
-    await bookingFor(me.id, "Cost check trip", 20);
+    await quoteFor(me.id, "MINE0002", "Key check", 4);
+    await bookingFor(me.id, "Key check trip", 20);
     const s = await portalSummaryService.getSummary(me.id);
     expect(Object.keys(s).sort()).toEqual(["counts", "firstName", "nextBooking", "priceHeld", "rewards", "toldDealIds"]);
     expect(JSON.stringify(s)).not.toMatch(/cost|commission|margin|supplier|hays/i);

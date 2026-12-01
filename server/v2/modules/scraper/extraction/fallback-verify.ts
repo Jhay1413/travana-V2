@@ -3,7 +3,7 @@ import { isIsoDateInBookingWindow, looksLikeProse } from './extraction.validate'
 import type { FallbackField } from './fallback-plan';
 import { lineAt, moneyContextReject } from './fallback-money';
 export { PERSON_MARKERS, TOTAL_LABELS } from './fallback-money';
-import { dateAppearsIn, nameAppears, nightsFromEvidence, parseMoneyEvidence } from './value-evidence';
+import { dateAppearsIn, escapeRe, nameAppears, nightsFromEvidence, parseMoneyEvidence } from './value-evidence';
 
 // Verifier for AI-read scalar fields (extraction-fallback-ai.service.ts). PURE.
 // The model is trusted for NOTHING it cannot show: every value must be backed by
@@ -270,14 +270,30 @@ function checkBoard(raw: RawFallbackField, evidence: string, occs: readonly Occu
   return pass(canonical);
 }
 
-function checkName(raw: RawFallbackField, occs: readonly Occurrence[], allText: string): Check {
+// The value's own whole-phrase occurrence inside ONE page-text segment (boundary rule of nameAppears), as printed.
+function printedOccurrence(hays: readonly Haystack[], value: string): string | null {
+  const re = new RegExp('(?<!\\p{L})' + escapeRe(value) + '(?!\\p{L})', 'iu');
+  for (const h of hays) {
+    const m = re.exec(h.flat);
+    if (m) return m[0];
+  }
+  return null;
+}
+
+function checkName(raw: RawFallbackField, occs: readonly Occurrence[], allText: string, hays: readonly Haystack[], evidence: string): Check {
   const value = collapse(String(raw.value));
   if (value.length < NAME_MIN || value.length > NAME_MAX) return fail('name_length');
   if (SCAFFOLD_RE.test(value)) return fail('name_scaffold');
   const o = occs[0];
-  const printed = o.hay.flat.slice(o.start, o.end);
-  if (value.toLowerCase() !== printed.toLowerCase()) return fail('name_not_exact');
-  if (!occs.some((x) => nameAppears(x.hay.flat, value))) return fail('name_not_whole_phrase');
+  let printed = o.hay.flat.slice(o.start, o.end);
+  if (value.toLowerCase() !== printed.toLowerCase()) {
+    // The model quoted a longer stretch than the name ("Marella Discovery 2 The adults-only ..."). Accept the
+    // value when the evidence contains it as a whole phrase AND the page prints the value itself as a whole
+    // phrase inside a single segment: that occurrence becomes the evidence.
+    const own = nameAppears(evidence, value) ? printedOccurrence(hays, value) : null;
+    if (own === null) return fail('name_not_exact');
+    printed = own;
+  } else if (!occs.some((x) => nameAppears(x.hay.flat, value))) return fail('name_not_whole_phrase');
   if (looksLikeProse(value, allText)) return fail('name_prose');
   // The page's own casing, not the model's.
   return pass(printed);
@@ -314,7 +330,7 @@ export function verifyFallbackFields(raw: RawFallbackFields, source: string | re
     else if (key === 'travel_date') result = checkDate(entry, evidence, occs, now);
     else if (key === 'no_of_nights') result = checkNights(entry, evidence);
     else if (key === 'board_basis') result = checkBoard(entry, evidence, occs);
-    else result = checkName(entry, occs, allText);
+    else result = checkName(entry, occs, allText, hays, evidence);
 
     if (result.ok) fields[key] = result.value;
     else rejected.push({ field: key, reason: result.reason });

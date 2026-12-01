@@ -81,7 +81,7 @@ describe('portal passengers (real database)', () => {
   });
 
   it('the check is measured against the next live booking', async () => {
-    const txn = await makeTransaction({ user_id: agent.id, org_id: orgId, client_id: a.id, status: 'booked' });
+    const txn = await makeTransaction({ user_id: agent.id, org_id: orgId, client_id: a.id, status: 'on_booking' });
     await makeBooking({ transaction_id: txn.id, title: 'Majorca trip', travel_date: ymd(90), num_of_nights: 7, adult: 2, booking_status: 'BOOKED' });
     await portalPassportsService.createPassenger(a.id, { ...body, passportExpiry: ymd(30), passportIssueDate: '2020-05-01' });
     const [, passenger] = await portalPassportsService.list(a.id);

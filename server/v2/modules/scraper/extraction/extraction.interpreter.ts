@@ -154,18 +154,35 @@ function isEmpty(v: string | number): boolean {
   return v === '' || v === 0;
 }
 
-function resolveField(
-  rule: FieldRule,
-  ctx: {
-    title: string;
-    text: string;
-    url: string;
-    apiJson?: unknown;
-    imagesText?: string;
-    headingsText?: string;
-    deepText?: string;
-  },
-): string | number {
+interface FieldCtx {
+  title: string;
+  text: string;
+  url: string;
+  apiJson?: unknown;
+  imagesText?: string;
+  headingsText?: string;
+  deepText?: string;
+}
+
+// A rule with a `backup` (an auto-repair attached behind a hand-picked rule): the rule itself first; ONLY when
+// it resolves empty the backup is tried (one level: a backup's own backup is ignored). The rule's static
+// `fallback` stays the last resort, after both, so its meaning is unchanged.
+function resolveFieldDetailed(rule: FieldRule, ctx: FieldCtx): { value: string | number; usedBackup: boolean } {
+  const backup = rule.backup && typeof rule.backup === 'object' ? rule.backup : undefined;
+  if (!backup) return { value: resolveOne(rule, ctx, true), usedBackup: false };
+  const primary = resolveOne(rule, ctx, false);
+  if (!isEmpty(primary)) return { value: primary, usedBackup: false };
+  const { backup: _nested, ...flat } = backup;
+  const fromBackup = resolveOne(flat, ctx, true);
+  if (!isEmpty(fromBackup)) return { value: fromBackup, usedBackup: true };
+  return { value: rule.fallback != null ? rule.fallback : primary, usedBackup: false };
+}
+
+function resolveField(rule: FieldRule, ctx: FieldCtx): string | number {
+  return resolveFieldDetailed(rule, ctx).value;
+}
+
+function resolveOne(rule: FieldRule, ctx: FieldCtx, useFallback: boolean): string | number {
   // 1. API first: if the captured API JSON has this value, use it.
   if (rule.jsonPath && ctx.apiJson != null) {
     const v = getByPath(ctx.apiJson, rule.jsonPath);
@@ -224,7 +241,7 @@ function resolveField(
     value = '';
   }
   const out = finalize(value, rule);
-  if (isEmpty(out) && rule.fallback != null) return rule.fallback;
+  if (useFallback && isEmpty(out) && rule.fallback != null) return rule.fallback;
   return out;
 }
 
@@ -1009,6 +1026,10 @@ function parseFlightList(text: string | undefined): ParsedFlightModal | null {
 // each block is SCANNED: first date wins, the first two times are depart/arrive,
 // and the first and last airport codes are origin and destination.
 const LEG_LABELS = /\b(OUT|RTN|OUTBOUND|INBOUND|RETURN|DEPARTING|RETURNING)\b/g;
+// Some portals print the label in lower case, alone on its own line ("out" /
+// "rtn" above the date). Lower case is accepted ONLY in that shape, because a
+// bare "out" / "return" inside a sentence is ordinary prose, not a leg marker.
+const LOWER_LEG_LABEL_LINE = /^[ \t]*(?:out|rtn|outbound|inbound)[ \t]*$/gm;
 // Words that look like airport codes but aren't — leg labels and common card
 // furniture. Anything else in caps of exactly three letters is treated as IATA.
 // Carrier names/codes ("TUI Airways" sits on the line right after the destination
@@ -1050,7 +1071,9 @@ function scanFlightBlock(block: string): {
   // time, cut at "Selected", a blank line, the next leg label or a non-flight heading. Text
   // further down the page ("late checkout the next day", "+2 days for 99") is not this flight.
   const arrivalEnd = (timeHits[1].index ?? 0) + timeHits[1][0].length;
-  const tail = block.slice(arrivalEnd, arrivalEnd + 150).split(/\n\s*\n|\n\s*(?:Selected|Your room|Accommodation|Hotel|OUT|RTN|OUTBOUND|INBOUND|RETURN|DEPARTING|RETURNING)\b/)[0];
+  // A portal that blank-lines every value puts a gap between the time and its "+1 Day"
+  // marker; that one gap is skipped, and only when the marker follows it.
+  const tail = block.slice(arrivalEnd, arrivalEnd + 150).replace(/^\s*\n(?=[ \t]*\+\s*\d)/, '\n').split(/\n\s*\n|\n\s*(?:Selected|Your room|Accommodation|Hotel|OUT|RTN|OUTBOUND|INBOUND|RETURN|DEPARTING|RETURNING)\b/)[0];
   const card = block.slice(0, arrivalEnd) + tail;
   const shift = /(?:^|\n)[ \t]*\+\s*(\d)\s*days?[ \t]*(?:\n|$)/i.exec(card)?.[1];
   const overnight = shift ? Number(shift) : /\bnext\s+day\b/i.test(card) ? 1 : 0;
@@ -1070,15 +1093,19 @@ function scanFlightBlock(block: string): {
 function parseFlightLegCards(text: string | undefined): ParsedFlightModal | null {
   if (!text) return null;
   LEG_LABELS.lastIndex = 0;
-  const marks = [...text.matchAll(LEG_LABELS)];
+  LOWER_LEG_LABEL_LINE.lastIndex = 0;
+  const marks = [...text.matchAll(LEG_LABELS), ...text.matchAll(LOWER_LEG_LABEL_LINE)]
+    .map((m) => (m.index ?? 0) + (m[0].length - m[0].trimStart().length))
+    .sort((a, b) => a - b)
+    // The two patterns can see the same line ("OUT" alone is both): count it once.
+    .filter((pos, i, all) => i === 0 || pos !== all[i - 1]);
   if (marks.length < 1) return null;
 
   // A leg block runs from its label to the next label (or a bounded tail).
   const blocks: string[] = [];
   for (let i = 0; i < marks.length && blocks.length < 2; i++) {
-    const start = marks[i].index ?? 0;
-    const end = marks[i + 1]?.index ?? Math.min(text.length, start + 600);
-    blocks.push(text.slice(start, end));
+    const start = marks[i];
+    blocks.push(text.slice(start, marks[i + 1] ?? Math.min(text.length, start + 600)));
   }
 
   const out = scanFlightBlock(blocks[0] ?? '');
@@ -1455,10 +1482,12 @@ function occupancyFromRoomParams(params: URLSearchParams): { adults: number; chi
   return sawAdults && adults > 0 ? { adults, children } : null;
 }
 
+// A RANGE value ("duration=8-14", a search window) is not a number, so Number() rejects it
+// and the next key is tried; "cruiseDuration=14" is the exact length of the chosen sailing.
 function nightsFromUrl(url: string): number {
   try {
     const params = new URL(url).searchParams;
-    for (const key of ['duration', 'nights', 'los', 'no_of_nights']) {
+    for (const key of ['cruiseDuration', 'duration', 'nights', 'los', 'no_of_nights']) {
       const v = Number(params.get(key));
       if (Number.isFinite(v) && v > 0 && v < 100) return v;
     }
@@ -1489,6 +1518,82 @@ function addNights(isoDate: string, nights: number): string {
   if (Number.isNaN(d.getTime())) return isoDate;
   d.setUTCDate(d.getUTCDate() + nights);
   return d.toISOString().slice(0, 10);
+}
+
+const MAX_DERIVED_NIGHTS = 60;
+const ISO_DAY_RE = /^\d{4}-\d{2}-\d{2}/;
+
+function wholeDaysBetween(fromIso: string, toIso: string): number | null {
+  if (!ISO_DAY_RE.test(fromIso) || !ISO_DAY_RE.test(toIso)) return null;
+  const a = Date.parse(`${fromIso.slice(0, 10)}T00:00:00Z`);
+  const b = Date.parse(`${toIso.slice(0, 10)}T00:00:00Z`);
+  if (Number.isNaN(a) || Number.isNaN(b)) return null;
+  return Math.round((b - a) / 86_400_000);
+}
+
+// Nights for a package holiday whose page never states them. CONSERVATIVE: only the plain case, where the
+// outbound leg ARRIVES on the calendar day it departs (no overnight / red-eye, whose sold nights differ
+// from the date arithmetic) and the return leg departs at or after 06:00 (a post-midnight departure
+// belongs to the previous night's stay). Nights = return departure date - outbound departure date, 1..60,
+// with exactly one outbound and one return leg. Anything else is 0 (the agent / AI handles it).
+const MIN_RETURN_HOUR = 6;
+
+export function deriveNightsFromFlights(
+  flights: readonly { flight_type?: string; departure_date_time?: string; arrival_date_time?: string }[],
+): number {
+  const outbound = flights.filter((f) => f.flight_type === 'outbound');
+  const ret = flights.filter((f) => f.flight_type === 'return');
+  if (outbound.length !== 1 || ret.length !== 1) return 0;
+  const out = outbound[0];
+  const outDate = (out.departure_date_time ?? '').slice(0, 10);
+  if (!ISO_DAY_RE.test(outDate) || (out.arrival_date_time ?? '').slice(0, 10) !== outDate) return 0;
+  const retDeparture = ret[0].departure_date_time ?? '';
+  const retTime = /T(\d{2}):(\d{2})/.exec(retDeparture);
+  if (!retTime || Number(retTime[1]) < MIN_RETURN_HOUR) return 0;
+  const nights = wholeDaysBetween(outDate, retDeparture);
+  return nights !== null && nights >= 1 && nights <= MAX_DERIVED_NIGHTS ? nights : 0;
+}
+
+// A cruise port is never an airport: a spec rule that read the flight block's airport ("Tenerife South")
+// into embarkation / debarkation has not found the port. Names compare case-insensitively; a 3-letter
+// value compares with the flights' IATA codes.
+export function isFlightAirportValue(
+  value: string,
+  flights: readonly { departing_airport?: string; departing_airport_name?: string; arrival_airport?: string; arrival_airport_name?: string }[],
+): boolean {
+  const v = value.trim().toLowerCase();
+  if (!v) return false;
+  return flights.some((f) =>
+    [f.departing_airport, f.arrival_airport, f.departing_airport_name, f.arrival_airport_name].some((a) => !!a && a.trim().toLowerCase() === v),
+  );
+}
+
+// An itinerary row's description can carry the time line beneath the port ("Santa Cruz de Tenerife,
+// Tenerife\n\n Departs"); as a port name only the first line is wanted.
+export function cleanPortName(description: string | undefined): string {
+  return (description ?? '').split('\n').map((l) => l.trim()).find(Boolean) ?? '';
+}
+
+// Unrendered template text inside a value: an identifier with an underscore ("UA_only", "UA_typeLeft"),
+// "{{...}}", "${...}", "%s", "[object Object]", or a bare undefined / null / NaN.
+export const TEMPLATE_TOKEN_RE = /\b[A-Za-z][A-Za-z0-9]*_[A-Za-z0-9_]+\b|\{\{|\$\{|%s|\[object Object\]|\b(?:undefined|null|NaN)\b/;
+
+// Deterministic clean-up for a cabin / room name that carries template text ("outside cabin UA_only 2
+// UA_typeLeft (other"): keep what precedes the first placeholder when it is a plausible name (>= 2 letters).
+// Nothing usable before it leaves the value untouched, for the validator to flag.
+export function cleanTemplateName(value: string): string {
+  const m = TEMPLATE_TOKEN_RE.exec(value);
+  if (!m) return value;
+  const prefix = value.slice(0, m.index).replace(/[\s,;:(\-–]+$/u, '').trim();
+  return (prefix.match(/\p{L}/gu)?.length ?? 0) >= 2 ? prefix : value;
+}
+
+// Itinerary rows that name no place (sea days, flights, embark-only days).
+const NON_PLACE_ROW_RE = /at sea|cruising|fly|flight|embark only/i;
+
+// True when the rows run 1, 2, 3 ... with no repeat, gap or step back (a day range yields consecutive rows).
+function itineraryDaysAreSequential(rows: readonly { day: number }[]): boolean {
+  return rows.every((r, i) => r.day === (rows[0]?.day ?? 1) + i) && (rows[0]?.day ?? 1) === 1;
 }
 
 // Spec keys that exist only for a sailing. A spec carrying any of them was
@@ -2295,6 +2400,13 @@ export function runExtractionSpecDetailed(
   flightsSection: FlightsSectionInfo | null;
   directionSections: { outbound: DirectionSectionInfo | null; return: DirectionSectionInfo | null };
   itinerarySection: ItinerarySectionInfo | null;
+  // Fields whose picked rule resolved empty and whose attached `backup` rule produced the value instead.
+  backupFields: string[];
+  // True ONLY when the cruise block's line came from the tour-operator substitution (no rule, constant or
+  // static fallback produced a cruise_line).
+  cruiseLineFromOperator: boolean;
+  // True when no_of_nights was derived from the flight dates (the page stated none).
+  nightsDerivedFromFlights: boolean;
 } {
   const text = (ctx.text || '').slice(0, 40_000);
   // Booking-JSON images first: they're the complete list, whereas the rendered
@@ -2319,15 +2431,20 @@ export function runExtractionSpecDetailed(
   const c = { ...ctx, text, imagesText, headingsText, deepText };
 
   const f: Record<string, string | number> = { ...(spec.constants ?? {}) };
+  const backupFields: string[] = [];
   for (const [key, rule] of Object.entries(spec.fields ?? {})) {
     // children/infants are read next to wherever `adults` was read, never
     // independently — see resolvePartyField's comment for why (the Jet2
     // room-capacity bug this exists to close). `adults` itself always goes
     // through plain resolveField, unchanged.
-    const value =
-      key === 'children' || key === 'infants'
-        ? resolvePartyField(rule, c, spec.fields?.adults)
-        : resolveField(rule, c);
+    let value: string | number;
+    if (key === 'children' || key === 'infants') {
+      value = resolvePartyField(rule, c, spec.fields?.adults);
+    } else {
+      const resolved = resolveFieldDetailed(rule, c);
+      value = resolved.value;
+      if (resolved.usedBackup) backupFields.push(key);
+    }
     // A rule that matched NOTHING must not wipe a constant of the same name.
     // The AI writes both — it is told to declare tour_operator as a constant
     // AND to try to extract every common field — so a spec routinely
@@ -2637,7 +2754,7 @@ export function runExtractionSpecDetailed(
     // package type, which isn't resolved yet at this point.
     quote_title: str(f.quote_title) || str(f.cruise_title) || str(f.accommodation),
     board_basis: str(f.board_basis) || boardBasisFromText(text),
-    room_type: str(f.room_type),
+    room_type: cleanTemplateName(str(f.room_type)),
     check_in_date_time: travelDate,
     transfer_type: transferType,
     hotel_description: str(f.hotel_description),
@@ -2693,6 +2810,7 @@ export function runExtractionSpecDetailed(
   // The operator of a cruise line's own site IS the cruise line; an agent
   // portal reselling a cruise names the line on the page, and its spec rule
   // wins here.
+  const cruiseLineFromOperator = !str(f.cruise_line) && isCruisePage && !!str(f.tour_operator);
   const cruiseLine = str(f.cruise_line) || (isCruisePage ? str(f.tour_operator) : '');
   // The SHIP is no longer part of the gate. A named line on a page the spec
   // calls a cruise is enough: an unnamed ship is one blank field the agent
@@ -2709,7 +2827,7 @@ export function runExtractionSpecDetailed(
     // the VISIBLE text, and a capture taken with the itinerary drawer closed
     // has none, which left the disembarkation port blank on exactly the pages
     // the deepText fallback exists to rescue.
-    result.cabin_type = str(f.cabin_type);
+    result.cabin_type = cleanTemplateName(str(f.cabin_type));
     result.cabin_number = str(f.cabin_number);
     result.cruise_only = truthy(f.cruise_only);
     result.cruise_extras = str(f.cruise_extras);
@@ -2730,7 +2848,21 @@ export function runExtractionSpecDetailed(
         break;
       }
     }
-    if (!itinerary.length && spec.itineraryRegex) itinerary = buildItineraryFromRegex(text, spec.itineraryRegex);
+    if (!itinerary.length && spec.itineraryRegex) {
+      itinerary = buildItineraryFromRegex(text, spec.itineraryRegex);
+      // A regex that swallowed the next day's "DAY" marker ("at sea...\n\nDAY") repeats or skips day numbers.
+      // A clean 1, 2, 3 ... table read from the same page is the better itinerary then.
+      // Never swap many rows for few: the table must have at least (distinct regex days - 1) rows.
+      if (
+        itinerary.length &&
+        !itineraryDaysAreSequential(itinerary) &&
+        portTable.length > 0 &&
+        itineraryDaysAreSequential(portTable) &&
+        portTable.length >= new Set(itinerary.map((r) => r.day)).size - 1
+      ) {
+        itinerary = portTable;
+      }
+    }
     if (!itinerary.length) itinerary = portTable;
     // STRICT fallback, tried only when the visible page produced NOTHING at
     // all: this is the Royal Caribbean drawer failure (see the `deepText`
@@ -2769,7 +2901,18 @@ export function runExtractionSpecDetailed(
     // rather than from `portTable`, so a sailing recovered via deepText names
     // its disembarkation port too — with the closed drawer this was silently
     // blank even once the ports themselves had been rescued.
-    result.debarkation = str(f.debarkation) || itinerary[itinerary.length - 1]?.description || '';
+    // A port is never an airport: a rule that read the flight block's airport (or stray lines after it:
+    // "Tenerife South\nout\nFri") is normalised to its first line, then treated as not extracted when it
+    // equals a flight airport; the itinerary's first (embarkation) / last (debarkation) row that NAMES A PLACE
+    // stands in (sea days, "fly" and "embark only" rows name none). With no itinerary the value is left as
+    // the spec produced it (the validator warns only for a bare IATA code).
+    const placeRows = itinerary.map((row) => cleanPortName(row.description)).filter((name) => name && !NON_PLACE_ROW_RE.test(name));
+    const embarkRule = cleanPortName(result.embarkation);
+    result.embarkation = embarkRule && isFlightAirportValue(embarkRule, flights) && placeRows.length ? placeRows[0] : embarkRule;
+    const debarkRuleRaw = cleanPortName(str(f.debarkation));
+    const debarkRule = isFlightAirportValue(debarkRuleRaw, flights) ? '' : debarkRuleRaw;
+    result.debarkation =
+      debarkRule || placeRows[placeRows.length - 1] || debarkRuleRaw || cleanPortName(itinerary[itinerary.length - 1]?.description);
   }
 
   // ─── Hot Tub Break / lodge: added only when the page is a lodge ────────────
@@ -2795,8 +2938,17 @@ export function runExtractionSpecDetailed(
     result.pets = nbr(f.pets);
   }
 
+  // Nights the page never states (spec rule, URL and wording all found none): a package holiday's own
+  // flight dates give them. Deterministic, never marked AI-filled. Not for cruises (pre / post stays
+  // differ from the sailing) or lodges.
+  let nightsDerivedFromFlights = false;
+  if (!result.no_of_nights && !isCruisePage && !isLodge) {
+    result.no_of_nights = deriveNightsFromFlights(flights);
+    nightsDerivedFromFlights = result.no_of_nights > 0;
+  }
+
   const itinerarySection: ItinerarySectionInfo | null = spec.itinerarySection
     ? { found: itinerarySectionText !== null, text: itinerarySectionText, parsedFromSection: itineraryParsedFromSection }
     : null;
-  return { quote: result, flightsSection, directionSections, itinerarySection };
+  return { quote: result, flightsSection, directionSections, itinerarySection, backupFields, cruiseLineFromOperator, nightsDerivedFromFlights };
 }

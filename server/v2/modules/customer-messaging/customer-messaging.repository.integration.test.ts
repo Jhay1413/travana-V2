@@ -39,7 +39,8 @@ describe("customer_message_log: one row per outcome", () => {
     expect(rows[0]).toMatchObject({ org_id: orgA.id, client_id: clientA.id, purpose: "booking_confirmation", channel: "whatsapp", status: "sent", reason: null, template_name: "booking_ok", trigger_source: "booking.createBooking", provider_message_id: "m1", dedupe_key: "booking_confirmation" });
     expect(rows[1]).toMatchObject({ channel: "sms", status: "skipped", reason: "opted_out", triggered_by: null });
     expect(rows[0].id).toBeTruthy();
-    expect(rows[0].created_at).toBeInstanceOf(Date);
+    // A raw db.execute returns timestamps as text, not Date.
+    expect(Number.isNaN(new Date(String(rows[0].created_at)).getTime())).toBe(false);
   });
 });
 
