@@ -2,7 +2,7 @@ import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-q
 import { quoteApi } from "@/api";
 import { quoteKeys, transactionKeys, bookingKeys, clientKeys } from "@/hooks/queries";
 
-function invalidateQuoteImageRelated(queryClient: QueryClient) {
+export function invalidateQuoteImageRelated(queryClient: QueryClient) {
   queryClient.invalidateQueries({ queryKey: quoteKeys.all });
   queryClient.invalidateQueries({ queryKey: transactionKeys.all });
   queryClient.invalidateQueries({ queryKey: bookingKeys.all });

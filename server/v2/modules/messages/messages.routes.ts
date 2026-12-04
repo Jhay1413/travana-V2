@@ -1,7 +1,11 @@
 import { Router } from "express";
+import { rejectPortalConversationId } from "../../middlewares/reject-portal-conversation-id.middleware";
 import { attachmentUpload, messagesController as m } from "./messages.controller";
 
 const router = Router();
+
+// Everything below is SendSeven-backed: a portal chat's "portal:<clientId>" id must never reach it.
+router.use(rejectPortalConversationId);
 
 // Static paths before the /:message_id param.
 router.get("/", m.list);

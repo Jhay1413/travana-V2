@@ -67,9 +67,12 @@ export const transactionApi = {
     return data;
   },
 
-  create: async (txnData: CreateTransactionData | FormData): Promise<Transaction> => {
+  // Creating a deal WITH a quote answers `{ transaction, quote }` (one quote,
+  // not the `quotes` list a fetched deal carries), so the new quote's id is
+  // read from `quote`.
+  create: async (txnData: CreateTransactionData | FormData): Promise<Transaction & { quote?: { id: string } | null }> => {
     const config = txnData instanceof FormData ? { headers: { "Content-Type": "multipart/form-data" } } : {};
-    const { data } = await axiosClient.post<Transaction>("/api/v2/transactions", txnData, config);
+    const { data } = await axiosClient.post<Transaction & { quote?: { id: string } | null }>("/api/v2/transactions", txnData, config);
     return data;
   },
 

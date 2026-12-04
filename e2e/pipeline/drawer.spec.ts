@@ -126,7 +126,8 @@ test.describe("quote variants", () => {
     const pill = page.getByTestId(`button-duplicate-quotes-${deal.transactionId}`);
     await expect(pill).toHaveText("+1");
     await pill.click();
-    const list = cardIn(page, "Quoted", deal.transactionId);
+    // The list is a popover portalled to the body (so the column cannot clip it), not a child of the card.
+    const list = page.getByTestId(`popover-duplicate-quotes-${deal.transactionId}`);
     // Each row is a button named after the quote; the primary one carries a "Primary" badge in its name.
     await expect(list.getByRole("button", { name: "Primary one Primary" })).toBeVisible();
     await expect(list.getByRole("button", { name: "Copy one" })).toBeVisible();

@@ -1,3 +1,4 @@
+import { fakeProviders } from "../helpers/fake-providers";
 import { setStoredChannel } from "../helpers/messaging";
 import { randomUUID } from "node:crypto";
 import type { Page } from "@playwright/test";
@@ -102,6 +103,9 @@ test.describe("moving a deal forward by drag and drop", () => {
     await expect(drawer).toBeVisible();
     await drawer.getByTestId("drawer-costing-price").fill("1500");
     await drawer.getByTestId("form-drawer-submit").click();
+    // A newly created quote always opens on the client page; go back to the board to see where the deal landed.
+    await expect(page).toHaveURL(/[?]holiday=quote:/);
+    await openBoard(page);
     await expect(cardIn(page, "Quoted", deal.transactionId)).toBeVisible();
     expect(await dbStage(deal.transactionId)).toBe("Quoted");
     await expectAfterReload(page, deal.transactionId, "Quoted");
@@ -115,6 +119,8 @@ test.describe("moving a deal forward by drag and drop", () => {
     const drawer = page.getByTestId("quote-create-drawer");
     await expect(drawer).toBeVisible();
     await drawer.getByTestId("form-drawer-submit").click();
+    await expect(page).toHaveURL(/[?]holiday=quote:/);
+    await openBoard(page);
     await expect(cardIn(page, "In Play", deal.transactionId)).toBeVisible();
     expect(await dbStage(deal.transactionId)).toBe("In Play");
   });
@@ -166,6 +172,8 @@ test.describe("moving a deal forward by drag and drop", () => {
   }
 
   test("a booking move sends nothing: the quote's tasks finish, the SMS trigger leaves one failed row and no sent message", async ({ page }) => {
+    // This test needs the fake Connexa disarmed (an SMS ends as a failed row); an earlier spec may have armed it.
+    await fakeProviders.reset();
     const w = await boardWorld(page);
     await queryRows(
       `insert into sms_templates (id, org_id, name, category, body, auto_trigger, active)

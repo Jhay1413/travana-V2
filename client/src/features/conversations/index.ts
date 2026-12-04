@@ -166,4 +166,5 @@ export type {
 
 export { whatsAppLink } from "./lib/whatsapp-link";
 export { buildClientInboxHref, buildConversationInboxHref } from "./components/inbox/lib/inbox-links";
+export { clientIdFromPortalConversationId } from "./lib/portal-conversation-id";
 export { EmojiPopover } from "./components/inbox/composer/emoji-popover";

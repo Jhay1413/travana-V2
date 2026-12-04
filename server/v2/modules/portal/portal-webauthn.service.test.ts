@@ -385,6 +385,10 @@ describe("enrolment needs a fresh PIN sign-in", () => {
     expect(verifyRegistrationResponse).not.toHaveBeenCalled();
   });
 
+  it("refuses a first-time default-PIN session (not a real PIN sign-in)", async () => {
+    await refused({ ...freshSession(), method: "default-pin" });
+  });
+
   it("a magic-link session becomes eligible only through change-pin's reissued PIN session", () => {
     expect(() => assertFreshPinSession({ ...freshSession(), method: "pin" })).not.toThrow();
   });

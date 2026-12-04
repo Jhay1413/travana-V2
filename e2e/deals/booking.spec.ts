@@ -87,23 +87,18 @@ const pipelineDialog: ConvertDialogDriver = {
   },
 };
 
+// The old standalone quote page is gone: its URL redirects to the quote on the client page, where the same dialog lives.
 const olderQuotePageDialog: ConvertDialogDriver = {
+  ...clientHolidayDialog,
   name: "older quote page",
   async open(page, { quoteId }) {
     await page.goto(`/quotes/${quoteId}`);
-    await page.getByTestId("button-quote-actions").click();
-    await page.getByTestId("button-quote-convert").click();
+    await expect(page.getByTestId("holiday-top-bar")).toBeVisible();
+    await page.getByTestId("holiday-top-convert").click();
     const dialog = page.getByTestId("dialog-convert-booking");
     await expect(dialog).toBeVisible();
     return dialog;
   },
-  async fill(dialog, hays, supplier) {
-    await dialog.getByTestId("input-convert-hays-ref").fill(hays);
-    await dialog.getByTestId("input-convert-tour-ref").fill(supplier);
-  },
-  submit: (dialog) => dialog.getByTestId("button-confirm-convert").click(),
-  hysError: (dialog) => dialog.getByTestId("error-convert-hays-ref"),
-  supplierError: (dialog) => dialog.getByTestId("error-convert-tour-ref"),
 };
 
 const DIALOGS = [clientHolidayDialog, pipelineDialog, olderQuotePageDialog];
@@ -186,7 +181,7 @@ test.describe("HAYS Ref normalising and length", () => {
     }
   });
 
-  test("the pipeline dialog and the older quote dialog normalise the same way", async ({ page }) => {
+  test("the pipeline dialog and the old quote URL normalise the same way", async ({ page }) => {
     for (const driver of [pipelineDialog, olderQuotePageDialog]) {
       const d = await agentWithQuote(page);
       const dialog = await driver.open(page, { clientId: d.client.id, quoteId: d.quoteId, transactionId: d.transactionId, title: "" });

@@ -216,5 +216,7 @@ export interface QuoteEngagementRow {
   clientName: string;
   clientViewCount: number;
   lastViewedAt: string;
+  /** The deal this quote belongs to has been converted to a booking. */
+  booked: boolean;
   views: QuoteEngagementView[];
 }

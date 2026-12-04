@@ -1,4 +1,4 @@
-import { Facebook, Instagram, Mail, MessageCircle, MessageSquare, Phone, type LucideIcon } from "lucide-react";
+import { Facebook, Globe, Instagram, Mail, MessageCircle, MessageSquare, Phone, type LucideIcon } from "lucide-react";
 import type { ConversationChannel } from "../../../types";
 import { cn } from "@/lib/utils";
 
@@ -19,6 +19,7 @@ export const CHANNEL_META: Record<ConversationChannel, ChannelMeta> = {
   email: { label: "Email", color: "#64748B", dark: "#334155", tint: "#EEF2F7", Icon: Mail },
   sms: { label: "SMS", color: "#8B5CF6", dark: "#6D28D9", tint: "#EDE9FE", Icon: MessageSquare },
   instagram: { label: "Instagram", color: "#E1306C", dark: "#BE185D", tint: "#FCE7F3", Icon: Instagram },
+  portal: { label: "Portal", color: "#0D9488", dark: "#0F766E", tint: "#CCFBF1", Icon: Globe },
 };
 
 /** Pastel avatar pairs (bg + dark initials); full class names so Tailwind keeps them. */
@@ -89,6 +90,7 @@ const CIRCLE_ICON: Record<ConversationChannel, LucideIcon> = {
   instagram: Instagram,
   email: Mail,
   sms: MessageSquare,
+  portal: Globe,
 };
 
 /** Conversation-list avatar: the circle is the channel's platform icon (no photo, no initials). */

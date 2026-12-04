@@ -5,5 +5,7 @@ export * from "./snooze";
 export * from "./sort";
 export * from "./sort-preference";
 export * from "./inbox-links";
+export * from "./portal-list";
+export * from "./conversation-features";
 export * from "./whatsapp-window";
 export * from "./update-errors";

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { conversationsKeys } from "./use-conversations-queries";
+import { applyInvalidationPlan, invalidationPlanFor } from "./conversation-invalidation";
 import { messagesKeys } from "./use-messages";
 import { commentsKeys } from "./use-comments";
 import { emitRealtime, REALTIME_STREAM_OPEN } from "@/lib/realtime-bus";
@@ -125,12 +126,9 @@ export function useConversationsRealtime(options: ConversationsRealtimeOptions =
     pendingConversationIds.current = new Set();
     const received = receivedConversationIds.current;
     receivedConversationIds.current = new Set();
-    for (const conversationId of ids) {
-      qc.invalidateQueries({ queryKey: messagesKeys.list(conversationId) });
-      qc.invalidateQueries({ queryKey: conversationsKeys.detail(conversationId) });
-    }
-    // A new message changes last_message / preview / ordering / badges.
-    qc.invalidateQueries({ queryKey: conversationsKeys.all });
+    // Each thread and detail, plus the list/counts of the sources the events came from: a portal event refreshes the
+    // portal list and counts only, a SendSeven event SendSeven's only (a new message changes last_message / order / badges).
+    applyInvalidationPlan(qc, invalidationPlanFor(Array.from(ids)));
     if (received.size > 0) onMessagesReceivedRef.current?.(Array.from(received));
   }, [qc]);
 
@@ -149,7 +147,8 @@ export function useConversationsRealtime(options: ConversationsRealtimeOptions =
   // while the stream was down are simply gone, so the reconnect is the only
   // chance to notice them.
   const resync = useCallback(() => {
-    qc.invalidateQueries({ queryKey: conversationsKeys.all });
+    // Nothing is known about what was missed: refresh both the SendSeven and the portal data.
+    applyInvalidationPlan(qc, invalidationPlanFor([]));
     qc.invalidateQueries({ queryKey: messagesKeys.all });
     qc.invalidateQueries({ queryKey: commentsKeys.all });
     onTicketsStaleRef.current?.();
@@ -183,8 +182,8 @@ export function useConversationsRealtime(options: ConversationsRealtimeOptions =
       source.addEventListener("conversation.updated", (raw: MessageEvent) => {
         const payload = parsePayload(raw.data);
         if (!payload) return;
+        applyInvalidationPlan(qc, { ...invalidationPlanFor([payload.conversationId]), threadIds: [] });
         qc.invalidateQueries({ queryKey: conversationsKeys.detail(payload.conversationId) });
-        qc.invalidateQueries({ queryKey: conversationsKeys.all });
       });
       source.addEventListener("ai-state.changed", (raw: MessageEvent) => {
         const payload = parsePayload(raw.data);
@@ -218,6 +217,15 @@ export function useConversationsRealtime(options: ConversationsRealtimeOptions =
           emitRealtime("upscale.job.updated", JSON.parse(raw.data));
         } catch {
           // Malformed payload — the polling fallback / next resync recovers.
+        }
+      });
+      // Notification pushes belong to another feature: forward over the shared bus.
+      // The server only ever sends this to the recipient's own streams.
+      source.addEventListener("notification.created", (raw: MessageEvent) => {
+        try {
+          emitRealtime("notification.created", JSON.parse(raw.data));
+        } catch {
+          // Malformed payload - the 60s poll recovers.
         }
       });
       source.addEventListener("comment.received", invalidateComments);

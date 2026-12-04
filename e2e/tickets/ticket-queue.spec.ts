@@ -210,7 +210,9 @@ test.describe("chips, search and filters", () => {
     const shut = await apiCreateTicket(page.request, { ...base, subject: ticketSubject("Shut"), status: "Closed" });
 
     await openQueue(page, { view: "list" });
-    // 3 active tickets are mine (assigned to me, or raised by me and unassigned), 1 overdue, 1 unassigned, 2 closed ones.
+    // "My tickets" is only what is assigned to me, so the unassigned one lives under "Raised by me", which holds all five.
+    await page.getByTestId("ticket-scope-raised").click();
+    // 3 active tickets raised by me, 1 overdue, 1 unassigned, 2 closed ones.
     await expect(page.getByTestId("chip-ticket-open")).toContainText("All open 3");
     await expect(page.getByTestId("chip-ticket-attention")).toContainText("Needs attention 1");
     await expect(page.getByTestId("chip-ticket-unassigned")).toContainText("Unassigned 1");
@@ -246,7 +248,7 @@ test.describe("chips, search and filters", () => {
     const b = await apiCreateTicket(page.request, { subject: ticketSubject("Bravo refund"), type: "Build", assignedTo: w.agentB.id, userId: w.agent.id });
 
     await openQueue(page, { view: "list" });
-    // b was handed to Bea with no replies yet, so it is not in "My tickets"; "Raised by me" holds both.
+    // b was handed to Bea, so it is not in "My tickets"; "Raised by me" holds both.
     await page.getByTestId("ticket-scope-raised").click();
     await expect(rowOf(page, a.id)).toBeVisible();
     await expect(rowOf(page, b.id)).toBeVisible();
@@ -307,7 +309,7 @@ test.describe("chips, search and filters", () => {
 });
 
 test.describe("My tickets and Raised by me", () => {
-  test("My tickets holds what is assigned to me, what I raised and left unassigned, and what I handed on once it has a reply; Raised by me holds everything I raised", async ({ page }) => {
+  test("My tickets holds only what is assigned to me; Raised by me holds everything I raised, assigned to anyone or nobody", async ({ page }) => {
     const w = await workWorld(page);
     await signIn(page, w.agentB.email);
     const assignedToMe = await apiCreateTicket(page.request, { subject: ticketSubject("Assigned to Ann"), type: "Build", assignedTo: w.agent.id });
@@ -319,9 +321,9 @@ test.describe("My tickets and Raised by me", () => {
     const ownAssigned = await apiCreateTicket(page.request, { subject: ticketSubject("Raised and mine"), type: "Build", assignedTo: w.agent.id });
 
     await openQueue(page, { view: "list" });
-    for (const t of [assignedToMe, unassigned, handedLive, ownAssigned]) await expect(rowOf(page, t.id), t.subject).toBeVisible();
-    await expect(rowOf(page, handedQuiet.id)).toHaveCount(0);
-    await expect(page.getByTestId("chip-ticket-open")).toContainText("All open 4");
+    for (const t of [assignedToMe, ownAssigned]) await expect(rowOf(page, t.id), t.subject).toBeVisible();
+    for (const t of [unassigned, handedQuiet, handedLive]) await expect(rowOf(page, t.id), t.subject).toHaveCount(0);
+    await expect(page.getByTestId("chip-ticket-open")).toContainText("All open 2");
 
     await page.getByTestId("ticket-scope-raised").click();
     // Raised by me: the four I created, and not the one Bea created for me.

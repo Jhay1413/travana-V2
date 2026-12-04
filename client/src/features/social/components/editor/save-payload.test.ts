@@ -50,3 +50,40 @@ describe("shouldPreSaveText", () => {
     expect(shouldPreSaveText(false)).toBe(true);
   });
 });
+
+describe("buildSaveTextPayload photo list", () => {
+  const postImages = [
+    { url: "/b", selected: true },
+    { url: "/a", selected: false },
+  ];
+
+  it("a draft sends the ordered photo list with the text", () => {
+    expect(buildSaveTextPayload({ post: "hi", postSchedule: null, isPending: false, isScheduled: false, postImages })).toEqual({
+      post: "hi",
+      postImages,
+    });
+  });
+
+  it("an empty list is sent (everything removed); null means nothing to save and is left out", () => {
+    expect(buildSaveTextPayload({ post: "hi", postSchedule: null, isPending: false, isScheduled: false, postImages: [] }).postImages).toEqual([]);
+    expect(buildSaveTextPayload({ post: "hi", postSchedule: null, isPending: false, isScheduled: false, postImages: null })).toEqual({ post: "hi" });
+  });
+
+  it("a scheduled or already-posted post never sends the list", () => {
+    expect(buildSaveTextPayload({ post: "hi", postSchedule: stored, isPending: true, isScheduled: true, postImages })).not.toHaveProperty("postImages");
+    expect(buildSaveTextPayload({ post: "hi", postSchedule: stored, isPending: false, isScheduled: true, postImages })).not.toHaveProperty("postImages");
+  });
+
+  it("carries the cover the editor loaded with next to the list, including null for 'no cover'", () => {
+    const base = { post: "hi", postSchedule: null, isPending: false, isScheduled: false, postImages };
+    expect(buildSaveTextPayload({ ...base, baselineCover: "/a" })).toMatchObject({ postImages, postImagesBaselineCover: "/a" });
+    expect(buildSaveTextPayload({ ...base, baselineCover: null })).toHaveProperty("postImagesBaselineCover", null);
+  });
+
+  it("sends no baseline before the gallery is seeded, and none without a list or for a scheduled post", () => {
+    const base = { post: "hi", postSchedule: stored, isPending: false, isScheduled: false };
+    expect(buildSaveTextPayload({ ...base, postImages })).not.toHaveProperty("postImagesBaselineCover");
+    expect(buildSaveTextPayload({ ...base, postImages: null, baselineCover: "/a" })).not.toHaveProperty("postImagesBaselineCover");
+    expect(buildSaveTextPayload({ ...base, isScheduled: true, postImages, baselineCover: "/a" })).not.toHaveProperty("postImagesBaselineCover");
+  });
+});

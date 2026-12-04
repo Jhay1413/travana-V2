@@ -231,7 +231,7 @@ test.describe("platform picker in the editor", () => {
     await expectToast(page, "Draft saved");
 
     expect(patched).toMatchObject({ accountIds: [FB_PAGE] });
-    expect(Object.keys(patched ?? {}).sort()).toEqual(["accountIds", "post"]);
+    expect(Object.keys(patched ?? {}).sort()).toEqual(["accountIds", "post", "postImages"]);
   });
 
   test("a post with saved targets opens with exactly those accounts ticked", async ({ page }) => {

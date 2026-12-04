@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   rescheduleOnlySocialsPost: vi.fn(),
   fetchOnlySocialsPost: vi.fn(),
   listAccounts: vi.fn(),
+  setCoverByUrl: vi.fn(),
   repo: {
     findById: vi.fn(),
     update: vi.fn(),
@@ -20,6 +21,7 @@ const mocks = vi.hoisted(() => ({
     findByIdWithOrg: vi.fn(),
     quoteBelongsToOrg: vi.fn(),
     findByQuoteId: vi.fn(),
+    isGeneralPostId: vi.fn(),
   },
 }));
 
@@ -46,6 +48,7 @@ vi.mock("../../utils/image-storage", () => ({
   isStoredProxyUrl: (url: string) => url.startsWith("/api/v2/files/img?key="),
   presignImageKey: vi.fn(async (key: string) => `https://s3.test/${key}`),
 }));
+vi.mock("../quote/quote-image.service", () => ({ quoteImageService: { setCoverByUrl: mocks.setCoverByUrl } }));
 vi.mock("../usage/usage.service", () => ({ usageService: {} }));
 vi.mock("../ai-embeddings/ai-embeddings.service", () => ({
   aiEmbeddingsService: { syncSource: vi.fn(), removeSourceById: vi.fn() },
@@ -522,6 +525,122 @@ describe("resolveUploadableUrl only signs public image keys", () => {
     expect(await resolveUploadableUrl("https://cdn.test/a.jpg")).toBe("https://cdn.test/a.jpg");
     for (const url of ["/api/v2/files/img?key=client-files%2F1.pdf", "/api/v2/files/img?key=hr%2Fdoc.pdf", "/api/v2/files/img?key=%E0%A4%A"]) {
       await expect(resolveUploadableUrl(url), url).rejects.toMatchObject({ statusCode: 400 });
+    }
+  });
+});
+
+describe("socialPostService.updateTravelDeal saves the draft's photo list", () => {
+  const list = [
+    { url: "/api/v2/files/img?key=b", selected: true },
+    { url: "/api/v2/files/img?key=a", selected: false },
+  ];
+  const draft = { id: "d1", quote_id: "q1", post: "hi", onlySocialsId: null, postSchedule: null };
+
+  beforeEach(() => {
+    mocks.repo.findById.mockReset();
+    mocks.repo.update.mockReset();
+    mocks.fetchOnlySocialsPost.mockReset();
+    mocks.rescheduleOnlySocialsPost.mockReset();
+    mocks.repo.findById.mockResolvedValue(draft);
+    mocks.repo.update.mockImplementation(async (_id: string, data: object) => ({ ...draft, ...data }));
+  });
+
+  it("stores the list as post_images, order kept, without touching OnlySocials", async () => {
+    const updated = await socialPostService.updateTravelDeal("d1", { postImages: list }, { orgId: null });
+    expect(mocks.repo.update).toHaveBeenCalledWith("d1", { post_images: list });
+    expect(updated.post_images).toEqual(list);
+    expect(mocks.rescheduleOnlySocialsPost).not.toHaveBeenCalled();
+  });
+
+  it("saves text and photo list in one update", async () => {
+    await socialPostService.updateTravelDeal("d1", { post: "new", postImages: list }, { orgId: null });
+    expect(mocks.repo.update).toHaveBeenCalledWith("d1", expect.objectContaining({ post: expect.any(String), post_images: list }));
+  });
+
+  it("only forwards url and selected (no other keys reach the repository)", async () => {
+    const dirty = [{ url: "/a", selected: true, extra: "x" }] as never;
+    await socialPostService.updateTravelDeal("d1", { postImages: dirty }, { orgId: null });
+    expect(mocks.repo.update).toHaveBeenCalledWith("d1", { post_images: [{ url: "/a", selected: true }] });
+  });
+
+  it("an empty list is saved (everything removed), not treated as 'nothing saved'", async () => {
+    await socialPostService.updateTravelDeal("d1", { postImages: [] }, { orgId: null });
+    expect(mocks.repo.update).toHaveBeenCalledWith("d1", { post_images: [] });
+  });
+
+  it("a scheduled post: saving only the list never pushes media or text to OnlySocials", async () => {
+    mocks.repo.findById.mockResolvedValue({
+      ...draft,
+      onlySocialsId: "os-1",
+      postSchedule: new Date(Date.now() + 86_400_000),
+    });
+    await socialPostService.updateTravelDeal("d1", { postImages: list }, { orgId: null });
+    expect(mocks.fetchOnlySocialsPost).not.toHaveBeenCalled();
+    expect(mocks.rescheduleOnlySocialsPost).not.toHaveBeenCalled();
+    expect(mocks.repo.update).toHaveBeenCalledWith("d1", { post_images: list });
+  });
+});
+
+describe("socialPostService.updateTravelDeal swaps the quote's cover with the post's cover", () => {
+  const draft = { id: "d1", quote_id: "q1", post: "hi", onlySocialsId: null, postSchedule: null, post_images: null as unknown };
+  const scope = { orgId: null };
+
+  beforeEach(() => {
+    mocks.repo.findById.mockReset();
+    mocks.repo.update.mockReset();
+    mocks.setCoverByUrl.mockReset();
+    mocks.setCoverByUrl.mockResolvedValue("changed");
+    mocks.repo.findById.mockResolvedValue(draft);
+    mocks.repo.update.mockImplementation(async (_id: string, data: object) => ({ ...draft, ...data }));
+  });
+
+  const a = { url: "a", selected: true };
+  const b = { url: "b", selected: true };
+
+  it("swaps the quote cover when the new first ticked photo differs from the cover the editor loaded with", async () => {
+    await socialPostService.updateTravelDeal("d1", { postImages: [{ url: "x", selected: false }, b, a], postImagesBaselineCover: "a" }, scope);
+    expect(mocks.setCoverByUrl).toHaveBeenCalledWith("q1", "b", scope);
+    expect(mocks.repo.update).toHaveBeenCalledWith("d1", expect.objectContaining({ post_images: expect.any(Array) }));
+  });
+
+  it("a null baseline (the editor loaded with no cover) still swaps to a newly ticked first photo", async () => {
+    await socialPostService.updateTravelDeal("d1", { postImages: [a], postImagesBaselineCover: null }, scope);
+    expect(mocks.setCoverByUrl).toHaveBeenCalledWith("q1", "a", scope);
+  });
+
+  it("baseline equal to the new cover: no write, even when the stored list's first photo differs", async () => {
+    mocks.repo.findById.mockResolvedValue({ ...draft, post_images: [{ url: "gone", selected: true }, a] });
+    await socialPostService.updateTravelDeal("d1", { postImages: [b, a], postImagesBaselineCover: "b" }, scope);
+    expect(mocks.setCoverByUrl).not.toHaveBeenCalled();
+    expect(mocks.repo.update).toHaveBeenCalled();
+  });
+
+  it("no baseline (an older client): never swaps", async () => {
+    await socialPostService.updateTravelDeal("d1", { postImages: [a, b] }, scope);
+    expect(mocks.setCoverByUrl).not.toHaveBeenCalled();
+  });
+
+  it("does not touch the quote when no photo is ticked, or the save carries no photo list", async () => {
+    await socialPostService.updateTravelDeal("d1", { postImages: [{ url: "a", selected: false }], postImagesBaselineCover: "z" }, scope);
+    await socialPostService.updateTravelDeal("d1", { post: "text only", postImagesBaselineCover: "z" }, scope);
+    expect(mocks.setCoverByUrl).not.toHaveBeenCalled();
+  });
+
+  it("a refused cover write (e.g. 403) stops the whole save: nothing is written to the post", async () => {
+    mocks.setCoverByUrl.mockRejectedValue(new AppError("Forbidden", 403));
+    await expect(
+      socialPostService.updateTravelDeal("d1", { post: "new", postImages: [a], postImagesBaselineCover: "z" }, scope),
+    ).rejects.toMatchObject({ statusCode: 403 });
+    expect(mocks.repo.update).not.toHaveBeenCalled();
+  });
+
+  it("a skipped or not-in-quote swap still saves the post list as normal", async () => {
+    for (const outcome of ["not-in-quote", "skipped"]) {
+      mocks.repo.update.mockClear();
+      mocks.setCoverByUrl.mockResolvedValue(outcome);
+      const list = [{ url: "https://elsewhere.test/z.jpg", selected: true }];
+      await socialPostService.updateTravelDeal("d1", { postImages: list, postImagesBaselineCover: "z" }, scope);
+      expect(mocks.repo.update).toHaveBeenCalledWith("d1", { post_images: list });
     }
   });
 });

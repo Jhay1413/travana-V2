@@ -48,12 +48,11 @@ import type { CreateKind } from "@/components/shared/create-menu";
 import { QuoteCreateDialog } from "@/features/quote/components/quote-create-dialog";
 import { BookingCreateDialog } from "@/features/booking/components/booking-create-dialog";
 import { AddTaskModal } from "@/components/shared/add-task-modal";
-import { CreateTicketDialog } from "@/features/client/components/modals/CreateTicketDialog";
+import { CreateTicketDialog } from "@/features/tickets";
 import {
   useClientEditForm,
   useClientFiles,
   useClientTaskCreate,
-  useClientTicketCreate,
   useClientEnquiryActions,
 } from "@/features/client/components/hooks";
 
@@ -106,9 +105,7 @@ export default function ClientPage() {
   const editForm = useClientEditForm(clientId, clientData);
   const fileActions = useClientFiles(clientId);
   const taskCreate = useClientTaskCreate();
-  const ticketCreate = useClientTicketCreate(clientId, currentUser?.id, {
-    transactionId: resolveSelectionTransactionId(holidaySelection, transactionsData ?? []),
-  });
+  const [showTicketDialog, setShowTicketDialog] = useState(false);
   const enquiryActions = useClientEnquiryActions(clientId, currentUser?.id, () => {
     setConvertingFromEnquiryTxnId(null);
     setConvertingEnquiryId(null);
@@ -240,7 +237,7 @@ export default function ClientPage() {
     else if (kind === "quote") setShowQuoteCreateDialog(true);
     else if (kind === "booking") setShowBookingCreateDialog(true);
     else if (kind === "task") taskCreate.setShowTaskDialog(true);
-    else if (kind === "ticket") ticketCreate.setShowTicketDialog(true);
+    else if (kind === "ticket") setShowTicketDialog(true);
   };
 
   const saveReferrer = (referredByClientId: string | null) =>
@@ -305,7 +302,7 @@ export default function ClientPage() {
                 rawTickets={ticketsData ?? []}
                 clientFiles={fileActions.clientFilesData}
                 onAddTask={() => taskCreate.setShowTaskDialog(true)}
-                onNewTicket={() => ticketCreate.setShowTicketDialog(true)}
+                onNewTicket={() => setShowTicketDialog(true)}
                 onUploadFile={() => fileActions.setShowUploadFileModal(true)}
                 onDeleteFile={fileActions.deleteFile}
                 onOpenDeal={openHoliday}
@@ -380,22 +377,20 @@ export default function ClientPage() {
           }
         }}
         onSuccess={(newQuoteId) => {
-          // Only jump the selection when this was actually a conversion (not
-          // a plain "create quote" from the "+" menu, where convertingEnquiryId
-          // is never set). The dialog calls onOpenChange(false) before
-          // onSuccess, but that only schedules the convertingEnquiryId reset —
-          // this closure still sees the value captured at render time.
+          // The dialog calls onOpenChange(false) before onSuccess, but that
+          // only schedules the convertingEnquiryId reset — this closure still
+          // sees the value captured at render time.
           if (convertingEnquiryId) {
             enquiryActions.updateEnquiryMutation.mutate({
               id: convertingEnquiryId,
               data: { status: "Converted" },
             });
-            // Converting drops the enquiry out of the holidays list immediately
-            // (the transactions API stops returning `enquiry` once it leaves
-            // on_enquiry) — select the new quote instead of leaving the
-            // selection pointing at something no longer in the list.
-            openHoliday({ type: "quote", id: newQuoteId });
           }
+          // Always open the new quote. For a conversion this also matters
+          // because the enquiry drops out of the holidays list immediately
+          // (the transactions API stops returning `enquiry` once it leaves
+          // on_enquiry), so the selection must not keep pointing at it.
+          openHoliday({ type: "quote", id: newQuoteId });
         }}
         initialValues={convertingEnquiryInitialValues}
       />
@@ -417,22 +412,10 @@ export default function ClientPage() {
       />
 
       <CreateTicketDialog
-        presentation="drawer"
-        open={ticketCreate.showTicketDialog}
-        onOpenChange={ticketCreate.setShowTicketDialog}
-        clientName={clientData ? `${clientData.firstName} ${clientData.surename}`.trim() : "this client"}
-        ticketForm={ticketCreate.ticketForm}
-        setTicketForm={ticketCreate.setTicketForm}
-        ticketPendingFiles={ticketCreate.ticketPendingFiles}
-        ticketFileInputRef={ticketCreate.ticketFileInputRef}
-        isUploading={ticketCreate.isTicketUploading}
-        isPending={ticketCreate.createTicketMutation.isPending}
-        users={usersData ?? []}
-        onFileSelect={ticketCreate.handleTicketFileSelect}
-        removePendingFile={ticketCreate.removeTicketPendingFile}
-        formatFileSize={ticketCreate.formatTicketFileSize}
-        onConfirm={ticketCreate.handleCreateTicket}
-        onReset={ticketCreate.resetTicketForm}
+        open={showTicketDialog}
+        onOpenChange={setShowTicketDialog}
+        initialClientId={clientId}
+        initialTransactionId={resolveSelectionTransactionId(holidaySelection, transactionsData ?? []) ?? undefined}
       />
 
       <UploadFileDialog

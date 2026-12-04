@@ -30,7 +30,16 @@ export type CommentEventType = "comment.received" | "comment.updated";
 // Org-wide delivery; the job carries quoteId so clients filter to what they show.
 export type ImageUpscaleEventType = "upscale.job.updated";
 
-export type RealtimeEventType = ConversationEventType | TicketEventType | CommentEventType | ImageUpscaleEventType;
+// A staff notification row was created. Delivered ONLY to the recipient via the
+// per-user channel (see event-bus.ts publishToUser) — never the org channel.
+export type NotificationEventType = "notification.created";
+
+export type RealtimeEventType =
+  | ConversationEventType
+  | TicketEventType
+  | CommentEventType
+  | ImageUpscaleEventType
+  | NotificationEventType;
 
 export interface ConversationRealtimeEvent {
   type: ConversationEventType;
@@ -65,10 +74,19 @@ export interface ImageUpscaleRealtimeEvent {
   job: ImageUpscaleJobDto;
 }
 
+// Minimal on purpose: ids and type only, no title/message text. The client
+// re-fetches through the authenticated REST endpoint.
+export interface NotificationRealtimeEvent {
+  type: NotificationEventType;
+  notificationId: string;
+  notificationType: string;
+}
+
 // A union, not one interface with optional ids: a ticket event has no
 // conversation and must not be able to claim one.
 export type RealtimeEvent =
   | ConversationRealtimeEvent
   | TicketRealtimeEvent
   | CommentRealtimeEvent
-  | ImageUpscaleRealtimeEvent;
+  | ImageUpscaleRealtimeEvent
+  | NotificationRealtimeEvent;

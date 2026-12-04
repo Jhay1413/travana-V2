@@ -1,4 +1,8 @@
 import axiosClient from "@/api/client/axios-client";
+import { SOCIAL_POST_ENDPOINTS } from "@/api/endpoints";
+import type { PostImage } from "@shared/schema";
+
+export type { PostImage };
 
 export interface UploadedMedia {
   id: number;
@@ -33,17 +37,90 @@ export interface TravelDeal {
   resortSummary: string | null;
   hashtags: string[];
   travelDate: string | null;
-  nights: number;
+  nights: number | null;
   boardBasis: string | null;
   departureAirport: string | null;
   postSchedule: string | null;
   onlySocialsId: string | null;
   /** Accounts the post was scheduled to; null = legacy single Facebook Page. */
   only_socials_targets: { accountId: number; platform: string }[] | null;
+  /** Gallery photos saved with the draft (order + ticks); null = nothing saved yet. */
+  post_images: PostImage[] | null;
   luggageTransfers: string | null;
   price: string | null;
-  quote_id: string;
+  /** null for a general post (no quote). */
+  quote_id: string | null;
   created_at: string;
+}
+
+export type GeneralPostStatus = "draft" | "scheduled" | "posted";
+
+/** One general-post card as GET /social-posts/general returns it. */
+export interface GeneralPostItem {
+  id: string;
+  title: string;
+  post: string;
+  post_images: PostImage[] | null;
+  onlySocialsId: string | null;
+  postSchedule: string | null;
+  only_socials_targets: { accountId: number; platform: string }[] | null;
+  created_at: string | null;
+  created_by: string | null;
+  creator_name: string | null;
+  branch_id: string | null;
+  branch_name: string | null;
+  isGeneralPost: true;
+  status: GeneralPostStatus;
+}
+
+export interface GeneralPostPage {
+  items: GeneralPostItem[];
+  page: number;
+  limit: number;
+  total: number;
+  hasMore: boolean;
+}
+
+export interface GeneralPostStatusCounts {
+  total: number;
+  draft: number;
+  scheduled: number;
+  posted: number;
+}
+
+export interface GeneralPostListParams {
+  /** 0-based. */
+  page: number;
+  limit: number;
+  status?: GeneralPostStatus;
+  search?: string;
+  /** ISO bounds on the schedule time. */
+  from?: string;
+  to?: string;
+}
+
+export interface GeneralPostCountsParams {
+  search?: string;
+  from?: string;
+  to?: string;
+}
+
+/** Body of POST /social-posts: both fields optional. */
+export interface CreateGeneralPostInput {
+  title?: string;
+  post?: string;
+}
+
+export interface PresignFileInput {
+  filename: string;
+  contentType: string;
+  size: number;
+}
+
+export interface PresignedUpload {
+  uploadUrl: string;
+  key: string;
+  proxyUrl: string;
 }
 
 export interface AutoUpscaleSize {
@@ -94,13 +171,52 @@ export interface QuoteImageSource {
 
 /** The only fields PATCH /social-posts/:id accepts. */
 export interface UpdatePostInput {
+  /** Internal card name; general posts only. */
+  title?: string;
   post?: string;
   accountIds?: number[];
+  /** Ordered gallery photos to remember on a draft; applied at the next schedule, never sent to OnlySocials. */
+  postImages?: PostImage[];
+  /** The cover (first ticked photo) the editor loaded with; the quote's cover is swapped only when the new one differs. */
+  postImagesBaselineCover?: string | null;
   /** Wall-clock "YYYY-MM-DDTHH:mm" of a pending post's stored schedule; never stored, only re-sent to OnlySocials. */
   postScheduleLocal?: string;
 }
 
+/** What queueing background formatting did, per requested gallery image (urls; queued jobs are summarised by count). */
+export interface PreformatResult {
+  queued: { id: string; originalUrl: string }[];
+  alreadyDone: string[];
+  alreadyActive: string[];
+  ignored: string[];
+  capReached: string[];
+}
+
 export const socialPostApi = {
+  createGeneral: async (data: CreateGeneralPostInput): Promise<TravelDeal> => {
+    const { data: res } = await axiosClient.post<TravelDeal>(SOCIAL_POST_ENDPOINTS.create, data);
+    return res;
+  },
+
+  listGeneral: async (params: GeneralPostListParams): Promise<GeneralPostPage> => {
+    const { data: res } = await axiosClient.get<GeneralPostPage>(SOCIAL_POST_ENDPOINTS.generalList, { params });
+    return res;
+  },
+
+  generalStatusCounts: async (params: GeneralPostCountsParams): Promise<GeneralPostStatusCounts> => {
+    const { data: res } = await axiosClient.get<GeneralPostStatusCounts>(SOCIAL_POST_ENDPOINTS.generalStatusCounts, { params });
+    return res;
+  },
+
+  presignGeneralImages: async (files: PresignFileInput[]): Promise<PresignedUpload[]> => {
+    const { data: res } = await axiosClient.post<PresignedUpload[]>(SOCIAL_POST_ENDPOINTS.generalPresign, { files });
+    return res;
+  },
+
+  deleteGeneral: async (id: string): Promise<void> => {
+    await axiosClient.delete(SOCIAL_POST_ENDPOINTS.remove(id));
+  },
+
   generate: async (data: GeneratePostParams): Promise<TravelDeal> => {
     const { data: res } = await axiosClient.post<TravelDeal>("/api/v2/social-posts/generate", data);
     return res;
@@ -152,6 +268,12 @@ export const socialPostApi = {
 
   getMedia: async (id: string): Promise<{ media: UploadedMedia[]; postContent: string }> => {
     const { data: res } = await axiosClient.get<{ media: UploadedMedia[]; postContent: string }>(`/api/v2/social-posts/${id}/media`);
+    return res;
+  },
+
+  /** Asks the server to format these gallery images in the background so scheduling can reuse the results. */
+  preformatImages: async (quoteId: string, imageUrls: string[]): Promise<PreformatResult> => {
+    const { data: res } = await axiosClient.post<PreformatResult>("/api/v2/image-upscale/jobs/preformat", { quoteId, imageUrls });
     return res;
   },
 

@@ -1,7 +1,7 @@
 import { ticketReplyRepository } from './ticket-reply.repository';
 import { ticketRepository } from './ticket.repository';
 import { removeStoredAttachmentFile } from './ticket-attachment.service';
-import { notificationRepository } from '../notification/notification.repository';
+import { notificationService } from '../notification/notification.service';
 import { AppError } from '../../utils/error-handler';
 import { sanitizeRichText } from '../../utils/sanitize-rich-text';
 import type { TicketReply, InsertTicketReply } from '@shared/schema';
@@ -81,7 +81,7 @@ export const ticketReplyService = {
       if (!recipient || notified.has(recipient)) continue;
       notified.add(recipient);
       notifications.push(
-        notificationRepository.create({
+        notificationService.create({
           userId: recipient,
           type: 'ticket_reply',
           title: 'New reply on your ticket',
@@ -94,7 +94,7 @@ export const ticketReplyService = {
     if (repliedTo && !notified.has(repliedTo.userId)) {
       notified.add(repliedTo.userId);
       notifications.push(
-        notificationRepository.create({
+        notificationService.create({
           userId: repliedTo.userId,
           type: 'ticket_reply',
           title: 'New reply to your comment',

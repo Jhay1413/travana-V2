@@ -3,11 +3,11 @@ import { Ticket } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { useTransactions } from "@/hooks/queries";
-import { useContactLink } from "../../../api/use-contact-link";
 import type { Conversation } from "../../../types";
 import { displayHandle } from "../../../map";
 import { ChannelAvatar } from "../shared";
-import { ClientLinkSection, contactLinkMatch } from "../../client-link-section";
+import { ClientLinkSection } from "../../client-link-section";
+import { useConversationClient } from "./use-conversation-client";
 import { ClientHeader } from "./client-header";
 import { DealsSection } from "./deals-section";
 import { clientDealCounts, selectExpiredDeals, selectLiveDeals } from "./deals";
@@ -41,15 +41,24 @@ function PaneBody({
   creatingEnquiry?: boolean;
   onCreateTicket?(): void;
 }) {
-  // Shares the cached contact-link query with ClientLinkSection (keyed by contact id).
-  const { data: link } = useContactLink(conversation.contact.id, contactLinkMatch(conversation));
-  const client = link?.linkedClient ?? null;
+  // A portal chat already knows its client; any other resolves it through the cached contact link (shared with ClientLinkSection).
+  const { client, loading: clientLoading } = useConversationClient(conversation);
   const clientId = client?.id ?? "";
   const { data: transactions, isLoading } = useTransactions({ clientId }, { enabled: !!client?.id });
 
   const counts = useMemo(() => clientDealCounts(transactions), [transactions]);
   const liveDeals = useMemo(() => (client ? selectLiveDeals(transactions, new Date()) : []), [client, transactions]);
   const expiredDeals = useMemo(() => (client ? selectExpiredDeals(transactions) : []), [client, transactions]);
+
+  if (!client && conversation.portalClientId) {
+    // A portal chat is never "unlinked": show the name while its client record loads, with no link controls.
+    return (
+      <div className="px-5 pb-4 pt-5 text-center text-[14px]" data-testid="client-pane-portal-loading">
+        <h2 className="text-[18px] font-semibold">{conversation.contact.displayName}</h2>
+        <p className="mt-1 text-[12px] text-social-muted">{clientLoading ? "Loading client…" : "Client details unavailable"}</p>
+      </div>
+    );
+  }
 
   if (!client) {
     // Not linked yet: suggestions + link / create-client actions.

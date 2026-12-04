@@ -92,7 +92,7 @@ export function ListRow({
       data-testid={`list-row-${tx.id}`}
     >
       <div className="min-w-0">
-        <div className="truncate text-[14px] font-semibold">{getTransactionTitle(tx)}</div>
+        <div className="truncate text-[14px] font-semibold" title={getTransactionTitle(tx)}>{getTransactionTitle(tx)}</div>
         <div className="truncate text-[12px] text-social-muted">{buildDealMeta(tx, stage)}</div>
       </div>
       <div className="min-w-0">

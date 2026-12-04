@@ -1,5 +1,6 @@
 import type { PortalBookingExtra } from "@shared/portal-bookings";
 import type { PortalQuoteDetail, PortalQuoteDetailFlight } from "@shared/portal-quotes";
+import { AFTER_ITINERARY, BEFORE_FLIGHT, clockOrEmpty, transferSection } from "@/lib/itinerary-rank";
 import { formatClock, formatDay } from "./quote-format";
 
 export type JourneyKind = "flight-out" | "flight-in" | "flight" | "transfer" | "hotel" | "cruise" | "car-hire" | "tickets" | "lounge" | "parking" | "extra";
@@ -26,20 +27,26 @@ export interface JourneyItem {
   sortKey: string;
 }
 
-/** A time of day to assume for an item that has a date but no time, so same-day items fall in a sensible order. */
-const DEFAULT_TIME: Record<JourneyKind, string> = {
-  extra: "23:59",
-  parking: "04:00",
-  lounge: "05:00",
-  "flight-out": "06:00",
-  flight: "06:30",
-  transfer: "10:00",
-  "car-hire": "11:00",
-  cruise: "12:00",
-  tickets: "12:00",
-  hotel: "15:00",
-  "flight-in": "16:00",
+/**
+ * Where each kind sits inside its day, using the same ranks as the staff Trip card (see lib/itinerary-rank):
+ * parking and lounge before the flight, an airport arrival transfer between flight and hotel, the rest after the itinerary.
+ */
+const SECTION: Record<JourneyKind, string> = {
+  parking: BEFORE_FLIGHT,
+  lounge: BEFORE_FLIGHT,
+  "flight-out": "0",
+  flight: "0",
+  transfer: AFTER_ITINERARY,
+  hotel: "3",
+  cruise: "3",
+  "flight-in": "4",
+  "car-hire": AFTER_ITINERARY,
+  tickets: AFTER_ITINERARY,
+  extra: "9",
 };
+
+/** Add-ons that, without a date of their own, close the journey instead of borrowing the first travel day. */
+const ADD_ON: ReadonlySet<JourneyKind> = new Set<JourneyKind>(["parking", "lounge", "transfer", "car-hire", "tickets"]);
 
 /** Items that happen on the way home fall back to the return date when they have no date of their own. */
 const HOMEWARD: ReadonlySet<JourneyKind> = new Set<JourneyKind>(["flight-in"]);
@@ -59,15 +66,27 @@ export type JourneySource = Pick<
 interface Draft extends Omit<JourneyItem, "sortKey"> {
   /** The item's own date-time, if it has one. */
   at: string | null;
+  /** Overrides the kind's default place in the day (a transfer to or from the airport). */
+  section?: string;
 }
 
 function sortKeyFor(d: Draft, travelDate: string | null, returnDate: string | null): string {
-  if (d.kind === "extra") return `${FAR_FUTURE}T${DEFAULT_TIME.extra}`;
   const own = d.at && /^\d{4}-\d{2}-\d{2}/.exec(d.at) ? d.at : null;
+  // Undated add-ons (and booking extras) go last, in the same within-day order as dated ones.
+  if (!own && (d.kind === "extra" || ADD_ON.has(d.kind))) return `${FAR_FUTURE}#${(d.section ?? SECTION[d.kind])}#00:00`;
   const day = own ? own.slice(0, 10) : (HOMEWARD.has(d.kind) ? returnDate : travelDate)?.slice(0, 10) ?? FAR_FUTURE;
-  const time = own && /T\d{2}:\d{2}/.test(own) ? own.slice(11, 16) : DEFAULT_TIME[d.kind];
-  return `${day}T${time}`;
+  // A midnight stamp on an add-on is a date stored without a time: it must not jump ahead of the day's flight.
+  const time = (ADD_ON.has(d.kind) ? clockOrEmpty(own) : own && /T\d{2}:\d{2}/.test(own) ? own.slice(11, 16) : "") || "00:00";
+  return `${day}#${(d.section ?? SECTION[d.kind])}#${time}`;
 }
+
+/** "Pick-up 1 Dec 2026 at 12:00"; the time is left out when the stamp is date-only (midnight). */
+const pickUpLine = (value: string | null): string => {
+  const day = formatDay(value);
+  if (!day) return "";
+  const clock = clockOrEmpty(value);
+  return clock ? `Pick-up ${day} at ${clock}` : `Pick-up ${day}`;
+};
 
 const dateLine = (label: string, value: string | null): string => {
   const day = formatDay(value);
@@ -95,8 +114,9 @@ function flightDraft(f: PortalQuoteDetailFlight, index: number, legsInDirection:
 
 /**
  * Everything the quote includes, as one ordered timeline: every flight leg, transfer, hotel, cruise, car hire,
- * ticket, lounge pass and parking booking, in date order (a booking's extras come last). An item without a date is placed by what it is
- * (outward items on the first day, the return flight on the last), so nothing is dropped for lacking a date.
+ * ticket, lounge pass and parking booking, in date order and, within a day, in the staff Trip card order (parking, lounge and airport
+ * drop-offs before the flight; the arrival transfer between flight and hotel; car hire and tickets after). Undated add-ons and a booking's
+ * extras come last. An undated flight or hotel is placed by what it is (outward on the first day, the return flight on the last).
  */
 export function buildJourney(q: JourneySource): JourneyItem[] {
   const drafts: Draft[] = [];
@@ -111,8 +131,9 @@ export function buildJourney(q: JourneySource): JourneyItem[] {
       kind: "transfer",
       kicker: "Transfer",
       title: `${t.from || "Pick-up"} to ${t.to || "drop-off"}`,
-      detail: [dateLine("Pick-up", t.pickUpTime), t.note].filter(Boolean),
+      detail: [pickUpLine(t.pickUpTime), t.note].filter(Boolean),
       at: t.pickUpTime,
+      section: transferSection(t.from, t.to),
     }),
   );
 
@@ -202,7 +223,7 @@ export function buildJourney(q: JourneySource): JourneyItem[] {
     .map((d, index) => ({ d, index, sortKey: sortKeyFor(d, q.travelDate, q.returnDate) }))
     .sort((a, b) => (a.sortKey < b.sortKey ? -1 : a.sortKey > b.sortKey ? 1 : a.index - b.index))
     .map(({ d, sortKey }) => {
-      const { at: _at, ...item } = d;
+      const { at: _at, section: _section, ...item } = d;
       return { ...item, sortKey };
     });
 }

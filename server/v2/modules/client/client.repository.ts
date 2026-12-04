@@ -10,6 +10,7 @@ import {
   clientFiles,
   smsMessagesTable,
   portalMessages,
+  portalConversationState,
   wallet_transaction,
   referral,
   referral_payout,
@@ -152,6 +153,46 @@ export const clientRepository = {
         await tx.update(portalMessages).set({ clientId: targetId })
           .where(eq(portalMessages.clientId, sourceId)).returning({ id: portalMessages.id }),
       );
+      // The Inbox state of the portal chat (one row per client, unique client_id). Both threads are now ONE thread, so
+      // the surviving row must not hide an unanswered message: it is Open (snooze cleared) if either row was open or the
+      // merged thread's last message is the customer's, and Done only when both were done and staff spoke last. Read time
+      // is the earlier of the two (never read if either never was). Assignment and type: the survivor's, else the other's.
+      // The source row is deleted FIRST and the survivor's row is then upserted, so a state write racing in for the
+      // target cannot trip the unique client_id constraint and abort the whole merge.
+      const [sourceChat] = await tx.select().from(portalConversationState)
+        .where(eq(portalConversationState.clientId, sourceId)).limit(1);
+      const [targetChat] = await tx.select().from(portalConversationState)
+        .where(eq(portalConversationState.clientId, targetId)).limit(1);
+      const chatOrgId = target.orgId ?? targetChat?.orgId ?? sourceChat?.orgId ?? null;
+      if ((sourceChat || targetChat) && chatOrgId) {
+        const [lastMessage] = await tx.select({ sender: portalMessages.sender }).from(portalMessages)
+          .where(eq(portalMessages.clientId, targetId))
+          .orderBy(desc(sql`coalesce(${portalMessages.createdAt}, 'epoch'::timestamptz)`), desc(portalMessages.id))
+          .limit(1);
+        const wasOpen = [sourceChat, targetChat].some((row) => row && row.status !== "done");
+        const open = wasOpen || lastMessage?.sender === "client";
+        const readTimes = sourceChat?.staffLastReadAt && targetChat?.staffLastReadAt
+          ? [sourceChat.staffLastReadAt, targetChat.staffLastReadAt]
+          : null;
+        const assignee = targetChat?.assignedUserId ? targetChat : sourceChat?.assignedUserId ? sourceChat : null;
+        const merged = {
+          orgId: chatOrgId,
+          status: open ? "open" : "done",
+          snoozedUntil: null,
+          assignedUserId: assignee?.assignedUserId ?? null,
+          assignedAt: assignee?.assignedAt ?? null,
+          conversationType: targetChat?.conversationType ?? sourceChat?.conversationType ?? null,
+          staffLastReadAt: readTimes ? new Date(Math.min(...readTimes.map((d) => d.getTime()))) : null,
+          updatedAt: new Date(),
+        };
+        if (sourceChat) {
+          await tx.delete(portalConversationState).where(eq(portalConversationState.id, sourceChat.id));
+        }
+        await tx.insert(portalConversationState)
+          .values({ clientId: targetId, ...merged })
+          .onConflictDoUpdate({ target: portalConversationState.clientId, set: merged });
+        counts.portalConversationState = 1;
+      }
 
       // --- Wallet (balance is ledger-derived, so reassigning entries merges balances) ---
       counts.walletTransactions = moveCount(

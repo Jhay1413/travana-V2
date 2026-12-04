@@ -6,7 +6,7 @@ import { referralPayoutService } from "../services/referralPayout.service";
 import { referralWithdrawalService } from "../services/referralWithdrawal.service";
 import { walletService } from "../services/wallet.service";
 import { eq, and, isNull } from "drizzle-orm";
-import { verifyPortalToken } from "../v2/modules/portal/portal-auth";
+import { verifyPortalToken, PIN_CHANGE_REQUIRED_CODE, PIN_CHANGE_REQUIRED_MESSAGE } from "../v2/modules/portal/portal-auth";
 import { noResponseLog } from "../v2/middlewares/no-response-log";
 import { portalCoreRouter } from "../v2/modules/portal/portal-core.routes";
 import { portalQuotesRouter } from "../v2/modules/portal/portal-quotes.routes";
@@ -46,11 +46,13 @@ async function portalAuth(req: Request, res: Response, next: NextFunction) {
   // A soft-deleted client's existing sessions stop working immediately.
   try {
     const [live] = await db
-      .select({ id: clientTable.id })
+      .select({ id: clientTable.id, mustChangePin: clientTable.mustChangePin })
       .from(clientTable)
       .where(and(eq(clientTable.id, payload.clientId), isNull(clientTable.deletedAt)))
       .limit(1);
     if (!live) return res.status(401).json({ error: "Account not available" });
+    // Same server gate as the v2 portalAuth: a client who has not yet chosen their own PIN reaches nothing here.
+    if (live.mustChangePin) return res.status(403).json({ error: PIN_CHANGE_REQUIRED_MESSAGE, code: PIN_CHANGE_REQUIRED_CODE });
   } catch (err) {
     console.error("Portal auth check error:", err);
     return res.status(500).json({ error: "Authentication failed" });

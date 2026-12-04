@@ -1,4 +1,5 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useLocation, useSearch } from "wouter";
 import { FileText, MessageSquare, Plus, X } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -11,6 +12,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import ChatRichInput from "@/features/chat/components/chat-rich-input";
+import { inboxHrefForMovedChat } from "@/features/chat";
 import {
   useChatConversations,
   useChatMessages,
@@ -29,13 +31,35 @@ export default function ChatPage() {
   const { data: apiUsers } = useUsers();
   const { data: chatConversations } = useChatConversations();
 
-  const [chatSelectedConversation, setChatSelectedConversation] = useState<string | null>(null);
-  const { data: chatMessages } = useChatMessages(chatSelectedConversation || "");
+  // A chat notification links here as /chat?conversation=<id>.
+  const search = useSearch();
+  const conversationParam = new URLSearchParams(search).get("conversation");
+  const [chatSelectedConversation, setChatSelectedConversation] = useState<string | null>(conversationParam);
+  // Clicking a notification while already on /chat changes only the search param: follow it. Runs when the
+  // param changes, so a conversation the user picks afterwards is not overridden by the unchanged param.
+  useEffect(() => {
+    if (conversationParam) setChatSelectedConversation(conversationParam);
+  }, [conversationParam]);
+  const { data: chatMessages, error: messagesError } = useChatMessages(chatSelectedConversation || "");
 
   const sendMessageMutation = useSendMessage();
   const sendMessageWithFileMutation = useSendMessageWithFile();
   const startDirectChatMutation = useStartDirectChat();
   const markChatReadMutation = useMarkChatRead();
+
+  // A customer portal chat is answered in the Inbox. For anyone who can open the Inbox the server answers a by-id call
+  // on one with a 409 naming the Inbox conversation: follow it, REPLACING this entry so Back never loops here. This is
+  // what keeps old notifications and bookmarks (/chat?conversation=<id>) landing in the right place. Homeworkers and
+  // referral agents are never told this, so their page below is unchanged.
+  const [, setLocation] = useLocation();
+  const movedHref =
+    inboxHrefForMovedChat(messagesError) ??
+    inboxHrefForMovedChat(sendMessageMutation.error) ??
+    inboxHrefForMovedChat(sendMessageWithFileMutation.error) ??
+    inboxHrefForMovedChat(markChatReadMutation.error);
+  useEffect(() => {
+    if (movedHref) setLocation(movedHref, { replace: true });
+  }, [movedHref, setLocation]);
 
   const currentUserId = currentUser?.id;
 

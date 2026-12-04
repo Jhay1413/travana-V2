@@ -6,14 +6,14 @@ import { apiCreateClient, apiCreateEnquiry, dataOf, dbClient, signIn, uniqueSurn
 import { expect, expectLoginOk, expectToast, test } from "../helpers/fixtures";
 import { queryRows, seedAgency, seedDealsAgency, seedMember, unique } from "../helpers/seed";
 
-/** Opens the New Client drawer from the header + menu, on the /clients page. */
-async function openNewClientDrawer(page: Page) {
+/** Opens the New Client dialog from the header + menu, on the /clients page. */
+async function openNewClientDialog(page: Page) {
   await page.goto("/clients");
   await page.getByTestId("button-primary-action").click();
   await page.getByTestId("button-primary-action-client").click();
-  const drawer = page.getByTestId("client-create-drawer");
-  await expect(drawer).toBeVisible();
-  return drawer;
+  const dialog = page.getByTestId("dialog-new-client");
+  await expect(dialog).toBeVisible();
+  return dialog;
 }
 
 async function fillRequired(page: Page, last: string, phone = "07700900222") {
@@ -51,20 +51,20 @@ test.describe("clients", () => {
     expect(address.y).toBeGreaterThan(ref.y + ref.height - 2);
   });
 
-  test("creates a client through the New Client drawer and lands on their page with the saved details", async ({ page }) => {
+  test("creates a client through the New Client dialog and lands on their page with the saved details", async ({ page }) => {
     const agency = await seedDealsAgency();
     const agentId = await signIn(page, agency.agentEmail);
     const last = uniqueSurname();
     const email = `${unique("n")}@e2e.test`;
 
-    await openNewClientDrawer(page);
-    await expect(page.getByTestId("form-drawer-submit")).toBeDisabled();
+    await openNewClientDialog(page);
+    await expect(page.getByTestId("button-save-client")).toBeDisabled();
     await chooseOption(page, page.getByTestId("select-title"), "Ms");
     await fillRequired(page, last);
     await page.getByTestId("input-email").fill(email);
     await chooseOption(page, page.getByTestId("select-client-type"), "Repeat Client");
-    await expect(page.getByTestId("form-drawer-submit")).toBeEnabled();
-    await page.getByTestId("form-drawer-submit").click();
+    await expect(page.getByTestId("button-save-client")).toBeEnabled();
+    await page.getByTestId("button-save-client").click();
 
     await expect(page).toHaveURL(/\/clients\/[0-9a-f-]{36}$/);
     await expect(page.getByTestId("client-center-header")).toContainText(`Nina ${last}`);
@@ -85,16 +85,57 @@ test.describe("clients", () => {
     });
   });
 
-  test("Create Client stays disabled, with a hint, until first name, last name and phone are all filled; nothing is saved", async ({ page }) => {
+  test("the New Client dialog has the same Date of birth field as Edit; a client created with one shows it in the Edit dialog and is stored", async ({ page }) => {
     const agency = await seedDealsAgency();
     await signIn(page, agency.agentEmail);
     const last = uniqueSurname();
-    await openNewClientDrawer(page);
 
-    const submit = page.getByTestId("form-drawer-submit");
-    const hint = page.getByText("Enter a first name, last name and phone number to save.");
+    const dialog = await openNewClientDialog(page);
+    await expect(dialog.getByLabel("Date of birth")).toBeVisible();
+    await expect(dialog.getByTestId("input-dob")).toHaveAttribute("type", "date");
+    await fillRequired(page, last);
+    await dialog.getByTestId("input-dob").fill("1985-03-09");
+    await page.getByTestId("button-save-client").click();
+
+    await expect(page).toHaveURL(/\/clients\/[0-9a-f-]{36}$/);
+    await expect(page.getByTestId("client-center-header")).toContainText(`Nina ${last}`);
+    const id = page.url().split("/").pop()!;
+    expect((await dbClient(id)).DOB).toBe("1985-03-09");
+
+    await page.getByTestId("client-index-more").click();
+    await page.getByTestId("client-index-menu-edit").click();
+    const edit = page.getByTestId("dialog-edit-client");
+    await expect(edit.getByLabel("Date of birth")).toHaveValue("1985-03-09");
+  });
+
+  test("a client created without a date of birth saves fine and has no date of birth", async ({ page }) => {
+    const agency = await seedDealsAgency();
+    await signIn(page, agency.agentEmail);
+    const last = uniqueSurname();
+
+    await openNewClientDialog(page);
+    await fillRequired(page, last);
+    await expect(page.getByTestId("input-dob")).toHaveValue("");
+    await expect(page.getByTestId("button-save-client")).toBeEnabled();
+    await page.getByTestId("button-save-client").click();
+
+    await expect(page).toHaveURL(/\/clients\/[0-9a-f-]{36}$/);
+    const id = page.url().split("/").pop()!;
+    expect((await dbClient(id)).DOB).toBeNull();
+
+    await page.getByTestId("client-index-more").click();
+    await page.getByTestId("client-index-menu-edit").click();
+    await expect(page.getByTestId("dialog-edit-client").getByLabel("Date of birth")).toHaveValue("");
+  });
+
+  test("Create client stays disabled until first name, last name and phone are all filled; nothing is saved", async ({ page }) => {
+    const agency = await seedDealsAgency();
+    await signIn(page, agency.agentEmail);
+    const last = uniqueSurname();
+    await openNewClientDialog(page);
+
+    const submit = page.getByTestId("button-save-client");
     await expect(submit).toBeDisabled();
-    await expect(hint).toBeVisible();
 
     await page.getByTestId("input-first-name").fill("Nina");
     await page.getByTestId("input-last-name").fill(last);
@@ -103,7 +144,6 @@ test.describe("clients", () => {
     await expect(submit).toBeEnabled();
     await page.getByTestId("input-phone").fill("");
     await expect(submit).toBeDisabled();
-    await expect(hint).toBeVisible();
 
     expect(await queryRows(`select id from client_table where surename = $1`, [last])).toHaveLength(0);
   });
@@ -112,11 +152,11 @@ test.describe("clients", () => {
     const agency = await seedDealsAgency();
     await signIn(page, agency.agentEmail);
     const last = uniqueSurname();
-    await openNewClientDrawer(page);
+    await openNewClientDialog(page);
     await page.getByTestId("input-first-name").fill("Nina");
     await page.getByTestId("input-last-name").fill(last);
 
-    const submit = page.getByTestId("form-drawer-submit");
+    const submit = page.getByTestId("button-save-client");
     const error = page.getByTestId("error-phone");
     await page.getByTestId("input-phone").fill("1".repeat(30));
     await expect(error).toHaveText(PHONE_ERROR_MESSAGE);
@@ -222,20 +262,125 @@ test.describe("clients", () => {
     expect(await queryRows(`select id from client_table where surename = $1`, [last])).toHaveLength(0);
   });
 
-  test("closing the drawer saves nothing and a reopened drawer is empty", async ({ page }) => {
+  test("cancelling the dialog saves nothing and a reopened dialog is empty", async ({ page }) => {
     const agency = await seedDealsAgency();
     await signIn(page, agency.agentEmail);
     const last = uniqueSurname();
-    await openNewClientDrawer(page);
+    await openNewClientDialog(page);
     await fillRequired(page, last);
-    await page.getByTestId("form-drawer-close").click();
-    await expect(page.getByTestId("client-create-drawer")).toBeHidden();
+    await page.getByTestId("dialog-new-client").getByRole("button", { name: "Cancel" }).click();
+    await expect(page.getByTestId("dialog-new-client")).toBeHidden();
     expect(await queryRows(`select id from client_table where surename = $1`, [last])).toHaveLength(0);
 
     await page.getByTestId("button-primary-action").click();
     await page.getByTestId("button-primary-action-client").click();
     await expect(page.getByTestId("input-first-name")).toHaveValue("");
     await expect(page.getByTestId("input-phone")).toHaveValue("");
+  });
+
+  test("the New Client dialog opens from the All clients page Add Client button and from the header + menu, with every address field visible without expanding anything", async ({ page }) => {
+    const agency = await seedDealsAgency();
+    await signIn(page, agency.agentEmail);
+    const addressFields = ["input-postcode-search", "button-lookup-postcode", "input-house-number", "input-street", "input-city", "input-postcode", "input-country"];
+
+    await page.goto("/clients/all");
+    await page.getByTestId("button-add-client").click();
+    const dialog = page.getByTestId("dialog-new-client");
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByRole("heading", { name: "New client" })).toBeVisible();
+    for (const id of addressFields) await expect(dialog.getByTestId(id), id).toBeVisible();
+    await expect(page.getByTestId("button-toggle-address")).toHaveCount(0);
+    await expect(dialog.getByRole("button", { name: "Create client" })).toBeVisible();
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await expect(dialog).toBeHidden();
+
+    await page.goto("/pipeline");
+    await page.getByTestId("button-primary-action").click();
+    await page.getByTestId("button-primary-action-client").click();
+    await expect(dialog).toBeVisible();
+    for (const id of addressFields) await expect(dialog.getByTestId(id), id).toBeVisible();
+  });
+
+  test("creating a client from the header + menu on another page lands on the new client's page", async ({ page }) => {
+    const agency = await seedDealsAgency();
+    await signIn(page, agency.agentEmail);
+    const last = uniqueSurname();
+    await page.goto("/pipeline");
+    await page.getByTestId("button-primary-action").click();
+    await page.getByTestId("button-primary-action-client").click();
+    await expect(page.getByTestId("dialog-new-client")).toBeVisible();
+    await fillRequired(page, last);
+    await page.getByTestId("button-save-client").click();
+    await expect(page).toHaveURL(/\/clients\/[0-9a-f-]{36}$/);
+    await expect(page.getByTestId("client-center-header")).toContainText(`Nina ${last}`);
+    await expect(page.getByTestId("dialog-new-client")).toBeHidden();
+  });
+
+  test("at 360px wide every field and both footer buttons are reachable by scrolling inside the dialog, and nothing overlaps the footer buttons", async ({ page }) => {
+    const agency = await seedDealsAgency();
+    await signIn(page, agency.agentEmail);
+    await page.setViewportSize({ width: 360, height: 640 });
+    const dialog = await openNewClientDialog(page);
+
+    const box = async (loc: import("@playwright/test").Locator) => (await loc.boundingBox())!;
+    const ids = [
+      "select-client-type", "select-title", "input-first-name", "input-last-name", "input-phone", "input-email",
+      "input-postcode-search", "button-lookup-postcode", "input-house-number", "input-street", "input-city", "input-postcode", "input-country",
+    ];
+    // The dialog never exceeds the screen.
+    // Wait for the open animation to finish (the box stops moving) before measuring.
+    let previous = "";
+    await expect
+      .poll(async () => {
+        const now = JSON.stringify(await box(dialog));
+        const settled = now === previous;
+        previous = now;
+        return settled;
+      }, { intervals: [120] })
+      .toBe(true);
+    const frame = await box(dialog);
+    expect(frame.x).toBeGreaterThanOrEqual(0);
+    expect(frame.x + frame.width).toBeLessThanOrEqual(360);
+    expect(frame.y + frame.height).toBeLessThanOrEqual(640);
+
+    for (const id of ids) {
+      const el = dialog.getByTestId(id);
+      await el.scrollIntoViewIfNeeded();
+      await expect(el, id).toBeInViewport({ ratio: 1 });
+      const b = await box(el);
+      const d = await box(dialog);
+      expect(b.x, id).toBeGreaterThanOrEqual(d.x);
+      expect(b.x + b.width, id).toBeLessThanOrEqual(d.x + d.width + 0.5);
+      // The element is what is on top at its centre (not hidden behind the dialog's footer or another control).
+      const onTop = await el.evaluate((node) => {
+        const r = node.getBoundingClientRect();
+        const top = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+        // A disabled button has pointer-events off, so the point resolves to whatever is behind it: accept its own row then.
+        const owner = (node as HTMLButtonElement).disabled ? node.parentElement! : node;
+        return !!top && owner.contains(top);
+      });
+      expect(onTop, `${id} is covered`).toBe(true);
+    }
+
+    // Both footer buttons are reachable at the bottom, inside the dialog and the screen, and cover no field.
+    const cancel = dialog.getByRole("button", { name: "Cancel" });
+    const save = dialog.getByTestId("button-save-client");
+    await save.scrollIntoViewIfNeeded();
+    await expect(cancel).toBeInViewport({ ratio: 1 });
+    await expect(save).toBeInViewport({ ratio: 1 });
+    const [c, sv, d] = [await box(cancel), await box(save), await box(dialog)];
+    for (const b of [c, sv]) {
+      expect(b.x).toBeGreaterThanOrEqual(d.x);
+      expect(b.x + b.width).toBeLessThanOrEqual(d.x + d.width + 0.5);
+      expect(b.y + b.height).toBeLessThanOrEqual(d.y + d.height + 0.5);
+    }
+    const intersects = (a: { x: number; y: number; width: number; height: number }, b: typeof a) =>
+      a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+    expect(intersects(c, sv), "Cancel and Create client overlap").toBe(false);
+    for (const id of ids) expect(intersects(await box(dialog.getByTestId(id)), c) || intersects(await box(dialog.getByTestId(id)), sv), `${id} overlaps a footer button`).toBe(false);
+
+    // It is the dialog that scrolls, not the page behind it.
+    expect(await dialog.evaluate((n) => n.scrollHeight > n.clientHeight)).toBe(true);
   });
 
   test("postcode lookup fills city, country and postcode from the (fake) postcode service, and says when a postcode is unknown", async ({
@@ -245,10 +390,9 @@ test.describe("clients", () => {
     const agency = await seedDealsAgency();
     await signIn(page, agency.agentEmail);
     const last = uniqueSurname();
-    await openNewClientDrawer(page);
+    await openNewClientDialog(page);
     await fillRequired(page, last);
 
-    await page.getByTestId("drawer-section-client-address").getByRole("button", { name: "Expand section" }).click();
     await page.getByTestId("input-postcode-search").fill("zz9 9zz");
     await page.getByTestId("button-lookup-postcode").click();
     await expect(page.getByText("Postcode not found. Please enter address manually.")).toBeVisible();
@@ -264,7 +408,7 @@ test.describe("clients", () => {
 
     await page.getByTestId("input-house-number").fill("12");
     await page.getByTestId("input-street").fill("Grey Street");
-    await page.getByTestId("form-drawer-submit").click();
+    await page.getByTestId("button-save-client").click();
     await expect(page).toHaveURL(/\/clients\/[0-9a-f-]{36}$/);
 
     const row = await dbClient(page.url().split("/").pop()!);
@@ -282,8 +426,7 @@ test.describe("clients", () => {
   test("the postcode Find button is disabled while the search box is empty", async ({ page }) => {
     const agency = await seedDealsAgency();
     await signIn(page, agency.agentEmail);
-    await openNewClientDrawer(page);
-    await page.getByTestId("drawer-section-client-address").getByRole("button", { name: "Expand section" }).click();
+    await openNewClientDialog(page);
     await expect(page.getByTestId("button-lookup-postcode")).toBeDisabled();
     await page.getByTestId("input-postcode-search").fill("NE1 4ST");
     await expect(page.getByTestId("button-lookup-postcode")).toBeEnabled();

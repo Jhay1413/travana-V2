@@ -8,6 +8,15 @@
  */
 export const API_V2 = "/api/v2";
 
+/** Social posts that have no quote ("General posts"). */
+export const SOCIAL_POST_ENDPOINTS = {
+  create: `${API_V2}/social-posts`,
+  generalList: `${API_V2}/social-posts/general`,
+  generalStatusCounts: `${API_V2}/social-posts/general/status-counts`,
+  generalPresign: `${API_V2}/social-posts/general/uploads/presign`,
+  remove: (id: string) => `${API_V2}/social-posts/${encodeURIComponent(id)}`,
+} as const;
+
 export const ORGANIZATION_OVERVIEW_ENDPOINTS = {
   stats: `${API_V2}/organization-overview/stats`,
   agentsPerformance: `${API_V2}/organization-overview/agents-performance`,
@@ -109,5 +118,28 @@ export const QUOTE_SHARE_ENDPOINTS = {
   sendWhatsapp: (quoteId: string) => `${API_V2}/quote-share/${quoteId}/send-whatsapp`,
 } as const;
 
+/** Public "I'm interested" on a shared quote link (no sign-in; records the customer's accepted action once). */
+export const PUBLIC_QUOTE_INTERESTED_ENDPOINT = (token: string) => `/api/public/quote/${encodeURIComponent(token)}/interested`;
+
 /** Staff-only preview of the public quote page for a share token (any state, never records a view). */
 export const QUOTE_PREVIEW_ENDPOINT = (token: string) => `${API_V2}/quotes/preview/${encodeURIComponent(token)}`;
+
+/**
+ * Customer-portal chats as a "Portal" channel in the staff Inbox. The conversation id is "portal:<clientId>" and is
+ * percent-encoded in the path. These never go through the SendSeven-backed /conversations or /messages endpoints.
+ */
+const PORTAL_CONVERSATIONS_BASE = `${API_V2}/portal-conversations`;
+export const PORTAL_CONVERSATION_ENDPOINTS = {
+  list: PORTAL_CONVERSATIONS_BASE,
+  badgeCounts: `${PORTAL_CONVERSATIONS_BASE}/badge-counts`,
+  byId: (id: string) => `${PORTAL_CONVERSATIONS_BASE}/${encodeURIComponent(id)}`,
+  messages: (id: string) => `${PORTAL_CONVERSATIONS_BASE}/${encodeURIComponent(id)}/messages`,
+  read: (id: string) => `${PORTAL_CONVERSATIONS_BASE}/${encodeURIComponent(id)}/read`,
+  unread: (id: string) => `${PORTAL_CONVERSATIONS_BASE}/${encodeURIComponent(id)}/unread`,
+  assign: (id: string, userId: string) => `${PORTAL_CONVERSATIONS_BASE}/${encodeURIComponent(id)}/assign/${encodeURIComponent(userId)}`,
+  assignment: (id: string) => `${PORTAL_CONVERSATIONS_BASE}/${encodeURIComponent(id)}/assign`,
+  snooze: (id: string) => `${PORTAL_CONVERSATIONS_BASE}/${encodeURIComponent(id)}/snooze`,
+  close: (id: string) => `${PORTAL_CONVERSATIONS_BASE}/${encodeURIComponent(id)}/close`,
+  reopen: (id: string) => `${PORTAL_CONVERSATIONS_BASE}/${encodeURIComponent(id)}/reopen`,
+  type: (id: string) => `${PORTAL_CONVERSATIONS_BASE}/${encodeURIComponent(id)}/type`,
+} as const;

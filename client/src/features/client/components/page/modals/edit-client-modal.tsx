@@ -1,13 +1,5 @@
-import { Loader2 } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import type { ClientEditForm } from "@/features/client/components/hooks/use-client-edit-form";
-
-import { PHONE_INPUT_MAX_LENGTH } from "@shared/phone";
-import { PASSENGER_TITLES as TITLES } from "@/features/client/lib/client-passengers";
+import { CLIENT_TITLES, ClientFormDialog, ClientFormField, ClientSelectField } from "./client-form-dialog";
 
 interface FieldDef {
   key: keyof ClientEditForm;
@@ -49,66 +41,43 @@ export function EditClientModal({ open, onOpenChange, form, setForm, onSave, isP
   const canSave = !!form.firstName.trim() && !!form.surename.trim() && !!form.phoneNumber.trim() && !phoneError;
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[90vh] max-w-[600px] overflow-y-auto rounded-2xl" data-testid="dialog-edit-client">
-        <DialogHeader>
-          <DialogTitle>Edit client details</DialogTitle>
-          <DialogDescription>These show on quotes, the portal and in the Inbox.</DialogDescription>
-        </DialogHeader>
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (canSave) onSave();
-          }}
-          noValidate
-          className="grid gap-4"
-        >
-          <div className="grid grid-cols-2 gap-x-4 gap-y-3.5">
-            <div className="grid gap-1.5">
-              <Label htmlFor="edit-client-title">Title</Label>
-              <Select value={form.title || undefined} onValueChange={(v) => setForm({ ...form, title: v })}>
-                <SelectTrigger id="edit-client-title" data-testid="select-title">
-                  <SelectValue placeholder="Select title" />
-                </SelectTrigger>
-                <SelectContent>
-                  {TITLES.map((t) => (
-                    <SelectItem key={t} value={t}>
-                      {t}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <span aria-hidden />
-            {FIELDS.map((f) => (
-              <div key={f.key} className={f.span === 2 ? "col-span-2 grid gap-1.5" : "grid gap-1.5"}>
-                <Label htmlFor={`edit-client-${f.key}`}>{f.label}</Label>
-                <Input
-                  id={`edit-client-${f.key}`}
-                  type={f.type}
-                  value={form[f.key]}
-                  onChange={(e) => setForm({ ...form, [f.key]: e.target.value })}
-                  maxLength={f.key === "phoneNumber" ? PHONE_INPUT_MAX_LENGTH : undefined}
-                  aria-invalid={f.key === "phoneNumber" && !!phoneError}
-                  data-testid={`input-edit-${f.key}`}
-                />
-                {f.key === "phoneNumber" && phoneError && (
-                  <p className="text-xs text-destructive" data-testid="error-edit-phone">{phoneError}</p>
-                )}
-              </div>
-            ))}
-          </div>
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-              Cancel
-            </Button>
-            <Button type="submit" disabled={!canSave || isPending} data-testid="button-save-client">
-              {isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-              Save changes
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+    <ClientFormDialog
+      open={open}
+      onOpenChange={onOpenChange}
+      title="Edit client details"
+      description="These show on quotes, the portal and in the Inbox."
+      submitLabel="Save changes"
+      canSave={canSave}
+      isPending={isPending}
+      onSubmit={onSave}
+      data-testid="dialog-edit-client"
+      submitTestId="button-save-client"
+    >
+      <ClientSelectField
+        id="edit-client-title"
+        label="Title"
+        value={form.title}
+        onChange={(v) => setForm({ ...form, title: v })}
+        options={CLIENT_TITLES}
+        placeholder="Select title"
+        testId="select-title"
+      />
+      <span aria-hidden />
+      {FIELDS.map((f) => (
+        <ClientFormField
+          key={f.key}
+          id={`edit-client-${f.key}`}
+          label={f.label}
+          type={f.type}
+          span={f.span}
+          value={form[f.key]}
+          onChange={(v) => setForm({ ...form, [f.key]: v })}
+          testId={`input-edit-${f.key}`}
+          isPhone={f.key === "phoneNumber"}
+          phoneError={phoneError}
+          phoneErrorTestId="error-edit-phone"
+        />
+      ))}
+    </ClientFormDialog>
   );
 }

@@ -14,8 +14,9 @@ import {
   LEGACY_DEFAULT_ACCOUNT_ID,
 } from "../../utils/only-socials";
 import { socialSettingsService } from "../social-settings/social-settings.service";
-import { isStoredProxyUrl, publicImageKeyFromStoredUrl, presignImageKey } from "../../utils/image-storage";
+import { isStoredProxyUrl, publicImageKeyFromStoredUrl, presignImageKey, s3KeyFromStoredUrl, SOCIAL_MEDIA_KEY_PREFIX } from "../../utils/image-storage";
 import { autoUpscaleService } from "../image-upscale/auto-upscale.service";
+import { quoteImageService } from "../quote/quote-image.service";
 import { aiEmbeddingsService } from "../ai-embeddings/ai-embeddings.service";
 import { buildDealEmbeddingText, buildDealEmbeddingMetadata } from "./deal-embedding";
 import type { OnlySocialsTarget, TravelDeal } from "@shared/schema";
@@ -28,8 +29,15 @@ import type {
   UpdateSocialPostInput,
   OrgSocialContact,
   OrganizationBranding,
+  CreateGeneralPostInput,
+  GeneralPostFilters,
+  GeneralPostListItem,
+  GeneralPostListRow,
+  GeneralPostPage,
+  GeneralPostStatus,
+  GeneralPostStatusCounts,
 } from "./social-post.types";
-import type { Scope } from "../../utils/scope";
+import { hasAnyRole, holdsHomeworkerRole, type Scope } from "../../utils/scope";
 import { assertOrderTokens, buildMediaSlots, type MediaSlot } from "./media-order";
 
 type ScopeOrTrusted = Scope | { orgId: null };
@@ -50,12 +58,17 @@ export interface SchedulePostResult {
 // quote.service#syncFreeQuoteEmbedding): a schedule/reschedule/edit must never
 // fail because embedding did. Skips silently when the quote's transaction has
 // no org — ai_embeddings rows must be org-scoped.
-function syncDealEmbedding(deal: TravelDeal): void {
+function syncDealEmbedding(deal: TravelDeal | undefined): void {
+  // A deal that vanished meanwhile has nothing to embed. A general post (no quote) is not a bookable deal: it
+  // never becomes AI/SendSeven "deal" memory.
+  if (!deal) return;
+  const quoteId = deal.quote_id;
+  if (!quoteId) return;
   void (async () => {
     try {
       const [orgId, hotelName] = await Promise.all([
-        socialPostRepository.findOrgIdForQuote(deal.quote_id),
-        socialPostRepository.findPrimaryAccommodationNameForQuote(deal.quote_id),
+        socialPostRepository.findOrgIdForQuote(quoteId),
+        socialPostRepository.findPrimaryAccommodationNameForQuote(quoteId),
       ]);
       if (!orgId) return;
       await aiEmbeddingsService.syncSource({
@@ -75,6 +88,11 @@ function syncDealEmbedding(deal: TravelDeal): void {
 // org can't be resolved — an unscheduled deal must not linger as AI context.
 function removeDealEmbedding(dealId: string): void {
   void aiEmbeddingsService.removeSourceById("deal", dealId);
+}
+
+/** The post's cover: the first ticked photo of its list. */
+function firstSelectedUrl(images: readonly { url: string; selected: boolean }[]): string | null {
+  return images.find((image) => image.selected)?.url ?? null;
 }
 
 function effectiveOrgId(scope: ScopeOrTrusted): string | null {
@@ -328,11 +346,73 @@ async function assertDealInScope(dealId: string, scope: ScopeOrTrusted): Promise
   if (!row || row.orgId !== orgId) {
     throw new AppError("Travel deal not found", 404);
   }
+  // A general post has no quote: agency, shop and the homeworker partition are checked on its own columns.
+  if (!deal.quote_id) {
+    if (!(await socialPostRepository.findGeneralInScope(dealId, scope))) throw new AppError("Travel deal not found", 404);
+    return deal;
+  }
   // A deal inherits the shop/homeworker partition of the quote it was made from.
   if (deal.quote_id && !(await socialPostRepository.quoteBelongsToOrg(deal.quote_id, orgId, scope))) {
     throw new AppError("Travel deal not found", 404);
   }
   return deal;
+}
+
+/** Roles that may create and upload for general posts: the ones who run the social board. */
+const GENERAL_POST_ROLES = ["platform_admin", "org_admin", "branch_manager", "agent", "social_media_manager"] as const;
+
+/** The agency (and shop) a new general post is stamped with; fails closed when the caller has none. */
+export function assertCanCreateGeneralPost(scope: ScopeOrTrusted): Scope {
+  if (scope.orgId === null || !(scope as Scope).orgId) throw new AppError("An agency is required to create a general post", 403);
+  const s = scope as Scope;
+  if (holdsHomeworkerRole(s) || !hasAnyRole(s.orgRoles?.length ? s.orgRoles : [s.orgRole], [...GENERAL_POST_ROLES])) {
+    throw new AppError("You do not have permission to create general posts", 403);
+  }
+  // Same fail-closed rule as the board: an agent or branch manager with no shop could never see the post again.
+  if ((s.orgRole === "agent" || s.orgRole === "branch_manager") && !s.branchId) {
+    throw new AppError("You need to belong to a shop to create a general post", 403);
+  }
+  return s;
+}
+
+/**
+ * Every stored upload ("social-media/<orgId>/...") a post is given (draft photo list, schedule/reschedule image
+ * urls) must belong to the post's OWN agency: the resolved org (COALESCE of the row's org and its quote's
+ * transaction org), so quote-backed posts are covered too. Other urls and prefixes are not touched here.
+ */
+async function assertStoredImagesBelongToDealOrg(deal: TravelDeal, urls: readonly string[]): Promise<void> {
+  const keys = urls
+    .map((url) => s3KeyFromStoredUrl(url))
+    .filter((key): key is string => key !== null && key.startsWith(SOCIAL_MEDIA_KEY_PREFIX));
+  if (keys.length === 0) return;
+  const orgId = deal.org_id ?? (await socialPostRepository.findByIdWithOrg(deal.id))?.orgId ?? null;
+  if (!orgId || keys.some((key) => !key.startsWith(`${SOCIAL_MEDIA_KEY_PREFIX}${orgId}/`))) {
+    throw new AppError("Invalid image", 400);
+  }
+}
+
+/** The row vanished (deleted) while the post was being scheduled: take down the OnlySocials post just made. */
+async function discardOrphanedOnlySocialsPost(onlySocialsId: string): Promise<AppError> {
+  try {
+    await deleteOnlySocialsPost(onlySocialsId);
+  } catch (err) {
+    console.error(`[SocialPost] could not remove orphaned OnlySocials post ${onlySocialsId}:`, err);
+  }
+  return new AppError("This post was deleted while it was being scheduled, so nothing was published", 409);
+}
+
+/** Derived status of a general post: scheduled while its time has not passed, posted once it has (or it has no time). */
+export function deriveGeneralStatus(row: Pick<GeneralPostListRow, "onlySocialsId" | "postSchedule">, now: Date = new Date()): GeneralPostStatus {
+  if (!row.onlySocialsId) return "draft";
+  return row.postSchedule && row.postSchedule.getTime() >= now.getTime() ? "scheduled" : "posted";
+}
+
+/** A general post starts blank, so an empty one (no text, no photo) must not reach OnlySocials. */
+function assertGeneralPostHasContent(deal: TravelDeal, sentBody: string, imageCount: number): void {
+  if (deal.quote_id) return;
+  if (imageCount < 1 && onlySocialsPlainLength(sentBody) === 0) {
+    throw new AppError("Add some text or a photo before scheduling this post", 400);
+  }
 }
 
 function getOpenAI(): OpenAI {
@@ -539,6 +619,10 @@ export interface GeneratePostParams {
 export const socialPostService = {
   async generatePost(params: GeneratePostParams, scope: ScopeOrTrusted): Promise<TravelDeal> {
     await assertQuoteInScope(params.quoteId, scope);
+    // Only reachable by callers with no agency filter (trusted, platform admin): the id is a general post, not a quote.
+    if (await socialPostRepository.isGeneralPostId(params.quoteId)) {
+      throw new AppError("A general post has no quote to generate from", 400);
+    }
     // Usage-metering context — null for platform_admin/trusted callers (no
     // org to attribute the spend to), in which case callOpenAI just skips
     // recording.
@@ -673,9 +757,39 @@ NOTE: Use HTML <br> tags between each line. Return ONLY the summary text.`,
     // Regenerating must not create a second deal for the quote: refresh the
     // generated fields on the existing row, leaving onlySocialsId/postSchedule alone.
     const existing = await socialPostRepository.findByQuoteId(quoteId);
-    if (existing) return await socialPostRepository.update(existing.id, generated);
+    if (existing) {
+      const refreshed = await socialPostRepository.update(existing.id, generated);
+      if (!refreshed) throw new AppError("Travel deal not found", 404);
+      return refreshed;
+    }
 
     return await socialPostRepository.create({ quote_id: quoteId, ...generated });
+  },
+
+  /** A blank social post with no quote, stamped with the creator's agency, shop and id. Never AI-generated. */
+  async createGeneralPost(scope: ScopeOrTrusted, input: CreateGeneralPostInput): Promise<TravelDeal> {
+    const s = assertCanCreateGeneralPost(scope);
+    return socialPostRepository.createGeneral({
+      title: input.title?.trim() ?? "",
+      post: input.post ? toOnlySocialsBody(input.post) : "",
+      orgId: s.orgId,
+      branchId: s.branchId ?? null,
+      createdBy: s.userId ?? null,
+    });
+  },
+
+  async listGeneralPosts(filters: GeneralPostFilters, scope: ScopeOrTrusted): Promise<GeneralPostPage> {
+    const { rows, total } = await socialPostRepository.findGeneralPaginated(filters, scope);
+    const now = new Date();
+    const items: GeneralPostListItem[] = rows.map((row) => ({ ...row, isGeneralPost: true, status: deriveGeneralStatus(row, now) }));
+    return { items, page: filters.page, limit: filters.limit, total, hasMore: (filters.page + 1) * filters.limit < total };
+  },
+
+  async getGeneralPostStatusCounts(
+    filters: Pick<GeneralPostFilters, "search" | "from" | "to">,
+    scope: ScopeOrTrusted,
+  ): Promise<GeneralPostStatusCounts> {
+    return socialPostRepository.countGeneralByStatus(filters, scope);
   },
 
   async getTravelDealByQuoteId(quoteId: string, scope: ScopeOrTrusted): Promise<TravelDeal | null> {
@@ -687,8 +801,27 @@ NOTE: Use HTML <br> tags between each line. Return ONLY the summary text.`,
   async updateTravelDeal(id: string, data: UpdateSocialPostInput, scope: ScopeOrTrusted): Promise<TravelDeal> {
     const deal = await assertDealInScope(id, scope);
     // Explicit allow-list: never forward request keys (onlySocialsId, quote_id, postSchedule...) to the repository.
-    const payload: Partial<Pick<TravelDeal, "post" | "only_socials_targets">> = {};
+    const payload: Partial<Pick<TravelDeal, "title" | "post" | "only_socials_targets" | "post_images">> = {};
     if (typeof data.post === "string") payload.post = toOnlySocialsBody(data.post);
+    // The internal card name exists only on general posts; a quote-backed post's title is generated, not edited.
+    if (data.title !== undefined) {
+      if (deal.quote_id) throw new AppError("Only a general post has an internal name", 400);
+      payload.title = data.title.trim();
+    }
+    // The photo list is local only: it never touches OnlySocials media (a scheduled post's media changes at reschedule).
+    if (data.postImages !== undefined) await assertStoredImagesBelongToDealOrg(deal, data.postImages.map((i) => i.url));
+    if (data.postImages !== undefined) payload.post_images = data.postImages.map((i) => ({ url: i.url, selected: i.selected }));
+    // Swapping the post's cover (first ticked photo) also swaps the quote's cover. Done before the post is saved,
+    // so a REFUSED write (403/404) leaves nothing saved; a failure after it (OnlySocials push, accounts) keeps the
+    // swap, which is harmless and repeatable. It only counts as a swap when the editor says which cover it loaded
+    // with and the new one differs: a save that did not touch the cover (or an older client that sends no baseline)
+    // never moves the quote's cover, even if the quote's own photos or cover changed meanwhile.
+    if (payload.post_images && deal.quote_id && data.postImagesBaselineCover !== undefined) {
+      const newCover = firstSelectedUrl(payload.post_images);
+      if (newCover && newCover !== data.postImagesBaselineCover) {
+        await quoteImageService.setCoverByUrl(deal.quote_id, newCover, scope);
+      }
+    }
     // A post still waiting to go out is changed on OnlySocials FIRST (same date/time, accounts and media); the
     // local text is only saved once that succeeded, so the two never disagree. Posted/draft deals stay local-only.
     const pushedToOnlySocials =
@@ -715,6 +848,7 @@ NOTE: Use HTML <br> tags between each line. Return ONLY the summary text.`,
       }
     }
     const updated = Object.keys(payload).length === 0 ? deal : await socialPostRepository.update(id, payload);
+    if (!updated) throw new AppError("Travel deal not found", 404);
     if (accountError) {
       const savedText = payload.post !== undefined;
       throw new AppError(
@@ -747,6 +881,8 @@ NOTE: Use HTML <br> tags between each line. Return ONLY the summary text.`,
     const sentBody = toOnlySocialsBody(deal.post);
     // Cheap Instagram checks BEFORE any paid upscale or upload; the post-check below still catches dropped uploads.
     assertInstagramRules(targets, existingImageIds.length + newFiles.length + imageUrls.length, sentBody);
+    assertGeneralPostHasContent(deal, sentBody, existingImageIds.length + newFiles.length + imageUrls.length);
+    await assertStoredImagesBelongToDealOrg(deal, imageUrls);
 
     // Never blocks or fails the schedule: unusable images fall back to the original.
     const tUpscale = Date.now();
@@ -777,6 +913,7 @@ NOTE: Use HTML <br> tags between each line. Return ONLY the summary text.`,
       only_socials_targets: toStoredTargets(targets),
       postSchedule: new Date(postSchedule),
     });
+    if (!updated) throw await discardOrphanedOnlySocialsPost(result.uuid);
     console.log(`[SocialPost][timing] db update: ${Date.now() - tDb}ms`);
     console.log(`[SocialPost][timing] schedulePost DONE id=${id} total=${Date.now() - t0}ms`);
     syncDealEmbedding(updated);
@@ -809,6 +946,8 @@ NOTE: Use HTML <br> tags between each line. Return ONLY the summary text.`,
     const targets = await resolveTargets(accountIds, deal, await dealOrgId(id, scope));
     const sentBody = toOnlySocialsBody(postContent);
     assertInstagramRules(targets, existingImageIds.length + newFiles.length + imageUrls.length, sentBody);
+    assertGeneralPostHasContent(deal, sentBody, existingImageIds.length + newFiles.length + imageUrls.length);
+    await assertStoredImagesBelongToDealOrg(deal, imageUrls);
 
     // Never blocks or fails the schedule: unusable images fall back to the original.
     const tUpscale = Date.now();
@@ -846,6 +985,7 @@ NOTE: Use HTML <br> tags between each line. Return ONLY the summary text.`,
       only_socials_targets: toStoredTargets(targets),
       postSchedule: new Date(newPostSchedule),
     });
+    if (!updated) throw await discardOrphanedOnlySocialsPost(deal.onlySocialsId);
     console.log(`[SocialPost][timing] db update: ${Date.now() - tDb}ms`);
     console.log(`[SocialPost][timing] reschedulePost DONE id=${id} total=${Date.now() - t0}ms`);
     syncDealEmbedding(updated);
@@ -866,8 +1006,22 @@ NOTE: Use HTML <br> tags between each line. Return ONLY the summary text.`,
       onlySocialsId: null,
       postSchedule: null,
     });
+    if (!updated) throw new AppError("Travel deal not found", 404);
     removeDealEmbedding(id);
     return updated;
+  },
+
+  /** Deletes a general post that is not on OnlySocials. A quote-backed post is never deleted here. */
+  async deleteGeneralPost(id: string, scope: ScopeOrTrusted): Promise<void> {
+    const deal = await assertDealInScope(id, scope);
+    if (deal.quote_id) throw new AppError("Only a general post can be deleted", 400);
+    if (deal.onlySocialsId) throw new AppError("This post is scheduled or posted. Unschedule it before deleting it", 400);
+    // Decided in SQL (still an unscheduled draft): a schedule that finished meanwhile must not be deleted underneath.
+    const removed = await socialPostRepository.deleteGeneral(id);
+    if (removed === 0) {
+      throw new AppError("This post is being scheduled or has just been scheduled, so it was not deleted. Refresh and try again", 409);
+    }
+    removeDealEmbedding(id);
   },
 
   async uploadMedia(files: Express.Multer.File[]): Promise<OnlySocialsMediaUploadResponse[]> {

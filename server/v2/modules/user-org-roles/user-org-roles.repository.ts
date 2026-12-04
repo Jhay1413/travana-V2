@@ -63,6 +63,11 @@ export const userOrgRolesRepository = {
     return findUserIdsByRole(SALES_AGENT_ROLE, opts);
   },
 
+  /** User IDs of everyone holding the `referral_agent` role (junction or active branch membership). */
+  async findReferralAgentUserIds(opts?: { orgId?: string | null; branchId?: string | null }): Promise<string[]> {
+    return findUserIdsByRole("referral_agent", opts);
+  },
+
   /** User IDs of everyone holding the `homeworker` role (junction or active branch membership). */
   async findHomeworkerUserIds(opts?: { orgId?: string | null; branchId?: string | null }): Promise<string[]> {
     return findUserIdsByRole(HOMEWORKER_ROLE, opts);

@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { taskController } from "./task.controller";
 import { validate } from '../../middlewares/validation.middleware';
-import { createTaskSchema, updateTaskSchema, listForClientSchema } from './task.validator';
+import { createTaskSchema, updateTaskSchema, listForClientSchema, taskIdSchema } from './task.validator';
 import { blockReadOnlyClientWrites } from '../../middlewares/auth/block-read-only-roles';
 
 const router = Router();
@@ -13,6 +13,7 @@ router.get("/all-extended", taskController.listAllExtended);
 router.get("/", taskController.listByEntity);
 router.get("/for-client/:clientId", validate(listForClientSchema), taskController.listByClient);
 router.get("/user", taskController.listByUser);
+router.get("/:id", validate(taskIdSchema), taskController.getById);
 router.post("/", validate(createTaskSchema), taskController.create);
 router.put("/:id/toggle", taskController.toggleComplete);
 router.put("/:id", validate(updateTaskSchema), taskController.update);

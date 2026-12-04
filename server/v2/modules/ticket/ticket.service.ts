@@ -1,6 +1,6 @@
 import { ticketRepository, type TicketListMode } from "./ticket.repository";
 import { realtimeService } from "../../realtime/realtime.service";
-import { notificationRepository } from "../notification/notification.repository";
+import { notificationService } from "../notification/notification.service";
 import { branchMemberRepository } from "../branch-member/branch-member.repository";
 import { branchRepository } from "../branch/branch.repository";
 import { transactionRepository } from "../transaction/transaction.repository";
@@ -175,7 +175,7 @@ async function notifyTicketAssignee(ticket: Ticket, actingUserId: string | null 
   if (actingUserId && ticket.assignedTo === actingUserId) return;
 
   try {
-    await notificationRepository.create({
+    await notificationService.create({
       userId: ticket.assignedTo,
       type: "ticket_assigned",
       title: "Ticket assigned to you",

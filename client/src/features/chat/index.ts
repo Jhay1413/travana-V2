@@ -6,3 +6,4 @@ export * from "./types";
 export { chatApi } from "./api/chat.api";
 export * from "./api/use-chat-queries";
 export * from "./api/use-chat-mutations";
+export { inboxHrefForMovedChat } from "./lib/moved-portal-chat";

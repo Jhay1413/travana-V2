@@ -32,9 +32,20 @@ vi.mock("../config/database", () => ({ db: h.db }));
 vi.mock("../repositories/notification.repository", () => ({ notificationRepository: { create: vi.fn(async () => undefined) } }));
 vi.mock("./push-notification.service", () => ({ pushNotificationService: { sendToClient: vi.fn(async () => undefined) } }));
 vi.mock("../v2/utils/user-conditions", () => ({ notSuspendedOrBanned: () => undefined }));
+vi.mock("../v2/modules/notification/notification.service", () => ({ notificationService: { create: vi.fn(async () => undefined) } }));
+// Where each recipient lands is decided by the portal-inbox service (tested there); here it is a scripted answer.
+vi.mock("../v2/modules/portal-inbox/portal-inbox.service", () => ({
+  portalInboxService: {
+    notificationLinks: vi.fn(async (_org: string | null, _client: string, _conv: string, ids: string[]) =>
+      new Map(ids.map((id) => [id, id === "hw-1" ? "/chat?conversation=conv-1" : "/conversations?conversation=portal%3Ac1"])),
+    ),
+  },
+}));
 
 import { chatMessages, portalMessages } from "@shared/schema";
 import { bridgeAgentReplyToPortal, bridgePortalMessageToChat, chatContentForPortalMessage } from "./portal-chat-bridge";
+import { notificationService } from "../v2/modules/notification/notification.service";
+import { portalInboxService } from "../v2/modules/portal-inbox/portal-inbox.service";
 import { plainTextToHtml } from "../v2/utils/escape-html";
 import { richTextToPlainText } from "../v2/utils/rich-text-to-plain";
 
@@ -57,6 +68,27 @@ const storedChatContent = (): string => {
 beforeEach(() => {
   h.selects.length = 0;
   h.inserted.length = 0;
+});
+
+describe("who is told, and where the notification leads", () => {
+  it("each recipient's notification carries the link chosen for them (Inbox conversation, or Live Chat for a homeworker)", async () => {
+    h.selects.push(
+      [{ firstName: "Sam", surename: "Traveller" }], // client name
+      [{ orgId: "o1" }], // client org
+      [], // no owning agent: a group chat with the org's agents
+      [{ id: "agent-1" }, { id: "hw-1" }], // the org's active agents
+      [{ id: "conv-1" }], // existing conversation
+      [{ userId: "agent-1" }], // participants
+    );
+    vi.mocked(notificationService.create).mockClear();
+    await bridgePortalMessageToChat("c1", "Hello", false);
+    expect(portalInboxService.notificationLinks).toHaveBeenCalledWith("o1", "c1", "conv-1", ["agent-1", "hw-1"]);
+    const links = Object.fromEntries(vi.mocked(notificationService.create).mock.calls.map(([n]) => [n.userId, n.link]));
+    expect(links).toEqual({
+      "agent-1": "/conversations?conversation=portal%3Ac1",
+      "hw-1": "/chat?conversation=conv-1",
+    });
+  });
 });
 
 describe("customer text in the staff inbox", () => {
@@ -125,14 +157,31 @@ describe("an agent's reply as the customer reads it (plain text, never tags)", (
 
   it("is stored in portal_messages as that plain text, with the agent's name", async () => {
     h.selects.push([{ portalClientId: "c1" }]);
-    await bridgeAgentReplyToPortal("conv-1", "agent-1", "Ann", "<p>Your <b>quote</b> is ready</p><p>Call me</p>");
+    expect(await bridgeAgentReplyToPortal("conv-1", "agent-1", "Ann", "<p>Your <b>quote</b> is ready</p><p>Call me</p>")).toBe(true);
     const row = h.inserted.find((i) => i.table === portalMessages);
     expect(row?.values).toMatchObject({ clientId: "c1", sender: "agent", agentName: "Ann", text: "Your quote is ready\nCall me" });
   });
 
   it("sends nothing for a reply that is only markup", async () => {
     h.selects.push([{ portalClientId: "c1" }]);
-    await bridgeAgentReplyToPortal("conv-1", "agent-1", "Ann", "<p><br></p>");
+    expect(await bridgeAgentReplyToPortal("conv-1", "agent-1", "Ann", "<p><br></p>")).toBe(false);
     expect(h.inserted.find((i) => i.table === portalMessages)).toBeUndefined();
+  });
+
+  it("reports false for a chat that is not a portal chat, and false (not a rejection) when the insert fails", async () => {
+    h.selects.push([{ portalClientId: null }]);
+    expect(await bridgeAgentReplyToPortal("conv-9", "agent-1", "Ann", "hello")).toBe(false);
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    h.selects.push([{ portalClientId: "c1" }]);
+    const realInsert = h.db.insert;
+    h.db.insert = () => {
+      throw new Error("insert failed");
+    };
+    try {
+      expect(await bridgeAgentReplyToPortal("conv-1", "agent-1", "Ann", "hello")).toBe(false);
+    } finally {
+      h.db.insert = realInsert;
+      errorSpy.mockRestore();
+    }
   });
 });

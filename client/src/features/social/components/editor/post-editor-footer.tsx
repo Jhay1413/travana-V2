@@ -88,7 +88,7 @@ export function PostEditorFooter({
           className="h-10 rounded-lg"
           data-testid="button-save-draft"
         >
-          {isPending ? "Save changes" : "Save text as draft"}
+          {isPending ? "Save changes" : isScheduled ? "Save text as draft" : "Save draft"}
         </Button>
         <Button
           type="button"

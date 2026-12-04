@@ -22,6 +22,17 @@ export function interestedHref(token: string): string {
   return `/portal/login?next=${encodeURIComponent(`/portal/quote/${token}`)}`;
 }
 
+/** The confirmation under the button, from the agency/agent the page already shows. */
+export function interestConfirmation(agencyName: string | null, agentFirst: string): string {
+  const who = agencyName || (agentFirst !== "your agent" ? agentFirst : "your travel agent");
+  return `Thanks, we've let ${who} know you're interested.`;
+}
+
+/** The one line that says what the button does, true to what it now does. */
+export const INTEREST_NOTE = "Pressing this lets your travel agent know straight away. No sign-in needed.";
+export const INTEREST_ERROR = "Sorry, that did not go through. Please try again.";
+export const INTEREST_PREVIEW_HINT = "Preview — not recorded";
+
 /** `tel:` link for a phone number as an agency typed it ("0191 594 7999"). */
 export function telHref(phone: string): string {
   return `tel:${phone.replace(/[^\d+]/g, "")}`;

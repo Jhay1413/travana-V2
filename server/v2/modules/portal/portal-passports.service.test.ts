@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('../../config/database', () => ({ db: {} }));
 vi.mock('../client-passenger/client-passenger.repository', () => ({ clientPassengerRepository: { findByClient: vi.fn(), findOne: vi.fn() } }));
 vi.mock('../neon-client/neon-client.service', () => ({ neonClientService: {} }));
-vi.mock('../notification/notification.repository', () => ({ notificationRepository: { create: vi.fn() } }));
+vi.mock('../notification/notification.service', () => ({ notificationService: { create: vi.fn(), publishCreated: vi.fn() } }));
 vi.mock('./portal-bookings.service', () => ({ portalBookingsService: { listBookings: vi.fn() } }));
 vi.mock('./portal-passports.repository', () => ({
   portalPassportsRepository: {
@@ -18,7 +18,7 @@ vi.mock('./portal-passports.repository', () => ({
 import type { ClientPassengerRow } from '@shared/schema';
 import { AppError } from '../../utils/error-handler';
 import { clientPassengerRepository as staffRepo } from '../client-passenger/client-passenger.repository';
-import { notificationRepository } from '../notification/notification.repository';
+import { notificationService } from '../notification/notification.service';
 import { portalBookingsService } from './portal-bookings.service';
 import { portalPassportsRepository as repo } from './portal-passports.repository';
 import { PASSPORTS_UNAVAILABLE, isNonUkNumber, portalPassportsService as service } from './portal-passports.service';
@@ -167,7 +167,7 @@ describe('savePassport', () => {
     expect(staffRepo.findOne).toHaveBeenCalledWith('c1', '3f6c9a52-1d2b-4e8f-9a41-0b7c5d6e8f10');
     expect(repo.updatePassenger).not.toHaveBeenCalled();
     expect(repo.upsertLeadPassport).not.toHaveBeenCalled();
-    expect(notificationRepository.create).not.toHaveBeenCalled();
+    expect(notificationService.create).not.toHaveBeenCalled();
   });
 
   it('a row that disappears between the check and the write is also a 404', async () => {
@@ -217,21 +217,21 @@ describe('savePassport', () => {
 
   it('tells the agent, with no passport number in the message', async () => {
     await service.savePassport('c1', 'p1', body);
-    expect(notificationRepository.create).toHaveBeenCalledTimes(1);
-    const n = vi.mocked(notificationRepository.create).mock.calls[0]?.[0];
+    expect(notificationService.create).toHaveBeenCalledTimes(1);
+    const n = vi.mocked(notificationService.create).mock.calls[0]?.[0];
     expect(n).toMatchObject({ userId: 'u1', type: 'portal_passport_updated', title: 'Passport details updated', link: '/clients/c1', read: false });
     expect(JSON.stringify(n)).not.toMatch(/AB1234567|1234567/);
   });
 
   it('a failing notification never fails the save', async () => {
-    vi.mocked(notificationRepository.create).mockRejectedValue(new Error('db'));
+    vi.mocked(notificationService.create).mockRejectedValue(new Error('db'));
     await expect(service.savePassport('c1', 'p1', body)).resolves.toBeDefined();
   });
 
   it('no agent to tell is fine', async () => {
     vi.mocked(repo.findAgent).mockResolvedValue(null);
     await expect(service.savePassport('c1', 'p1', body)).resolves.toBeDefined();
-    expect(notificationRepository.create).not.toHaveBeenCalled();
+    expect(notificationService.create).not.toHaveBeenCalled();
   });
 
   it('before the schema is pushed (Postgres 42703) it is a clean 503, not a crash', async () => {

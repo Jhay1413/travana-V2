@@ -27,7 +27,7 @@ describe("buildJourney with a booking", () => {
           { name: "Hotel Napoli", boardBasis: "HB", roomType: "Twin", checkInDateTime: "2026-12-04T15:00:00.000Z", resortName: "" },
           { name: "Hotel Roma", boardBasis: "BB", roomType: "Double", checkInDateTime: "2026-12-01T15:00:00.000Z", resortName: "" },
         ],
-        transfers: [{ from: "Fiumicino", to: "Hotel Roma", pickUpTime: "2026-12-01T12:00:00.000Z", dropOffTime: null, note: "" }],
+        transfers: [{ from: "Fiumicino Airport", to: "Hotel Roma", pickUpTime: "2026-12-01T12:00:00.000Z", dropOffTime: null, note: "" }],
         extras: [{ type: "Extra nights", description: "Two extra nights", quantity: 1 }],
       }),
     );

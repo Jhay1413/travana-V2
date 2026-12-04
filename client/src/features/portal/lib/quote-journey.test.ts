@@ -26,7 +26,7 @@ describe("buildJourney", () => {
           flight({ flightType: "inbound", flightNumber: "BA2", departingAirport: "Rome", arrivalAirport: "Manchester", departureDateTime: "2026-12-08T14:00:00.000Z", arrivalDateTime: "2026-12-08T17:00:00.000Z" }),
           flight({ departureDateTime: "2026-12-01T07:30:00.000Z", arrivalDateTime: "2026-12-01T11:00:00.000Z" }),
         ],
-        transfers: [{ from: "Fiumicino", to: "Hotel Roma", pickUpTime: "2026-12-01T12:00:00.000Z", dropOffTime: null, note: "Meet at arrivals" }],
+        transfers: [{ from: "Fiumicino Airport", to: "Hotel Roma", pickUpTime: "2026-12-01T12:00:00.000Z", dropOffTime: null, note: "Meet at arrivals" }],
         accommodations: [
           { name: "Hotel Roma", boardBasis: "BB", roomType: "Double", checkInDateTime: "2026-12-01T15:00:00.000Z", resortName: "" },
           { name: "Hotel Napoli", boardBasis: "HB", roomType: "Twin", checkInDateTime: "2026-12-04T15:00:00.000Z", resortName: "" },
@@ -53,7 +53,7 @@ describe("buildJourney", () => {
     expect(new Set(items.map((i) => i.kind))).toEqual(new Set(["parking", "lounge", "flight-out", "transfer", "hotel", "car-hire", "tickets", "cruise", "flight-in"]));
   });
 
-  it("an item with no date is placed by what it is: outward items first, the return flight last", () => {
+  it("an undated flight or hotel is placed by what it is (outward first, return flight on the return day); an undated transfer goes last", () => {
     const items = buildJourney(
       quote({
         flights: [flight({ flightType: "inbound", departingAirport: "Rome", arrivalAirport: "Manchester" }), flight({})],
@@ -61,7 +61,7 @@ describe("buildJourney", () => {
         transfers: [{ from: "", to: "", pickUpTime: null, dropOffTime: null, note: "" }],
       }),
     );
-    expect(items.map((i) => i.kind)).toEqual(["flight-out", "transfer", "hotel", "flight-in"]);
+    expect(items.map((i) => i.kind)).toEqual(["flight-out", "hotel", "flight-in", "transfer"]);
   });
 
   it("a dated extra falls between the flights even though it comes later in the data", () => {
@@ -126,5 +126,62 @@ describe("buildJourney", () => {
       }),
     );
     expect(items.map((i) => i.title)).toEqual(["B", "A"]);
+  });
+
+  it("undated extras go last and show no invented time", () => {
+    const items = buildJourney(
+      quote({
+        flights: [flight({ departureDateTime: "2026-12-01T07:00:00.000Z" }), flight({ flightType: "inbound", departureDateTime: "2026-12-08T14:00:00.000Z" })],
+        loungePasses: [{ airportName: "Manchester", terminal: "", dateOfUsage: null, note: "" }],
+        airportParkings: [{ airportName: "Manchester", parkingType: "Long stay", parkingDate: null }],
+        carHires: [{ pickupLocation: "Rome", dropoffLocation: "Rome", pickupTime: null, dropoffTime: null, numDays: 2 }],
+        attractionTickets: [{ type: "Colosseum", dateOfVisit: null, numberOfTickets: 2 }],
+      }),
+    );
+    expect(items.map((i) => i.kind)).toEqual(["flight-out", "flight-in", "lounge", "parking", "car-hire", "tickets"]);
+    expect(items.slice(2).every((i) => i.sortKey.startsWith("9999-12-31"))).toBe(true);
+  });
+
+  it("parking and lounge come before that day's flight, tickets and car hire after the hotel", () => {
+    const items = buildJourney(
+      quote({
+        flights: [flight({ departureDateTime: "2026-12-01T07:00:00.000Z" })],
+        accommodations: [{ name: "Hotel Roma", boardBasis: "", roomType: "", checkInDateTime: "2026-12-01T15:00:00.000Z", resortName: "" }],
+        // Dated extras stored at midnight (date only) must not jump ahead of the flight and hotel.
+        airportParkings: [{ airportName: "Manchester", parkingType: "", parkingDate: "2026-12-01T09:00:00.000Z" }],
+        loungePasses: [{ airportName: "Manchester", terminal: "", dateOfUsage: "2026-12-01T00:00:00.000Z", note: "" }],
+        attractionTickets: [{ type: "Colosseum", dateOfVisit: "2026-12-01T00:00:00.000Z", numberOfTickets: 1 }],
+        carHires: [{ pickupLocation: "Rome", dropoffLocation: "Rome", pickupTime: "2026-12-01T00:00:00.000Z", dropoffTime: null, numDays: 1 }],
+      }),
+    );
+    expect(items.map((i) => i.kind)).toEqual(["lounge", "parking", "flight-out", "hotel", "car-hire", "tickets"]);
+  });
+
+  it("a transfer to the airport goes before the flight, from the airport between flight and hotel, others after", () => {
+    const items = buildJourney(
+      quote({
+        flights: [flight({ departureDateTime: "2026-12-01T07:00:00.000Z" })],
+        accommodations: [{ name: "Hotel Roma", boardBasis: "", roomType: "", checkInDateTime: "2026-12-01T15:00:00.000Z", resortName: "" }],
+        transfers: [
+          { from: "Hotel Roma", to: "Town centre", pickUpTime: "2026-12-01T00:00:00.000Z", dropOffTime: null, note: "" },
+          { from: "Fiumicino Airport", to: "Hotel Roma", pickUpTime: "2026-12-01T12:00:00.000Z", dropOffTime: null, note: "" },
+          { from: "Home", to: "Manchester Airport", pickUpTime: "2026-12-01T03:00:00.000Z", dropOffTime: null, note: "" },
+        ],
+      }),
+    );
+    expect(items.map((i) => i.title)).toEqual(["Home to Manchester Airport", "Manchester to Rome", "Fiumicino Airport to Hotel Roma", "Hotel Roma", "Hotel Roma to Town centre"]);
+  });
+
+  it("shows a transfer's pick-up time, but not a midnight date-only stamp", () => {
+    const [withTime, dateOnly] = buildJourney(
+      quote({
+        transfers: [
+          { from: "Fiumicino Airport", to: "Hotel", pickUpTime: "2026-12-01T12:30:00.000Z", dropOffTime: null, note: "" },
+          { from: "Hotel", to: "Station", pickUpTime: "2026-12-02T00:00:00.000Z", dropOffTime: null, note: "" },
+        ],
+      }),
+    );
+    expect(withTime.detail).toEqual(["Pick-up 1 Dec 2026 at 12:30"]);
+    expect(dateOnly.detail).toEqual(["Pick-up 2 Dec 2026"]);
   });
 });

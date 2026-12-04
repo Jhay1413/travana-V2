@@ -73,6 +73,8 @@ export interface LoginCandidate {
   portalPin: string | null;
   mustChangePin: boolean;
   orgId: string | null;
+  /** Raw stored phone; only used to derive the first-time default PIN. */
+  phoneNumber?: string | null;
 }
 
 export interface PortalDealDto {

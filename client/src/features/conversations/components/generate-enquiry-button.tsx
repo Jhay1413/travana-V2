@@ -3,6 +3,7 @@ import { useLocation } from "wouter";
 import { Plus, Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useToast } from "@/hooks/use-toast";
+import { dealTypeHref } from "@/lib/deal-links";
 import { errorMessage } from "@/features/social";
 import { useMessages } from "../api/use-messages";
 import { useGenerateEnquiryFromConversation } from "../api/use-ai-enquiry";
@@ -135,7 +136,7 @@ export function GenerateEnquiryButton({
           enquiryId={quoteFor.enquiryId}
           transactionId={quoteFor.transactionId}
           clientId={client.id}
-          onConverted={(quoteId) => navigate(`/clients/${client.id}/quotes/${quoteId}`)}
+          onConverted={(quoteId) => navigate(dealTypeHref("quote", quoteId, client.id))}
         />
       )}
     </>

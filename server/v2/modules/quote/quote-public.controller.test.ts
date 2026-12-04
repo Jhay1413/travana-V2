@@ -2,13 +2,13 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import type { NextFunction, Request, RequestHandler, Response } from "express";
 
 vi.mock("./quote-public.service", () => ({
-  quotePublicService: { getPublicQuote: vi.fn(), getPreviewQuote: vi.fn(), logView: vi.fn(), logShare: vi.fn() },
+  quotePublicService: { getPublicQuote: vi.fn(), getPreviewQuote: vi.fn(), logView: vi.fn(), logShare: vi.fn(), recordInterest: vi.fn() },
 }));
 
 import { quotePublicController } from "./quote-public.controller";
 import { quotePublicService } from "./quote-public.service";
 import { QuoteBlockedError } from "./quote-public.types";
-import { shareQuoteSchema } from "./quote-public.validator";
+import { interestedQuoteSchema, shareQuoteSchema } from "./quote-public.validator";
 import publicRouter from "./quote-public.routes";
 import { validate } from "../../middlewares/validation.middleware";
 import { publicQuoteHeaders } from "../../middlewares/public-quote-headers";
@@ -127,14 +127,51 @@ describe("share validation", () => {
   });
 });
 
+describe("interested endpoint", () => {
+  it("answers { interested: true } and passes only the token", async () => {
+    vi.mocked(quotePublicService.recordInterest).mockResolvedValue({ interested: true });
+    const out = await call([quotePublicController.recordInterest], { params: { token: "ABC234" } });
+    expect(out.status).toBe(200);
+    expect(out.body).toEqual({ success: true, message: "Success", data: { interested: true } });
+    expect(quotePublicService.recordInterest).toHaveBeenCalledWith("ABC234");
+  });
+
+  it("a blocked quote answers 410 with the same body as the view", async () => {
+    const agency = { name: null, phone: null, logoUrl: null, iconUrl: null, email: null, address: null };
+    vi.mocked(quotePublicService.recordInterest).mockRejectedValue(new QuoteBlockedError({ code: "BOOKED", agency }));
+    const out = await call([quotePublicController.recordInterest], { params: { token: "ABC234" } });
+    expect(out.status).toBe(410);
+    expect(out.body).toEqual({ error: "This holiday has been booked.", code: "BOOKED", agency });
+  });
+
+  it("an unknown token goes to the error handler as a 404", async () => {
+    vi.mocked(quotePublicService.recordInterest).mockRejectedValue(new AppError("Quote not found", 404));
+    const out = await call([quotePublicController.recordInterest], { params: { token: "NOPE99" } });
+    expect(out.next).toMatchObject({ statusCode: 404 });
+  });
+
+  it("validation takes an empty body only: no note, name or any other field", async () => {
+    const run = (body: unknown) => call([validate(interestedQuoteSchema)], { params: { token: "ABC234" }, body });
+    expect((await run({})).next).toBeUndefined();
+    expect((await run({ note: "hi" })).next).toMatchObject({ statusCode: 400 });
+    expect((await run({ customerName: "Jane" })).next).toMatchObject({ statusCode: 400 });
+  });
+
+  it("the route is rate limited per IP and per token before it validates", () => {
+    type Layer = { route?: { path: string; stack: Array<{ name: string }> } };
+    const layer = (publicRouter as unknown as { stack: Layer[] }).stack.find((l) => l.route?.path === "/:token/interested");
+    expect(layer?.route?.stack.length).toBe(4); // ip limiter, token limiter, validate, controller
+  });
+});
+
 describe("public quote router", () => {
   type Layer = { route?: { path: string; methods: Record<string, boolean> } };
   const routes = (publicRouter as unknown as { stack: Layer[] }).stack
     .filter((l) => l.route)
     .map((l) => `${Object.keys(l.route!.methods)[0].toUpperCase()} ${l.route!.path}`);
 
-  it("serves get, view and share only: the open action endpoint is gone", () => {
-    expect([...routes].sort()).toEqual(["GET /:token", "POST /:token/share", "POST /:token/view"]);
+  it("serves get, view, share and the one public action, interested (no accept/decline endpoint)", () => {
+    expect([...routes].sort()).toEqual(["GET /:token", "POST /:token/interested", "POST /:token/share", "POST /:token/view"]);
   });
 });
 

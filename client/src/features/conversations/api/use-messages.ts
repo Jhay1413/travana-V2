@@ -1,18 +1,18 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { messagesApi, type ListMessagesQuery, type MessageCreate, type InternalNoteCreate } from "./messages.api";
-import { conversationsKeys } from "./use-conversations-queries";
+import { invalidateConversationData } from "./conversation-invalidation";
+import { messagesKeys } from "./messages-keys";
+import { inboxConversationsApi } from "./inbox-conversations.api";
+import { isPortalConversationId } from "../lib/portal-conversation-id";
 
-export const messagesKeys = {
-  all: ["messages"] as const,
-  list: (conversationId: string) => [...messagesKeys.all, "list", conversationId] as const,
-  detail: (id: string) => [...messagesKeys.all, "detail", id] as const,
-};
+export { messagesKeys };
 
 export function useMessages(conversationId: string | null, enabled = true) {
   return useQuery({
     queryKey: messagesKeys.list(conversationId ?? ""),
     queryFn: () => messagesApi.list({ conversationId: conversationId as string }),
-    enabled: !!conversationId && enabled,
+    // SendSeven threads only; a portal thread is read through useThreadMessages (use-thread-messages.ts).
+    enabled: !!conversationId && enabled && !isPortalConversationId(conversationId),
     staleTime: 10_000,
   });
 }
@@ -21,16 +21,18 @@ function useAfterWrite(conversationId?: string) {
   const qc = useQueryClient();
   return (targetConversationId?: string) => {
     const id = targetConversationId ?? conversationId;
-    if (id) qc.invalidateQueries({ queryKey: messagesKeys.list(id) });
-    // A new message changes the conversation's last_message / preview / ordering.
-    qc.invalidateQueries({ queryKey: conversationsKeys.all });
+    // A new message changes the conversation's last_message / preview / ordering: refresh its thread and detail, and
+    // the list/counts of ITS source only (portal or SendSeven).
+    if (id) invalidateConversationData(qc, [id]);
+    else invalidateConversationData(qc);
   };
 }
 
 export function useSendMessage(conversationId?: string) {
   const afterWrite = useAfterWrite(conversationId);
   return useMutation({
-    mutationFn: (body: MessageCreate) => messagesApi.send(body),
+    // Routed by conversation id: a portal reply goes to the portal endpoint, everything else to SendSeven.
+    mutationFn: (body: MessageCreate) => inboxConversationsApi.sendMessage(body),
     onSuccess: () => afterWrite(),
   });
 }

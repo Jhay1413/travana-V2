@@ -13,6 +13,7 @@ vi.mock("./portal-quotes.service", () => ({ portalQuotesService: {} }));
 vi.mock("../quote/quote-public.repository", () => ({ quotePublicRepository: {} }));
 vi.mock("../quote/quote-public.service", () => ({ quotePublicService: {} }));
 vi.mock("../../../services/portal-chat-bridge", () => ({ bridgePortalMessageToChat: vi.fn() }));
+vi.mock("../portal-inbox/portal-inbox.service", () => ({ portalInboxService: { recordCustomerMessage: vi.fn(async () => undefined) } }));
 vi.mock("../referral/referral.service", () => ({}));
 vi.mock("../referral/referral-payout.service", () => ({}));
 vi.mock("../referral/referral-withdrawal.service", () => ({}));

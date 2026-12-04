@@ -4,7 +4,7 @@ import { AppError } from '../../utils/error-handler';
 import { clientPassengerRepository } from '../client-passenger/client-passenger.repository';
 import { computePassportWarning } from '../client-passenger/client-passenger.service';
 import { isUndefinedColumn } from '../client-passenger/client-passenger-legacy.schema';
-import { notificationRepository } from '../notification/notification.repository';
+import { notificationService } from '../notification/notification.service';
 import { portalBookingsService } from './portal-bookings.service';
 import { buildPassportCheck, toPortalPassenger, type PassengerSource, type PassportTrip } from './portal-passports.mapper';
 import { portalPassportsRepository } from './portal-passports.repository';
@@ -163,7 +163,7 @@ export const portalPassportsService = {
       const trip = await this.findNextTrip(clientId);
       const agent = await portalPassportsRepository.findAgent(clientId, trip?.bookingId ?? null);
       if (!agent) return;
-      await notificationRepository.create({
+      await notificationService.create({
         userId: agent.userId,
         type: 'portal_passport_updated',
         title: 'Passport details updated',

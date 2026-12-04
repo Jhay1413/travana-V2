@@ -11,6 +11,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import {
+  useCreateGeneralPost,
   useSavePost,
   useScheduleOnOnlySocials,
   useRescheduleOnOnlySocials,
@@ -23,7 +24,10 @@ import { Clock, Send, Sparkles } from "lucide-react";
 import { editorHtmlToPost, postToEditorHtml } from "@/lib/post-editor-html";
 import { browserTimezoneLabel, combineLocal, scheduleToLocal, splitLocal } from "@/features/social/lib/schedule-time";
 import { buildSaveTextPayload, shouldPreSaveText } from "./save-payload";
+import { buildCreateGeneralPayload, generalEmptyReason, isGeneralDeal, GENERAL_POST_LABEL } from "@/features/social/lib/general-post";
 import { PostContentForm } from "./post-content-form";
+import { InternalNameField } from "./internal-name-field";
+import { createOnce } from "@/features/social/lib/create-once";
 import { FacebookOptionsCard } from "./facebook-options-card";
 import { PlatformPicker } from "./platform-picker";
 import {
@@ -39,11 +43,14 @@ import { PostPreviewPanel } from "./post-preview-panel";
 import { PostEditorFooter } from "./post-editor-footer";
 import { isDirtySnapshot, type EditorSnapshot } from "./dirty-check";
 import { usePostImages, urlSortKey } from "./use-post-images";
+import { usePreformatImages } from "./use-preformat-images";
 import { buildOrderedUpload } from "./image-order";
 import type { SocialPostEditorDialogProps } from "./editor.types";
 
 const DEFAULT_TIME = "09:00";
 const imagesLabel = (n: number) => `${n} image${n === 1 ? "" : "s"}`;
+const uploadedFilesNote = (n: number) =>
+  `${n} newly uploaded file${n === 1 ? " is" : "s are"} NOT kept in a draft. Add ${n === 1 ? "it" : "them"} again when you schedule.`;
 
 export function SocialPostEditorDialog({
   open,
@@ -63,6 +70,7 @@ export function SocialPostEditorDialog({
 }: SocialPostEditorDialogProps) {
   const { toast } = useToast();
   const savePost = useSavePost();
+  const createGeneralPost = useCreateGeneralPost();
   const scheduleOnOnlySocials = useScheduleOnOnlySocials();
   const rescheduleOnOnlySocials = useRescheduleOnOnlySocials();
   const postRef = useRef<HTMLDivElement>(null);
@@ -73,9 +81,12 @@ export function SocialPostEditorDialog({
   const [viewLink, setViewLink] = useState(initialViewLink);
   const [priceBadge, setPriceBadge] = useState(initialPriceBadge);
   const [previewHtml, setPreviewHtml] = useState("");
+  const [internalName, setInternalName] = useState("");
+  // Id of the row a new general post got on its first save, kept so a retry after a failure never creates a second one.
+  const createRunner = useRef(createOnce<string>());
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   // What was loaded, for the unsaved-changes guard.
-  const baseline = useRef<Pick<EditorSnapshot, "post" | "schedule"> | null>(null);
+  const baseline = useRef<Pick<EditorSnapshot, "post" | "schedule" | "name"> | null>(null);
   const baselineImages = useRef<string | null>(null);
   const accountsQuery = useSocialAccounts(open && !!travelDeal, travelDeal?.id);
   const accounts = accountsQuery.data?.accounts ?? [];
@@ -84,12 +95,18 @@ export function SocialPostEditorDialog({
   const seededFor = useRef<string | null>(null);
   const baselineAccounts = useRef<string | null>(null);
 
+  // A general post has no quote: no Luna, no quote link or price badge, and its photos are stored with it.
+  const isGeneral = isGeneralDeal(travelDeal);
   const isScheduled = !!travelDeal?.onlySocialsId;
   // Still waiting to go out: saving the text also updates the post on OnlySocials. Once posted it is local only.
   const isPending = isScheduled && !!travelDeal?.postSchedule && new Date(travelDeal.postSchedule).getTime() > Date.now();
-  const isBusy = savePost.isPending || scheduleOnOnlySocials.isPending || rescheduleOnOnlySocials.isPending;
-  const images = usePostImages({ open, travelDeal, quoteId, quoteImageUrl, isScheduled });
+  const images = usePostImages({ open, travelDeal, quoteId, quoteImageUrl, isScheduled, isGeneral });
+  const isBusy =
+    savePost.isPending || createGeneralPost.isPending || scheduleOnOnlySocials.isPending || rescheduleOnOnlySocials.isPending || images.isUploading;
   const { imageOrder, formatCount, signature, imagesLoaded } = images;
+  // Ticked gallery images are formatted in the background; at schedule time only the rest is left to do.
+  const preformat = usePreformatImages({ open, quoteId, urlImages: images.urlImages });
+  const stillToFormat = Math.max(0, formatCount - preformat.readyMeasured);
 
   const platforms = selectedPlatforms(accounts, selectedIds);
   const blockReason = accountsQuery.data
@@ -118,8 +135,12 @@ export function SocialPostEditorDialog({
     setScheduleTime(time || DEFAULT_TIME);
     const post = currentPost();
     setPreviewHtml(post);
+    const name = isGeneralDeal(travelDeal) ? travelDeal.title : "";
+    setInternalName(name);
+    createRunner.current.reset();
     baseline.current = {
       post,
+      name,
       schedule: prefill ? `${prefill}T${time || DEFAULT_TIME}` : "",
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -177,7 +198,7 @@ export function SocialPostEditorDialog({
     if (!travelDeal || !baseline.current) return false;
     return isDirtySnapshot(
       { ...baseline.current, images: baselineImages.current, accounts: baselineAccounts.current },
-      { post: currentPost(), schedule: scheduleValue(), images: signature, accounts: selectionSignature(selectedIds) },
+      { post: currentPost(), name: isGeneral ? internalName : "", schedule: scheduleValue(), images: signature, accounts: selectionSignature(selectedIds) },
     );
   };
 
@@ -189,19 +210,42 @@ export function SocialPostEditorDialog({
     onOpenChange(next);
   };
 
+  /** The post's id; a new general post gets its row here, on the first Save draft / Schedule (never before). */
+  const resolveDealId = async (): Promise<string | null> => {
+    if (!travelDeal) return null;
+    if (travelDeal.id) return travelDeal.id;
+    try {
+      // Shared by every caller: two quick activations (or Save draft then Schedule) make one row.
+      return await createRunner.current.run(async () => {
+        const created = await createGeneralPost.mutateAsync(buildCreateGeneralPayload({ name: internalName, post: currentPost() }));
+        return created.id;
+      });
+    } catch (err) {
+      toast({ title: "Could not create the post", description: errorMessage(err, "Try again."), variant: "destructive" });
+      return null;
+    }
+  };
+
   const handleSaveDraft = async () => {
     if (!travelDeal) return;
+    const dealId = await resolveDealId();
+    if (!dealId) return;
     try {
       // A scheduled post keeps its accounts until it is rescheduled; only a draft remembers the ticks.
       const accountIds = accountsQuery.data ? selectedIds : [];
       await savePost.mutateAsync({
-        id: travelDeal.id,
+        id: dealId,
+        isGeneral,
         data: buildSaveTextPayload({
+          title: isGeneral ? internalName.trim() : undefined,
           post: currentPost(),
           postSchedule: travelDeal.postSchedule,
           isPending,
           isScheduled,
           accountIds,
+          // Only once the gallery has loaded (a failed load must never wipe the saved list).
+          postImages: images.savedImageList,
+          baselineCover: images.baselineCover,
         }),
       });
     } catch (err) {
@@ -211,12 +255,18 @@ export function SocialPostEditorDialog({
       toast({ title: textKept ? "Text saved, accounts not saved" : "Save failed", description: msg, variant: "destructive" });
       return;
     }
+    // Uploaded files exist only in this browser tab; say so rather than letting them vanish on close.
+    const filesNote = images.pendingFiles.length > 0 ? uploadedFilesNote(images.pendingFiles.length) : null;
     if (isPending) {
-      toast({ title: "Scheduled post updated", description: "The new text is saved here and on the scheduled post. Its date, time, accounts and images are unchanged." });
+      toast({ title: "Scheduled post updated", description: ["The new text is saved here and on the scheduled post. Its date, time, accounts and images are unchanged.", filesNote].filter(Boolean).join("\n") });
     } else if (isScheduled) {
-      toast({ title: "Text saved", description: "This post has already gone out, so only the text kept here was changed." });
+      toast({ title: "Text saved", description: ["This post has already gone out, so only the text kept here was changed.", filesNote].filter(Boolean).join("\n") });
     } else {
-      toast({ title: "Draft saved", description: "Find it under Drafts." });
+      toast({
+        title: "Draft saved",
+        description: ["Find it under Drafts. The order and selection of your photos are kept.", filesNote].filter(Boolean).join("\n"),
+        variant: filesNote ? "destructive" : undefined,
+      });
     }
     onSavedDraft?.();
     onOpenChange(false);
@@ -232,6 +282,15 @@ export function SocialPostEditorDialog({
       toast({ title: "Can not schedule yet", description: blockReason, variant: "destructive" });
       return;
     }
+    const emptyReason = isGeneral
+      ? generalEmptyReason({ plainTextLength: onlySocialsPlainLength(toOnlySocialsBody(currentPost())), imageCount: imageOrder.length })
+      : null;
+    if (emptyReason) {
+      toast({ title: "Can not schedule yet", description: emptyReason, variant: "destructive" });
+      return;
+    }
+    const dealId = await resolveDealId();
+    if (!dealId) return;
 
     const currentHtml = currentPost();
     // Two representations of the same moment:
@@ -249,9 +308,12 @@ export function SocialPostEditorDialog({
     if (shouldPreSaveText(isPending)) {
       try {
         await savePost.mutateAsync({
-          id: travelDeal.id,
+          id: dealId,
+          isGeneral,
           data: {
             post: currentHtml,
+            // A general post also keeps its name and photos, so they survive even if the schedule request then fails.
+            ...(isGeneral ? { title: internalName.trim(), ...(images.savedImageList ? { postImages: images.savedImageList } : {}) } : {}),
           },
         });
       } catch (err) {
@@ -274,9 +336,9 @@ export function SocialPostEditorDialog({
       let result;
       if (isScheduled) {
         formData.append("postContent", currentHtml);
-        result = await rescheduleOnOnlySocials.mutateAsync({ id: travelDeal.id, formData });
+        result = await rescheduleOnOnlySocials.mutateAsync({ id: dealId, formData });
       } else {
-        result = await scheduleOnOnlySocials.mutateAsync({ id: travelDeal.id, formData });
+        result = await scheduleOnOnlySocials.mutateAsync({ id: dealId, formData });
       }
       const failedImages = result.failedImageUrls ?? [];
       const formattedCount = result.autoUpscale?.upscaled.length ?? 0;
@@ -335,10 +397,15 @@ export function SocialPostEditorDialog({
                 {isGenerating ? "Generating Post..." : "Social Post Editor"}
               </DialogTitle>
               <DialogDescription className="text-xs text-slate-500">
-                {platformsSentence(platforms)} Check the preview, pick a time, then schedule or save the text as a draft.
+                {platformsSentence(platforms)} Check the preview, pick a time, then schedule or save a draft.
               </DialogDescription>
             </div>
             <div className="ml-auto flex items-center gap-2">
+              {isGeneral && (
+                <span className="inline-flex items-center whitespace-nowrap rounded-full bg-slate-100 px-2.5 py-[3px] text-[11.5px] font-semibold text-[#1F2937]" data-testid="badge-general-post">
+                  {GENERAL_POST_LABEL}
+                </span>
+              )}
               {isScheduled && (
                 <div className="flex items-center gap-1.5 rounded-full bg-green-100 px-3 py-1.5 text-xs font-semibold text-green-700">
                   <Clock className="h-3.5 w-3.5" />
@@ -368,21 +435,23 @@ export function SocialPostEditorDialog({
                   <PostPreviewPanel
                     previewHtml={previewHtml}
                     images={images.previewImages}
-                    title={travelDeal.title}
+                    title={isGeneral ? "" : travelDeal.title}
                     pageName={pageName}
-                    priceLabel={priceLabel}
-                    showViewLink={viewLink}
-                    showPriceBadge={priceBadge}
+                    priceLabel={isGeneral ? null : priceLabel}
+                    showViewLink={viewLink && !isGeneral}
+                    showPriceBadge={priceBadge && !isGeneral}
+                    generalPost={isGeneral}
                     platforms={platforms}
                     instagramName={accounts.find((a) => selectedIds.includes(a.id) && a.platform === "instagram")?.name}
                   />
                 </div>
                 <div className="flex flex-1 flex-col gap-4 p-6 md:overflow-y-auto">
+                  {isGeneral && <InternalNameField value={internalName} onChange={setInternalName} />}
                   <PostContentForm
                     postRef={postRef}
                     onEditorInput={handleEditorInput}
                     previewHtml={previewHtml}
-                    onRegenerate={onRegenerate}
+                    onRegenerate={isGeneral ? undefined : onRegenerate}
                   />
                   <PlatformPicker
                     accounts={accounts}
@@ -394,7 +463,7 @@ export function SocialPostEditorDialog({
                     configured={accountsQuery.data?.configured ?? true}
                     blockReason={accountsQuery.data ? blockReason : null}
                   />
-                  {platforms.includes("facebook") && (
+                  {platforms.includes("facebook") && !isGeneral && (
                     <FacebookOptionsCard
                       viewLink={viewLink}
                       onViewLinkChange={setViewLink}
@@ -408,6 +477,7 @@ export function SocialPostEditorDialog({
                     imageOrder={imageOrder}
                     loadingUrlImages={images.loadingUrlImages}
                     selectedUrlCount={images.selectedUrlCount}
+                    formattingCount={preformat.formatting}
                     onToggleUrl={images.toggleUrlImage}
                     onMove={images.moveImage}
                     onInsert={images.insertImage}
@@ -416,6 +486,8 @@ export function SocialPostEditorDialog({
                     onRemove={images.removeImage}
                     onUrlSize={images.setUrlSourceSize}
                     onLocalSize={images.setLocalSourceSize}
+                    generalPost={isGeneral}
+                    uploadProgress={images.uploadProgress}
                   />
                 </div>
               </div>
@@ -432,7 +504,7 @@ export function SocialPostEditorDialog({
                 isPending={isPending}
                 isBusy={isBusy}
                 scheduleBlocked={!!blockReason}
-                formatCount={formatCount}
+                formatCount={stillToFormat}
                 onSaveDraft={handleSaveDraft}
                 onSchedule={handleSaveAndSchedule}
               />

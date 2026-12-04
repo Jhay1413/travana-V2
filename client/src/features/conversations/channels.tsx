@@ -1,4 +1,4 @@
-import { Mail, MessageCircle, MessageSquare, Instagram, Send } from "lucide-react";
+import { Globe, Mail, MessageCircle, MessageSquare, Instagram, Send } from "lucide-react";
 import type { ConversationChannel } from "./types";
 
 // Per-channel presentation: icon, human label, and the colour tokens used for
@@ -43,6 +43,12 @@ export const CHANNELS: Record<ConversationChannel, ChannelMeta> = {
     badge: "bg-gradient-to-br from-pink-500 to-purple-600 text-white",
     chip: "bg-pink-500/15 text-pink-600 dark:text-pink-400",
   },
+  portal: {
+    label: "Portal",
+    icon: Globe,
+    badge: "bg-teal-600 text-white",
+    chip: "bg-teal-500/15 text-teal-700 dark:text-teal-400",
+  },
 };
 
 export const CHANNEL_ORDER: ConversationChannel[] = [
@@ -51,4 +57,5 @@ export const CHANNEL_ORDER: ConversationChannel[] = [
   "whatsapp",
   "messenger",
   "instagram",
+  "portal",
 ];

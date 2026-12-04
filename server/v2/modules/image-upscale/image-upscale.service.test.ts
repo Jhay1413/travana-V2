@@ -37,7 +37,7 @@ vi.mock("./image-upscale.pipeline", () => ({
   STANDALONE_SOURCE_PREFIX: "image-upscale/source",
 }));
 
-import { createImageUpscaleService, MAX_ACTIVE_JOBS_PER_ORG } from "./image-upscale.service";
+import { createImageUpscaleService, MAX_ACTIVE_JOBS_PER_ORG, PREFORMAT_MAX_ACTIVE_JOBS_PER_ORG } from "./image-upscale.service";
 import { AppError } from "../../utils/error-handler";
 import type { Scope } from "../../utils/scope";
 
@@ -297,5 +297,128 @@ describe("imageUpscaleService.revertJob", () => {
       "org-1",
       expect.objectContaining({ type: "upscale.job.updated", orgId: "org-1" }),
     );
+  });
+});
+
+describe("imageUpscaleService.preformatImages", () => {
+  const service = createImageUpscaleService(worker);
+  const IMG2 = "/api/v2/files/img?key=quotes%2Fb.jpg";
+  const GIF = "/api/v2/files/img?key=quotes%2Fc.gif";
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.getQuoteImages.mockResolvedValue([
+      { url: IMG, name: "a", source: "quote", isPrimary: true },
+      { url: IMG2, name: "b", source: "quote", isPrimary: false },
+      { url: GIF, name: "c", source: "quote", isPrimary: false },
+    ]);
+    mocks.repo.listByQuote.mockResolvedValue([]);
+    mocks.repo.findActiveDuplicate.mockResolvedValue(null);
+    mocks.repo.insertIfUnderCap.mockImplementation(async (data: Partial<ImageUpscaleJob>) =>
+      makeJob({ id: `job-${data.originalUrl}`, ...data }),
+    );
+  });
+
+  it("queues and enqueues a job for each gallery image with no result yet", async () => {
+    const result = await service.preformatImages(QUOTE_ID, [IMG, IMG2], scope);
+    expect(result.queued.map((j) => j.originalUrl)).toEqual([IMG, IMG2]);
+    expect(mocks.repo.insertIfUnderCap).toHaveBeenCalledTimes(2);
+    expect(worker.enqueue).toHaveBeenCalledTimes(2);
+    expect(mocks.repo.insertIfUnderCap).toHaveBeenCalledWith(
+      expect.objectContaining({ orgId: "org-1", quoteId: QUOTE_ID, sourceKind: "quote_image", status: "queued" }),
+      PREFORMAT_MAX_ACTIVE_JOBS_PER_ORG,
+    );
+  });
+
+  it("pre-format leaves headroom under the org cap for schedule-time work", () => {
+    expect(PREFORMAT_MAX_ACTIVE_JOBS_PER_ORG).toBeLessThan(MAX_ACTIVE_JOBS_PER_ORG);
+  });
+
+  it("is idempotent: finished 1080 copies and queued/processing jobs are not queued again", async () => {
+    mocks.repo.listByQuote.mockResolvedValue([
+      makeJob({ id: "d", originalUrl: IMG, status: "done", resultUrl: RESULT, resultWidth: 1080, resultHeight: 1080 }),
+      makeJob({ id: "p", originalUrl: IMG2, status: "processing" }),
+    ]);
+    const result = await service.preformatImages(QUOTE_ID, [IMG, IMG2, IMG], scope);
+    expect(result.alreadyDone).toEqual([IMG]);
+    expect(result.alreadyActive).toEqual([IMG2]);
+    expect(result.queued).toEqual([]);
+    expect(mocks.repo.insertIfUnderCap).not.toHaveBeenCalled();
+    expect(worker.enqueue).not.toHaveBeenCalled();
+  });
+
+  it("treats a latest failed or reverted job as final: reported as ignored, never re-queued (each is a paid provider call)", async () => {
+    mocks.repo.listByQuote.mockResolvedValue([
+      makeJob({ id: "f", originalUrl: IMG, status: "failed" }),
+      makeJob({
+        id: "r",
+        originalUrl: IMG2,
+        status: "done",
+        resultUrl: RESULT,
+        resultWidth: 1080,
+        resultHeight: 1080,
+        revertedAt: new Date(),
+      }),
+    ]);
+    const result = await service.preformatImages(QUOTE_ID, [IMG, IMG2], scope);
+    expect(result.ignored).toEqual([IMG, IMG2]);
+    expect(result.queued).toEqual([]);
+    expect(mocks.repo.insertIfUnderCap).not.toHaveBeenCalled();
+    expect(worker.enqueue).not.toHaveBeenCalled();
+  });
+
+  it("judges by the LATEST job: an older failure followed by a newer finished copy is already done", async () => {
+    mocks.repo.listByQuote.mockResolvedValue([
+      makeJob({ id: "old", originalUrl: IMG, status: "failed", createdAt: new Date("2026-01-01T00:00:00Z") }),
+      makeJob({ id: "new", originalUrl: IMG, status: "done", resultUrl: RESULT, resultWidth: 1080, resultHeight: 1080, createdAt: new Date("2026-01-02T00:00:00Z") }),
+    ]);
+    const result = await service.preformatImages(QUOTE_ID, [IMG], scope);
+    expect(result.alreadyDone).toEqual([IMG]);
+  });
+
+  it("explicit upscale and schedule paths keep their retry: createInlineJob still uses the full org cap", async () => {
+    await service.createInlineJob({ orgId: "org-1", userId: "user-1", quoteId: QUOTE_ID, sourceKind: "quote_image", originalUrl: IMG });
+    expect(mocks.repo.insertIfUnderCap).toHaveBeenCalledWith(expect.anything(), MAX_ACTIVE_JOBS_PER_ORG);
+  });
+
+  it("a quote-less job (general post) dedupes an active one by org and url", async () => {
+    mocks.repo.findActiveDuplicate.mockResolvedValue(makeJob({ id: "job-active", status: "processing", quoteId: null }));
+    const out = await service.createInlineJob({ orgId: "org-1", userId: "user-1", quoteId: null, sourceKind: "quote_image", originalUrl: IMG });
+    expect(mocks.repo.findActiveDuplicate).toHaveBeenCalledWith(null, IMG, "org-1");
+    expect(out).toMatchObject({ kind: "duplicate" });
+    expect(mocks.repo.insertIfUnderCap).not.toHaveBeenCalled();
+  });
+
+  it("reports a racing duplicate as already active without enqueueing", async () => {
+    mocks.repo.findActiveDuplicate.mockResolvedValue(makeJob({ id: "w", status: "queued" }));
+    const result = await service.preformatImages(QUOTE_ID, [IMG], scope);
+    expect(result.alreadyActive).toEqual([IMG]);
+    expect(worker.enqueue).not.toHaveBeenCalled();
+  });
+
+  it("ignores urls outside the quote gallery (SSRF guard) and gif urls", async () => {
+    const result = await service.preformatImages(QUOTE_ID, ["http://169.254.169.254/x.png", GIF], scope);
+    expect(result.ignored).toEqual(["http://169.254.169.254/x.png", GIF]);
+    expect(mocks.repo.insertIfUnderCap).not.toHaveBeenCalled();
+  });
+
+  it("reports images it could not queue when the org is at its cap", async () => {
+    mocks.repo.insertIfUnderCap.mockResolvedValue(null);
+    const result = await service.preformatImages(QUOTE_ID, [IMG], scope);
+    expect(result.capReached).toEqual([IMG]);
+    expect(worker.enqueue).not.toHaveBeenCalled();
+  });
+
+  it("is org scoped: a quote outside the org is refused before anything is read or queued", async () => {
+    mocks.getQuoteImages.mockRejectedValue(new AppError("Quote not found", 404));
+    await expect(service.preformatImages(QUOTE_ID, [IMG], scope)).rejects.toMatchObject({ statusCode: 404 });
+    expect(mocks.repo.listByQuote).not.toHaveBeenCalled();
+    expect(mocks.repo.insertIfUnderCap).not.toHaveBeenCalled();
+  });
+
+  it("looks up jobs with the caller's org and refuses a caller with no org", async () => {
+    await service.preformatImages(QUOTE_ID, [IMG], scope);
+    expect(mocks.repo.listByQuote).toHaveBeenCalledWith(QUOTE_ID, "org-1");
+    await expect(service.preformatImages(QUOTE_ID, [IMG], { ...scope, orgId: null })).rejects.toMatchObject({ statusCode: 403 });
   });
 });

@@ -3,7 +3,7 @@ import { noResponseLog } from '../../middlewares/no-response-log';
 import { validate } from '../../middlewares/validation.middleware';
 import { portalController } from './portal.controller';
 import { createClientRateLimiter } from './portal-client-rate-limit';
-import { portalAuth, portalErrorHandler } from './portal.middleware';
+import { portalAuth, portalAuthAllowingPinChange, portalErrorHandler } from './portal.middleware';
 import { portalQuotesController } from './portal-quotes.controller';
 import { portalQuoteActionValidator, portalQuoteDetailValidator } from './portal-quotes.validator';
 import { portalQuoteTokenValidator } from './portal.validator';
@@ -25,7 +25,7 @@ const actionLimiter = createClientRateLimiter({
   message: 'Too many answers in a short time. Please wait a few minutes and try again.',
 });
 
-portalQuotesRouter.get('/user', portalAuth, portalController.profile);
+portalQuotesRouter.get('/user', portalAuthAllowingPinChange, portalController.profile);
 
 portalQuotesRouter.get('/quotes', portalAuth, portalQuotesController.list);
 portalQuotesRouter.get('/quotes/:token', portalAuth, validate(portalQuoteDetailValidator), portalQuotesController.detail);

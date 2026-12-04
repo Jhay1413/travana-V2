@@ -21,6 +21,7 @@ import { PipelineListView } from "@/features/pipeline/list/pipeline-list-view";
 import { getTaskEntity } from "@/features/pipeline/lib/task-entity";
 import { DealDrawer } from "@/features/pipeline/drawer/deal-drawer";
 import { PipelineDialogsHost } from "@/features/pipeline/dialogs/pipeline-dialogs";
+import { EditNextTaskDialog } from "@/features/pipeline/dialogs/edit-next-task-dialog";
 import { PipelineMobile } from "@/features/pipeline/mobile/pipeline-mobile";
 import { useCollapsedStages } from "@/features/pipeline/state/use-collapsed-stages";
 import { usePipelineFilters } from "@/features/pipeline/state/use-pipeline-filters";
@@ -53,6 +54,8 @@ export function PipelineBoard({
   // so the modal stays mounted and its save callbacks (toast + refresh) still run.
   const [addTaskDeal, setAddTaskDeal] = useState<{ tx: Transaction; stage: PipelineStage } | null>(null);
   const [addTaskOpen, setAddTaskOpen] = useState(false);
+  // The deal whose next task is being edited (card pencil or drawer pencil).
+  const [editTaskDeal, setEditTaskDeal] = useState<Transaction | null>(null);
   const { data: currentUser } = useCurrentUser();
   const [dragState, setDragState] = useState<{ active: boolean; fromStage: PipelineStage | null }>({ active: false, fromStage: null });
 
@@ -106,6 +109,7 @@ export function PipelineBoard({
       onRestore: (t) => parking.handleSetLost(t, stage, false),
       onAddQuote: (t) => addQuote(t, stage),
       onAddTask: (t) => openAddTask(t, stage),
+      onEditTask: (t) => setEditTaskDeal(t),
     }),
     [addQuote, openDrawer, openAddTask, parking, setFutureDialog, setLostConfirm],
   );
@@ -239,9 +243,21 @@ export function PipelineBoard({
         );
       })()}
 
+      <EditNextTaskDialog
+        taskId={editTaskDeal?.next_task?.id ?? null}
+        subtitle={editTaskDeal ? `${getTransactionTitle(editTaskDeal)} · ${getName(editTaskDeal.client_id)}` : undefined}
+        onClose={() => setEditTaskDeal(null)}
+        onSaved={() => {
+          // The next task can change (title, due date, done), which can reorder the board.
+          for (const stage of ALL_STAGES) cache.invalidateStage(stage);
+          cache.invalidateCounts();
+        }}
+      />
+
       {selected && (
         <DealDrawer
           key={selected.tx.id}
+          onEditTask={() => setEditTaskDeal(selected.tx)}
           onTaskCreated={() => {
             cache.invalidateStage(selected.stage);
             cache.invalidateCounts();

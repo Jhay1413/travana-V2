@@ -5,6 +5,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { SEGMENTED, SEGMENT_ITEM } from "@/components/ui/segmented";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useFreeQuoteStatusCounts, useFreeQuotesInfinite } from "@/features/quote/api/use-quote-queries";
+import type { GeneralPostItem } from "../../api/social-post.api";
+import { useGeneralPostsInfinite, useGeneralPostStatusCounts } from "../../api/use-social-post-queries";
 import type { EnrichedQuote } from "@/features/quote/types";
 import { addDays, monthOf, monthTitle, shiftMonth, weekRangeTitle, weekStart } from "../../lib/calendar-grid";
 import { shouldAutoFetchNext } from "./auto-fetch";
@@ -18,13 +20,19 @@ export interface SocialCalendarProps {
   onOpenPost: (quote: EnrichedQuote) => void;
   onScheduleDraft: (quote: EnrichedQuote, dateYmd: string) => void;
   onChangeTime: (quote: EnrichedQuote) => void;
+  /** Opens a general post (no quote) in the editor. */
+  onOpenGeneral?: (post: GeneralPostItem) => void;
 }
 
 function dedupe(quotes: readonly EnrichedQuote[]): EnrichedQuote[] {
   return [...new Map(quotes.map((q) => [q.id, q])).values()];
 }
 
-export function SocialCalendar({ search = "", onOpenPost, onScheduleDraft, onChangeTime }: SocialCalendarProps) {
+function dedupeGeneral(posts: readonly GeneralPostItem[]): GeneralPostItem[] {
+  return [...new Map(posts.map((p) => [p.id, p])).values()];
+}
+
+export function SocialCalendar({ search = "", onOpenPost, onScheduleDraft, onChangeTime, onOpenGeneral }: SocialCalendarProps) {
   const [mode, setMode] = useState<CalendarMode>("month");
   const [month, setMonth] = useState(() => monthOf(todayYmd()));
   const [weekStartIso, setWeekStartIso] = useState(() => weekStart(todayYmd()));
@@ -37,6 +45,23 @@ export function SocialCalendar({ search = "", onOpenPost, onScheduleDraft, onCha
   );
 
   const { data: counts } = useFreeQuoteStatusCounts("", []);
+
+  // General posts: by schedule time for the visible range, plus the drafts for the tray. Best effort: a failure never blocks the quote posts.
+  const generalScheduled = useGeneralPostsInfinite({ limit: 100, search: search || undefined, from: range.startUtc, to: range.endUtc });
+  const generalDraftsQuery = useGeneralPostsInfinite({ limit: 100, status: "draft", search: search || undefined });
+  const { data: generalCounts } = useGeneralPostStatusCounts({});
+  const generalScheduledNext = generalScheduled.fetchNextPage;
+  const generalScheduledPages = generalScheduled.data?.pages.length ?? 0;
+  useEffect(() => {
+    if (shouldAutoFetchNext({ hasNextPage: generalScheduled.hasNextPage, isFetchingNextPage: generalScheduled.isFetchingNextPage, isFetchNextPageError: generalScheduled.isFetchNextPageError, pagesLoaded: generalScheduledPages })) void generalScheduledNext();
+  }, [generalScheduled.hasNextPage, generalScheduled.isFetchingNextPage, generalScheduled.isFetchNextPageError, generalScheduledPages, generalScheduledNext]);
+  const generalDraftsNext = generalDraftsQuery.fetchNextPage;
+  const generalDraftsPages = generalDraftsQuery.data?.pages.length ?? 0;
+  useEffect(() => {
+    if (shouldAutoFetchNext({ hasNextPage: generalDraftsQuery.hasNextPage, isFetchingNextPage: generalDraftsQuery.isFetchingNextPage, isFetchNextPageError: generalDraftsQuery.isFetchNextPageError, pagesLoaded: generalDraftsPages })) void generalDraftsNext();
+  }, [generalDraftsQuery.hasNextPage, generalDraftsQuery.isFetchingNextPage, generalDraftsQuery.isFetchNextPageError, generalDraftsPages, generalDraftsNext]);
+  const generalOnCalendar = useMemo(() => dedupeGeneral(generalScheduled.data?.pages.flatMap((p) => p.items) ?? []), [generalScheduled.data]);
+  const generalDrafts = useMemo(() => dedupeGeneral(generalDraftsQuery.data?.pages.flatMap((p) => p.items) ?? []), [generalDraftsQuery.data]);
 
   const { hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage } = scheduledQuery;
   const scheduledPages = scheduledQuery.data?.pages.length ?? 0;
@@ -156,12 +181,14 @@ export function SocialCalendar({ search = "", onOpenPost, onScheduleDraft, onCha
                 month={month}
                 weekStartIso={weekStartIso}
                 quotes={scheduled}
+                generalPosts={generalOnCalendar}
+                onOpenGeneral={onOpenGeneral}
                 isDroppable={isDroppable}
                 onDropOnDay={(ymd, id) => void drop(ymd, id)}
                 onOpenPost={onOpenPost}
                 onShowWeek={showWeek}
               />
-              {scheduled.length === 0 && (
+              {scheduled.length === 0 && generalOnCalendar.length === 0 && (
                 <p className="py-6 text-center text-sm text-social-muted">
                   No posts {mode === "month" ? "this month" : "this week"}
                 </p>
@@ -171,10 +198,12 @@ export function SocialCalendar({ search = "", onOpenPost, onScheduleDraft, onCha
         </div>
         <UnscheduledTray
           drafts={drafts}
+          generalDrafts={generalDrafts}
+          onOpenGeneral={onOpenGeneral}
           isLoading={draftsQuery.isLoading}
           isError={draftsQuery.isError}
           onRetry={retryDrafts}
-          totalCount={counts?.draft}
+          totalCount={counts ? counts.draft + (generalCounts?.draft ?? 0) : undefined}
           onOpenPost={onOpenPost}
           onChangeTime={onChangeTime}
         />

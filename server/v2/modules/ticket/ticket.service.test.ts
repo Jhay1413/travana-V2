@@ -17,8 +17,8 @@ vi.mock("./ticket.repository", () => ({
   },
 }));
 
-vi.mock("../notification/notification.repository", () => ({
-  notificationRepository: {
+vi.mock("../notification/notification.service", () => ({
+  notificationService: {
     create: vi.fn(),
   },
 }));
@@ -44,7 +44,7 @@ import { branchRepository } from "../branch/branch.repository";
 import { branchMemberRepository } from "../branch-member/branch-member.repository";
 import { ticketRepository } from "./ticket.repository";
 import { transactionRepository } from "../transaction/transaction.repository";
-import { notificationRepository } from "../notification/notification.repository";
+import { notificationService } from "../notification/notification.service";
 import type { Scope } from "../../utils/scope";
 
 const SCOPE: Scope = {
@@ -106,7 +106,7 @@ describe("ticketService.updateTicket", () => {
     await ticketService.updateTicket("t1", { subject: "New subject" }, SCOPE);
 
     expect(ticketRepository.findById).not.toHaveBeenCalled();
-    expect(notificationRepository.create).not.toHaveBeenCalled();
+    expect(notificationService.create).not.toHaveBeenCalled();
   });
 
   it("notifies the new assignee on reassignment to a different user", async () => {
@@ -115,7 +115,7 @@ describe("ticketService.updateTicket", () => {
 
     await ticketService.updateTicket("t1", { assignedTo: "u3" }, SCOPE);
 
-    expect(notificationRepository.create).toHaveBeenCalledWith(
+    expect(notificationService.create).toHaveBeenCalledWith(
       expect.objectContaining({ userId: "u3", type: "ticket_assigned" })
     );
   });
@@ -126,7 +126,7 @@ describe("ticketService.updateTicket", () => {
 
     await ticketService.updateTicket("t1", { assignedTo: "u2" }, SCOPE);
 
-    expect(notificationRepository.create).not.toHaveBeenCalled();
+    expect(notificationService.create).not.toHaveBeenCalled();
   });
 
   it("does not notify when unassigning a ticket", async () => {
@@ -135,7 +135,7 @@ describe("ticketService.updateTicket", () => {
 
     await ticketService.updateTicket("t1", { assignedTo: null }, SCOPE);
 
-    expect(notificationRepository.create).not.toHaveBeenCalled();
+    expect(notificationService.create).not.toHaveBeenCalled();
   });
 });
 
@@ -145,7 +145,7 @@ describe("ticketService.createTicket", () => {
 
     await ticketService.createTicket({ assignedTo: "u2", subject: "S" } as never, SCOPE);
 
-    expect(notificationRepository.create).toHaveBeenCalledWith(
+    expect(notificationService.create).toHaveBeenCalledWith(
       expect.objectContaining({ userId: "u2", type: "ticket_assigned" })
     );
   });
@@ -155,7 +155,7 @@ describe("ticketService.createTicket", () => {
 
     await ticketService.createTicket({ assignedTo: "u1", subject: "S" } as never, SCOPE);
 
-    expect(notificationRepository.create).not.toHaveBeenCalled();
+    expect(notificationService.create).not.toHaveBeenCalled();
   });
 });
 

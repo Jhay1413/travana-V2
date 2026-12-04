@@ -1,6 +1,6 @@
 import { ticketReplyRepository } from "../repositories/ticketReply.repository";
 import { ticketRepository } from "../repositories/ticket.repository";
-import { notificationRepository } from "../repositories/notification.repository";
+import { notificationService } from "../v2/modules/notification/notification.service";
 import { AppError } from "../utils/error-handler";
 import type { TicketReply, InsertTicketReply } from "../types/ticket";
 
@@ -14,7 +14,7 @@ export const ticketReplyService = {
 
     const ticket = await ticketRepository.findById(data.ticketId);
     if (ticket && ticket.userId !== data.userId) {
-      await notificationRepository.create({
+      await notificationService.create({
         userId: ticket.userId,
         type: "ticket_reply",
         title: "New reply on your ticket",

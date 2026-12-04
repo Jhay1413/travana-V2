@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toUiConversation } from "../../../map";
 import { useClientContactLink } from "../../../api/use-contact-link";
+import type { SsConversation } from "../../../api/conversations.api";
 import { useConversation, useConversations } from "../../../api/use-conversations-queries";
+import { usePortalConversations } from "../../../api/use-portal-conversations";
 import type { Conversation } from "../../../types";
 import { deepLinkPending, parseInboxDeepLink, pickConversationToOpen, tabForConversation } from "../lib";
 import type { InboxListTab } from "./derive-rows";
@@ -85,29 +87,52 @@ export function useInboxDeepLink(opts: InboxDeepLinkOptions) {
   const link = useClientContactLink(clientTarget);
   const contactId = link.data?.contactId ?? null;
   const contactConversations = useConversations({ contactId: contactId ?? undefined, pageSize: 50 }, { enabled: !!contactId });
+  // The client's own portal chat is a candidate too. It needs no SendSeven contact, so it is asked for by client id.
+  const portalForClient = usePortalConversations(clientTarget ? { clientId: clientTarget, pageSize: 50 } : null);
   useEffect(() => {
     if (!clientTarget) return;
+    // Wait for the portal answer (a failure counts as answered, with nothing to add).
+    const portalSettled = portalForClient.isError || (portalForClient.isSuccess && !portalForClient.isPlaceholderData);
+    if (!portalSettled) return;
+    const portalItems = portalForClient.isSuccess ? portalForClient.data.items : [];
+
+    // The SendSeven side: its conversations for the linked contact, or nothing when there is no link / no SendSeven.
+    let sendSevenItems: SsConversation[] = [];
+    let sendSevenFailed = false;
     if (link.isError) {
-      setClientTarget(null);
+      sendSevenFailed = true;
+    } else if (link.isSuccess && !contactId) {
+      // No SendSeven contact for this client: only the portal chat (if any) can open.
+    } else if (!contactId) {
       return;
+    } else if (contactConversations.isError) {
+      sendSevenFailed = true;
+    } else {
+      const data = contactConversations.data;
+      if (!data || contactConversations.isPlaceholderData) return;
+      sendSevenItems = data.items;
     }
-    if (link.isSuccess && !contactId) {
-      setClientTarget(null);
-      openNewMessage(clientTarget);
-      return;
-    }
-    if (!contactId) return;
-    if (contactConversations.isError) {
-      setClientTarget(null);
-      return;
-    }
-    const data = contactConversations.data;
-    if (!data || contactConversations.isPlaceholderData) return;
+
     setClientTarget(null);
-    const pick = pickConversationToOpen(data.items.map(toUiConversation), new Date());
+    // Same rule as before, now over both sources: the most recent OPEN conversation, else the most recent of any.
+    const pick = pickConversationToOpen([...sendSevenItems, ...portalItems].map(toUiConversation), new Date());
     if (pick) startConversation(pick.id);
-    else openNewMessage(clientTarget);
-  }, [clientTarget, link.isError, link.isSuccess, contactId, contactConversations.data, contactConversations.isError, contactConversations.isPlaceholderData, openNewMessage, startConversation]);
+    else if (!sendSevenFailed) openNewMessage(clientTarget);
+  }, [
+    clientTarget,
+    link.isError,
+    link.isSuccess,
+    contactId,
+    contactConversations.data,
+    contactConversations.isError,
+    contactConversations.isPlaceholderData,
+    portalForClient.isError,
+    portalForClient.isSuccess,
+    portalForClient.isPlaceholderData,
+    portalForClient.data,
+    openNewMessage,
+    startConversation,
+  ]);
 
   /**
    * True while the selection must not be replaced by the keeper: the target is

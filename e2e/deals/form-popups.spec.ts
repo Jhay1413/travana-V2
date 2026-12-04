@@ -300,14 +300,13 @@ test.describe("quote pop-up", () => {
     const title = `Quote page edit ${unique("q")}`;
     const { quoteId } = await apiCreateQuoteDeal(page.request, agency, client.id, userId, { title });
 
-    await page.goto(`/quotes/${quoteId}`);
-    await expect(page.getByTestId("page-quote")).toBeVisible();
-    await page.getByTestId("button-quote-actions").click();
-    await page.getByTestId("button-quote-edit").click();
+    await openHoliday(page, client.id, "quote", quoteId);
+    await openActionsMenu(page);
+    await page.getByRole("menuitem", { name: "Edit Quote" }).click();
 
     const popup = page.getByTestId("quote-edit-drawer");
     await expect(popup).toBeVisible();
-    await expect(page.getByTestId("button-quote-edit")).toBeHidden(); // the Actions menu has finished closing
+    await expect(page.getByRole("menuitem", { name: "Edit Quote" })).toBeHidden(); // the Actions menu has finished closing
     // New shell: side menu, profit card and footer submit; prefilled with the quote.
     await expect(popup.getByRole("navigation", { name: "Form sections" })).toBeVisible();
     await expect(popup.getByTestId("form-profit")).toBeVisible();

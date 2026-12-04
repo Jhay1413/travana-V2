@@ -9,6 +9,8 @@ import { getPortalToken, usePortalQuoteOwnership } from "@/hooks/use-portal-api"
 /** Keeps crawlers that run scripts away from the page (the server also sends X-Robots-Tag). */
 function useNoIndex() {
   useEffect(() => {
+    // The server already puts the tag in the page head for this route; only add one when it is missing.
+    if (document.head.querySelector('meta[name="robots"][content="noindex"]')) return;
     const meta = document.createElement("meta");
     meta.name = "robots";
     meta.content = "noindex";

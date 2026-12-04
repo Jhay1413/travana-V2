@@ -2,6 +2,7 @@ import { db } from "../../config/database";
 import { quoteImages, deal_images, accommodation_images, lodge_images } from "@shared/schema";
 import { eq, and, asc, sql } from "drizzle-orm";
 import { randomUUID } from "crypto";
+import { planCoverMove } from "./quote-image-cover";
 
 export const quoteImageRepository = {
   /**
@@ -166,6 +167,37 @@ export const quoteImageRepository = {
         .update(quoteImages)
         .set({ isPrimary: true })
         .where(eq(quoteImages.id, newPrimary.id));
+    });
+  },
+
+  /**
+   * Make the quote_images row with this URL the cover: it takes position 0 and the isPrimary flag, every
+   * other image keeps its relative order (shifted down by one where needed) and loses the flag. The same URL
+   * on more than one row resolves to the first of them. Returns false, writing nothing, when the quote has no
+   * row with that URL. One transaction, so the gallery is never left with two covers or none.
+   */
+  async setCoverByUrl(quoteId: string, url: string): Promise<boolean> {
+    return db.transaction(async (tx) => {
+      const rows = await tx
+        .select({ id: quoteImages.id, url: quoteImages.url, position: quoteImages.position, isPrimary: quoteImages.isPrimary })
+        .from(quoteImages)
+        .where(eq(quoteImages.quoteId, quoteId))
+        .orderBy(asc(quoteImages.position), asc(quoteImages.id));
+      const updates = planCoverMove(rows, url);
+      if (!updates) return false;
+      const targetId = rows.find((row) => row.url === url)?.id;
+      // Blanket clear first (not only the rows read above): a primary added by a concurrent write between the
+      // read and here would otherwise survive next to the new cover.
+      if (targetId) {
+        await tx
+          .update(quoteImages)
+          .set({ isPrimary: false })
+          .where(and(eq(quoteImages.quoteId, quoteId), sql`${quoteImages.id} <> ${targetId}`));
+      }
+      for (const { id, position, isPrimary } of updates) {
+        await tx.update(quoteImages).set({ position, isPrimary }).where(eq(quoteImages.id, id));
+      }
+      return true;
     });
   },
 

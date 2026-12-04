@@ -28,6 +28,12 @@ describe("createNeonClientValidator", () => {
     const shape = createNeonClientValidator.shape.body.shape as Record<string, unknown>;
     for (const f of FORBIDDEN) expect(shape).not.toHaveProperty(f);
   });
+
+  const base = { firstName: "Nina", surename: "Ward", phoneNumber: "07700900222", badge: "New Client" };
+  it("accepts a date of birth, and works without one", () => {
+    expect(createNeonClientValidator.safeParse({ body: { ...base, DOB: "1985-03-09" } }).success).toBe(true);
+    expect(createNeonClientValidator.safeParse({ body: base }).success).toBe(true);
+  });
 });
 
 describe("setPortalPinValidator", () => {

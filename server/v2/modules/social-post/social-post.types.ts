@@ -1,3 +1,5 @@
+import type { OnlySocialsTarget, PostImage } from "@shared/schema";
+
 export interface OnlySocialsMediaContent {
   id: number;
   uuid: string;
@@ -86,11 +88,109 @@ export interface OnlySocialsPublishTarget {
 
 /** Whitelisted fields of PATCH /social-posts/:id. */
 export interface UpdateSocialPostInput {
+  /** Internal card name (staff only, never posted); general posts only. */
+  title?: string;
   post?: string;
+  /** Ordered gallery/URL photos to remember on the draft (applied at the next schedule; never pushed to OnlySocials). */
+  postImages?: PostImage[];
+  /**
+   * The cover (first ticked photo) the editor loaded with, null when it had none. The quote's cover is swapped only
+   * when the new first ticked photo differs from it; absent (an older client) means never swap.
+   */
+  postImagesBaselineCover?: string | null;
   accountIds?: number[];
   /**
    * Wall-clock "YYYY-MM-DDTHH:mm" of the post's existing publish time. Never stored: only re-sent to OnlySocials
    * so a text edit of a pending post keeps its time.
    */
   postScheduleLocal?: string;
+}
+
+/** Derived status of a general post (never stored): from onlySocialsId / postSchedule. */
+export type GeneralPostStatus = "draft" | "scheduled" | "posted";
+
+export const GENERAL_POST_STATUSES = ["draft", "scheduled", "posted"] as const satisfies readonly GeneralPostStatus[];
+
+/** Largest image a general post accepts (matches the 20 MB multer cap used for social uploads). */
+export const GENERAL_POST_MAX_IMAGE_BYTES = 20 * 1024 * 1024;
+export const GENERAL_POST_MAX_UPLOAD_FILES = 10;
+
+/** Body of POST /social-posts. */
+export interface CreateGeneralPostInput {
+  /** Staff-only card name, never posted. */
+  title?: string;
+  post?: string;
+}
+
+/** What the repository stamps on a new general post. */
+export interface NewGeneralPost {
+  title: string;
+  post: string;
+  orgId: string;
+  branchId: string | null;
+  createdBy: string | null;
+}
+
+export interface GeneralPostFilters {
+  /** 0-based page index. */
+  page: number;
+  limit: number;
+  status?: GeneralPostStatus;
+  search?: string;
+  /** ISO datetimes bounding postSchedule (inclusive). */
+  from?: string;
+  to?: string;
+}
+
+export interface GeneralPostStatusCounts {
+  total: number;
+  draft: number;
+  scheduled: number;
+  posted: number;
+}
+
+/** Repository row of the general-post list (card data). */
+export interface GeneralPostListRow {
+  id: string;
+  title: string;
+  post: string;
+  post_images: PostImage[] | null;
+  onlySocialsId: string | null;
+  postSchedule: Date | null;
+  only_socials_targets: OnlySocialsTarget[] | null;
+  created_at: Date | null;
+  created_by: string | null;
+  creator_name: string | null;
+  branch_id: string | null;
+  branch_name: string | null;
+}
+
+/** A general-post card as the API returns it. */
+export interface GeneralPostListItem extends GeneralPostListRow {
+  isGeneralPost: true;
+  status: GeneralPostStatus;
+}
+
+export interface GeneralPostPage {
+  items: GeneralPostListItem[];
+  page: number;
+  limit: number;
+  total: number;
+  hasMore: boolean;
+}
+
+/** One file the client wants to upload for a general post. */
+export interface PresignGeneralPostImageInput {
+  filename: string;
+  contentType: string;
+  /** Declared size in bytes, checked against the cap. */
+  size: number;
+}
+
+export interface PresignGeneralPostImageResult {
+  /** PUT the raw file here (Content-Type header must equal contentType). */
+  uploadUrl: string;
+  key: string;
+  /** Durable URL to store in post_images. */
+  proxyUrl: string;
 }

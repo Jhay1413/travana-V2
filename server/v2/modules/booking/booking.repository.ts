@@ -251,6 +251,7 @@ export const bookingRepository = {
         main_tour_operator_name: tour_operator.name,
         lead_source: transaction.lead_source,
         user_id: transaction.user_id,
+        client_id: transaction.client_id,
         main_tour_operator_logo_url: tour_operator.logo_url,
         owner_name: userTable.name,
       })
@@ -397,6 +398,7 @@ export const bookingRepository = {
       owner_name: b.owner_name,
       lead_source: b.lead_source,
       user_id: b.user_id,
+      client_id: b.client_id,
       country_id: accommodations[0]?.country_id || null,
       country_name: accommodations[0]?.country_name || null,
       destination_id: accommodations[0]?.destination_id || null,

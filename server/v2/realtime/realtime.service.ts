@@ -28,6 +28,15 @@ export const realtimeService = {
     eventBus.publish(orgId, event);
   },
 
+  /** Delivers only to streams opened by `userId`; nobody else in the org sees it. */
+  publishToUser(userId: string, event: RealtimeEvent): void {
+    eventBus.publishToUser(userId, event);
+  },
+
+  subscribeUser(userId: string, handler: (event: RealtimeEvent) => void): () => void {
+    return eventBus.subscribeUser(userId, handler);
+  },
+
   subscribe(orgId: string, handler: (event: RealtimeEvent) => void): () => void {
     return eventBus.subscribe(orgId, handler);
   },

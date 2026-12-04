@@ -609,12 +609,15 @@ export const quotePublicRepository = {
   async notifyAgent(quoteId: string, title: string, message: string, link?: string, type: string = "quote_viewed") {
     const agentUserId = await this.getAgentUserIdByQuoteId(quoteId);
     if (!agentUserId) return;
-    await db.insert(notifications).values({
+    const [created] = await db.insert(notifications).values({
       userId: agentUserId,
       type,
       title,
       message,
       link: link || null,
-    });
+    }).returning();
+    // Returned so the calling service can publish the realtime event
+    // (notificationService.publishCreated) - repositories never publish.
+    return created;
   },
 };

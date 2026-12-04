@@ -1,7 +1,7 @@
 import { sortPinnedFirst } from "@/lib/sort-pinned-first";
 import { cleanClientName, shortId } from "./ticket-display";
 import { deriveDuePill, dueSortKey, type DuePillModel } from "./ticket-due";
-import { isActiveTicket, isMyTicket } from "./ticket-filters";
+import { isActiveTicket, isMyTicket, isRaisedByMe } from "./ticket-filters";
 import type { Ticket, TicketListScope } from "../types";
 
 // Pure queue logic: scope -> counts -> chip -> filters/search -> sort -> groups.
@@ -53,9 +53,14 @@ export function makeNeedsAttention(now: Date, pills?: ReadonlyMap<string, DuePil
 
 const PRIORITY_RANK: Record<string, number> = { Urgent: 0, High: 1, Medium: 2, Low: 3 };
 
-/** "mine" keeps the same rows the sidebar badge counts; the other scopes are server-side slices. */
+/**
+ * "mine" = assigned to me (the same rows the sidebar badge counts); "raised" =
+ * every ticket I created, whoever holds it. "all" is a server-side slice.
+ */
 export function scopeRows(rows: Ticket[], scope: QueueScope, userId: string | undefined): Ticket[] {
-  return scope === "mine" ? rows.filter((t) => isMyTicket(t, userId)) : rows;
+  if (scope === "mine") return rows.filter((t) => isMyTicket(t, userId));
+  if (scope === "raised") return rows.filter((t) => isRaisedByMe(t, userId));
+  return rows;
 }
 
 export function chipCounts(rows: Ticket[], now: Date, needs: NeedsAttention = makeNeedsAttention(now)): QueueCounts {

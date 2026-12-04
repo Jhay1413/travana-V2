@@ -18,6 +18,8 @@ const emitter = new EventEmitter();
 // connections (each unsubscribes on stream close), not by an unbounded loop.
 emitter.setMaxListeners(0); // 0 = unlimited
 
+const userChannel = (userId: string): string => `user:${userId}`;
+
 export const eventBus = {
   publish(orgId: string, event: RealtimeEvent): void {
     emitter.emit(orgId, event);
@@ -28,6 +30,22 @@ export const eventBus = {
     emitter.on(orgId, handler);
     return () => {
       emitter.off(orgId, handler);
+    };
+  },
+
+  // Per-user channel, for events only one person may see (e.g. notifications).
+  // The emitter name is `user:<userId>`; org ids are UUIDs so it cannot collide
+  // with an org channel. Filtering happens here on the server, at the bus, so a
+  // different user in the same org is never even handed the event.
+  publishToUser(userId: string, event: RealtimeEvent): void {
+    emitter.emit(userChannel(userId), event);
+  },
+
+  subscribeUser(userId: string, handler: (event: RealtimeEvent) => void): () => void {
+    const channel = userChannel(userId);
+    emitter.on(channel, handler);
+    return () => {
+      emitter.off(channel, handler);
     };
   },
 };

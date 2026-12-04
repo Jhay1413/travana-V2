@@ -1,6 +1,6 @@
 import { useQuery, useMutation } from "@tanstack/react-query";
 import axiosClient from "@/api/client/axios-client";
-import { QUOTE_PREVIEW_ENDPOINT } from "@/api/endpoints";
+import { PUBLIC_QUOTE_INTERESTED_ENDPOINT, QUOTE_PREVIEW_ENDPOINT } from "@/api/endpoints";
 
 /** Exactly what the public API sends: no client or passenger names, ids or price breakdown. */
 export interface PublicQuoteData {
@@ -87,6 +87,8 @@ export interface PublicQuoteData {
   /** True when the quote's expiry date has passed: the page shows the "price was held until" banner. */
   expired: boolean;
   expiredOn: string | null;
+  /** The customer has already said they are interested: a reload shows the confirmed state. */
+  interestRecorded: boolean;
 }
 
 /** The agency as the public page shows it. Every key is always sent; what the agency has not set is null. */
@@ -179,6 +181,16 @@ export function useLogQuoteView() {
   return useMutation({
     mutationFn: async ({ token }: { token: string }) => {
       const { data } = await axiosClient.post(`/api/public/quote/${encodeURIComponent(token)}/view`, {});
+      return data;
+    },
+  });
+}
+
+/** "I'm interested" on the public link: records the customer's interest and tells the agent. Never called in a staff preview. */
+export function useRecordQuoteInterest() {
+  return useMutation({
+    mutationFn: async ({ token }: { token: string }) => {
+      const { data } = await axiosClient.post(PUBLIC_QUOTE_INTERESTED_ENDPOINT(token), {});
       return data;
     },
   });

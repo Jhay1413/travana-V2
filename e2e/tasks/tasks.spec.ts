@@ -20,7 +20,7 @@ import { londonAt, pinLondonHelpers } from "../helpers/london";
 import { bookedDeal, boardWorld, enquiryDeal, quoteDeal } from "../helpers/pipeline";
 import { queryRows, seedQuoteTask } from "../helpers/seed";
 import { shopsWorld } from "../helpers/shops";
-import { chooseOption, chooseSearchable } from "../helpers/ui";
+import { chooseOption, chooseSearchable, dismissNotificationsPanel } from "../helpers/ui";
 import { apiCreateTask, dbTask, expectStatus, workWorld } from "../helpers/work";
 
 pinLondonHelpers("day", "dateTime");
@@ -126,6 +126,8 @@ test.describe("creating a task from the dashboard", () => {
     await openDashboard(page);
 
     const open = async () => {
+      // A task on a quote or booking notifies its own creator, which opens the notifications panel over the page.
+      await dismissNotificationsPanel(page);
       await page.getByTestId("button-dashboard-add").click();
       const modal = page.getByTestId("dashboard-new-task-modal");
       await chooseOption(page, modal.getByTestId("dashboard-new-task-type"), "Booking call");
@@ -389,6 +391,18 @@ test.describe("completing, reopening, editing and deleting", () => {
 });
 
 test.describe("reassigning", () => {
+  test("assigning a task to yourself creates no notification, on a quote or on its own; assigning to a colleague still does", async ({ page }) => {
+    const w = await workWorld(page);
+    await signIn(page, w.agent.email);
+    const client = await apiCreateClient(page.request);
+    const quote = await quoteDeal(page.request, { agency: w.agency, userId: w.agent.id, clientId: client.id, clientSurname: client.surename }, { title: "Self task" });
+    await apiCreateTask(page.request, { title: "Own quote task", userId: w.agent.id, entityType: "quote", entityId: quote.entityId });
+    await apiCreateTask(page.request, { title: "Own loose task", userId: w.agent.id });
+    expect(await queryRows(`select 1 from notifications where user_id = $1 and type = 'task_assigned'`, [w.agent.id])).toHaveLength(0);
+    await apiCreateTask(page.request, { title: "For Bea", userId: w.agentB.id });
+    expect(await queryRows(`select 1 from notifications where user_id = $1 and type = 'task_assigned'`, [w.agentB.id])).toHaveLength(1);
+  });
+
   test("a task can be handed to a colleague from the edit dialog; they are told once, and a person outside the team is refused", async ({ page }) => {
     const w = await workWorld(page);
     await signIn(page, w.agent.email);

@@ -44,17 +44,28 @@ const others = ticket({ id: "others", userId: "x", assignedTo: "y" });
 const all = [later, noDue, resolved, overdue, closed, soon, others];
 
 describe("scopeRows", () => {
-  it("keeps only my tickets in the mine scope", () => {
-    expect(scopeRows(all, "mine", ME).map((t) => t.id)).not.toContain("others");
+  const handedOn = ticket({ id: "handed-on", userId: ME, assignedTo: "y" });
+  const assignedToMe = ticket({ id: "assigned-to-me", userId: "x", assignedTo: ME });
+  const rows = [noDue, handedOn, assignedToMe, others];
+
+  it("mine is only what is assigned to me: not unassigned or handed-on tickets I raised", () => {
+    expect(scopeRows(rows, "mine", ME).map((t) => t.id)).toEqual(["assigned-to-me"]);
   });
-  it("leaves the other scopes to the server", () => {
-    expect(scopeRows(all, "raised", ME)).toHaveLength(all.length);
-    expect(scopeRows(all, "all", ME)).toHaveLength(all.length);
+  it("raised is every ticket I created, unassigned and handed-on included", () => {
+    expect(scopeRows(rows, "raised", ME).map((t) => t.id)).toEqual(["nodue", "handed-on"]);
+  });
+  it("a ticket I raised and reassigned leaves mine but stays in raised", () => {
+    const t = ticket({ id: "r", userId: ME, assignedTo: "y" });
+    expect(scopeRows([t], "mine", ME)).toEqual([]);
+    expect(scopeRows([t], "raised", ME)).toHaveLength(1);
+  });
+  it("leaves the all scope to the server", () => {
+    expect(scopeRows(rows, "all", ME)).toHaveLength(rows.length);
   });
 });
 
 describe("chipCounts and applyChip", () => {
-  const mine = scopeRows(all, "mine", ME);
+  const mine = scopeRows(all, "raised", ME);
   it("counts open, attention, unassigned and closed over the scope", () => {
     expect(chipCounts(mine, NOW)).toEqual({ open: 4, attention: 2, unassigned: 1, closed: 2 });
   });
@@ -190,7 +201,7 @@ describe("sortRows", () => {
 describe("deriveQueue", () => {
   const base = {
     rows: all,
-    scope: "mine" as const,
+    scope: "raised" as const,
     userId: ME,
     chip: "open" as const,
     search: "",

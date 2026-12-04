@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { PublicQuoteData } from "@/features/quote/api/use-quote-public-queries";
-import { agencyToBranding, buildPublicJourney, formatTotal, interestedHref, placeLine, publicDetails, publicPhotos, quoteTitle, returnDay, starLine, telHref } from "./public-quote";
+import { agencyToBranding, buildPublicJourney, formatTotal, interestConfirmation, interestedHref, placeLine, publicDetails, publicPhotos, quoteTitle, returnDay, starLine, telHref } from "./public-quote";
 
 const quote = (over: Partial<PublicQuoteData> = {}): PublicQuoteData => ({
   title: "Hotel Playa Azul Majorca",
@@ -61,6 +61,12 @@ describe("public quote helpers", () => {
 
   it("sends 'I'm interested' to the portal sign-in with this quote as the destination", () => {
     expect(interestedHref("AbC123")).toBe("/portal/login?next=%2Fportal%2Fquote%2FAbC123");
+  });
+
+  it("confirms interest naming the agency already shown, else the agent, else a plain fallback", () => {
+    expect(interestConfirmation("Tinas Travel", "Tina")).toBe("Thanks, we've let Tinas Travel know you're interested.");
+    expect(interestConfirmation(null, "Tina")).toBe("Thanks, we've let Tina know you're interested.");
+    expect(interestConfirmation(null, "your agent")).toBe("Thanks, we've let your travel agent know you're interested.");
   });
 
   it("makes a dialable tel link from a typed phone number", () => {

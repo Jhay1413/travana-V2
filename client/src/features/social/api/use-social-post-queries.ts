@@ -1,13 +1,46 @@
 import { useCallback } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { socialPostApi, type QuoteImageSource, type TravelDeal, type UploadedMedia } from "./social-post.api";
+import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  socialPostApi,
+  type GeneralPostCountsParams,
+  type GeneralPostListParams,
+  type GeneralPostPage,
+  type GeneralPostStatusCounts,
+  type QuoteImageSource,
+  type TravelDeal,
+  type UploadedMedia,
+} from "./social-post.api";
 
 export const socialPostKeys = {
   all: ["socialPosts"] as const,
   byQuote: (quoteId: string) => [...socialPostKeys.all, "quote", quoteId] as const,
   media: (id: string) => [...socialPostKeys.all, "media", id] as const,
   quoteImages: (quoteId: string) => [...socialPostKeys.all, "quote-images", quoteId] as const,
+  /** Every general-post list and count; invalidated together after any change to a general post. */
+  general: () => [...socialPostKeys.all, "general"] as const,
 };
+
+export type GeneralPostsFilter = Omit<GeneralPostListParams, "page">;
+
+/** General posts (no quote), page by page, newest first. Disabled for filters that can never match one. */
+export function useGeneralPostsInfinite(filter: GeneralPostsFilter, enabled = true) {
+  return useInfiniteQuery<GeneralPostPage>({
+    queryKey: [...socialPostKeys.general(), "list", filter],
+    queryFn: ({ pageParam }) => socialPostApi.listGeneral({ ...filter, page: pageParam as number }),
+    getNextPageParam: (last) => (last.hasMore ? last.page + 1 : undefined),
+    initialPageParam: 0 as number,
+    enabled,
+  });
+}
+
+/** Status counts of general posts (honours search and the range, not the status). */
+export function useGeneralPostStatusCounts(params: GeneralPostCountsParams, enabled = true) {
+  return useQuery<GeneralPostStatusCounts>({
+    queryKey: [...socialPostKeys.general(), "counts", params],
+    queryFn: () => socialPostApi.generalStatusCounts(params),
+    enabled,
+  });
+}
 
 export function useTravelDeal(quoteId: string, enabled = true) {
   return useQuery<TravelDeal | null>({

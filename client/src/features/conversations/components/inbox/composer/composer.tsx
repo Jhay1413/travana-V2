@@ -7,7 +7,7 @@ import { useAiSuggestReply } from "../../../api/use-conversations-mutations";
 import type { AiReplyTone } from "../../../api/conversations.api";
 import type { WhatsappWindow } from "../../../api/whatsapp-updates.api";
 import type { Conversation } from "../../../types";
-import { UPDATE_MAX_CHARS, type ComposerMode } from "../lib";
+import { UPDATE_MAX_CHARS, conversationFeatures, type ComposerMode } from "../lib";
 import { CHANNEL_META, Segmented } from "../shared";
 import { AttachmentChips } from "./attachment-chips";
 import { EmojiPopover } from "./emoji-popover";
@@ -75,7 +75,9 @@ export function Composer({
   // True while the reply text is a Luna insert the agent hasn't touched yet.
   const [lunaDrafted, setLunaDrafted] = useState(false);
 
-  const [mode, setMode] = useState<"reply" | "note">(draft.tab);
+  // A portal chat is plain text only: no notes tab, attachments, WhatsApp window, Luna or enquiry button.
+  const features = conversationFeatures(conversation);
+  const [mode, setMode] = useState<"reply" | "note">(features.internalNotes ? draft.tab : "reply");
   // The box is driven by local state so a keystroke re-renders only the composer;
   // the owner's draft store is told after a pause (and on mode switch / send /
   // unmount). Seeded once - the composer is keyed per conversation.
@@ -121,7 +123,7 @@ export function Composer({
   // field on the internal-notes endpoint - so the picker is disabled in note mode.
   const updateMode = mode === "reply" && replyMode === "update";
   const blockedMode = mode === "reply" && replyMode === "blocked";
-  const canAttach = mode === "reply" && !updateMode && !blockedMode;
+  const canAttach = features.attachments && mode === "reply" && !updateMode && !blockedMode;
   const channelLabel = CHANNEL_META[conversation.channel].label;
 
   const setText = (value: string) => {
@@ -233,23 +235,25 @@ export function Composer({
 
   return (
     <div className="border-t border-social-border px-4 pb-4 pt-3" data-testid="conversation-composer">
-      <Segmented
-        value={mode}
-        onChange={(tab) => {
-          tabRef.current = tab;
-          setMode(tab);
-          flush(tab);
-        }}
-        items={[
-          { value: "reply", label: "Reply" },
-          { value: "note", label: "Internal note" },
-        ]}
-        height={38}
-        variant="black"
-        className="w-[236px]"
-      />
+      {features.internalNotes && (
+        <Segmented
+          value={mode}
+          onChange={(tab) => {
+            tabRef.current = tab;
+            setMode(tab);
+            flush(tab);
+          }}
+          items={[
+            { value: "reply", label: "Reply" },
+            { value: "note", label: "Internal note" },
+          ]}
+          height={38}
+          variant="black"
+          className="w-[236px]"
+        />
+      )}
 
-      {mode === "reply" && <WindowNote mode={replyMode} window={whatsappWindow} firstName={firstName} />}
+      {features.whatsappWindow && mode === "reply" && <WindowNote mode={replyMode} window={whatsappWindow} firstName={firstName} />}
 
       {mode === "reply" && lunaDrafted && text && (
         <div className="mt-3 flex items-center gap-2 rounded-[10px] bg-[#F5F3FF] px-3 py-1.5 text-[12px] text-[#6D28D9] dark:bg-violet-500/10 dark:text-violet-300">
@@ -342,43 +346,49 @@ export function Composer({
         </div>
       )}
 
-      <input
-        ref={fileInputRef}
-        type="file"
-        multiple
-        className="hidden"
-        onChange={(e) => {
-          pickFiles(e.target.files);
-          // Reset so picking the same file twice in a row still fires onChange.
-          e.target.value = "";
-        }}
-        data-testid="conversation-composer-file-input"
-      />
+      {features.attachments && (
+        <input
+          ref={fileInputRef}
+          type="file"
+          multiple
+          className="hidden"
+          onChange={(e) => {
+            pickFiles(e.target.files);
+            // Reset so picking the same file twice in a row still fires onChange.
+            e.target.value = "";
+          }}
+          data-testid="conversation-composer-file-input"
+        />
+      )}
 
       <div className="mt-2.5 flex items-center justify-between gap-3">
         <div className="flex items-center gap-1">
           <EmojiPopover onPick={insertEmoji} />
-          <button
-            type="button"
-            onClick={() => fileInputRef.current?.click()}
-            disabled={!canAttach}
-            title={canAttach ? "Attach a file" : "Attachments aren't supported on internal notes"}
-            aria-label="Attach a file"
-            className="grid h-9 w-9 place-items-center rounded-[10px] border border-social-border text-black/55 transition hover:bg-black/5 hover:text-black disabled:cursor-not-allowed disabled:opacity-40 dark:text-white/55 dark:hover:bg-white/10 dark:hover:text-white"
-            data-testid="conversation-composer-attach"
-          >
-            <Paperclip className="h-4.5 w-4.5" />
-          </button>
+          {features.attachments && (
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              disabled={!canAttach}
+              title={canAttach ? "Attach a file" : "Attachments aren't supported on internal notes"}
+              aria-label="Attach a file"
+              className="grid h-9 w-9 place-items-center rounded-[10px] border border-social-border text-black/55 transition hover:bg-black/5 hover:text-black disabled:cursor-not-allowed disabled:opacity-40 dark:text-white/55 dark:hover:bg-white/10 dark:hover:text-white"
+              data-testid="conversation-composer-attach"
+            >
+              <Paperclip className="h-4.5 w-4.5" />
+            </button>
+          )}
         </div>
 
         <div className="flex items-center gap-2">
-          {generateEnquiry}
-          <LunaPopover
-            conversationId={conversation.id}
-            firstName={firstName}
-            disabled={isSending || blockedMode}
-            onInsert={insertFromLuna}
-          />
+          {features.createEnquiryFromChat && generateEnquiry}
+          {features.lunaSuggestions && (
+            <LunaPopover
+              conversationId={conversation.id}
+              firstName={firstName}
+              disabled={isSending || blockedMode}
+              onInsert={insertFromLuna}
+            />
+          )}
           <Button
             type="button"
             onClick={() => void submit()}

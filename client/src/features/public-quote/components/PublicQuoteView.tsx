@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useLocation } from "wouter";
 import { Eyebrow, PortalHero, PortalSection, ShareIcon, SplitHeading, FactList, PortalButton, portalButtonClass, agentFirstName } from "@/features/portal";
 import { QuoteDestination } from "@/features/portal/components/quotes/QuoteDestination";
@@ -8,11 +8,15 @@ import { fitHeroSize, HERO_HEADING_WRAP } from "@/features/portal/lib/home";
 import { buildDestination } from "@/features/portal/lib/quote-destination";
 import { factsLine, formatDay, formatRange, paxLabel, PRICE_DISCLAIMER } from "@/features/portal/lib/quote-format";
 import { splitTitle } from "@/features/portal/lib/quote-title";
-import type { PublicQuoteBlockCode, PublicQuoteData, ShareMethod } from "@/features/quote/api/use-quote-public-queries";
+import { useRecordQuoteInterest, type PublicQuoteBlockCode, type PublicQuoteData, type ShareMethod } from "@/features/quote/api/use-quote-public-queries";
 import {
   agencyToBranding,
   buildPublicJourney,
   formatTotal,
+  INTEREST_ERROR,
+  INTEREST_NOTE,
+  INTEREST_PREVIEW_HINT,
+  interestConfirmation,
   interestedHref,
   placeLine,
   publicDetails,
@@ -24,18 +28,56 @@ import {
 import { PublicQuoteShell } from "./PublicQuoteShell";
 import { PublicShareSheet } from "./PublicShareSheet";
 
-/** The one decision a visitor can make here: carry on to the portal, where the real decision buttons are. */
-function InterestedLink({ token, className, testId }: { token: string; className?: string; testId: string }) {
+interface InterestState {
+  recorded: boolean;
+  pending: boolean;
+  failed: boolean;
+  preview: boolean;
+  confirmation: string;
+  onPress: () => void;
+}
+
+/** The one decision a visitor can make here: "I'm interested" is recorded straight away; signing in is only for messaging and managing the trip. */
+function InterestedButton({ token, className, testId, interest, dark = false }: { token: string; className?: string; testId: string; interest: InterestState; dark?: boolean }) {
+  const muted = dark ? "text-white/70" : "text-muted-foreground";
+  if (interest.recorded) {
+    return (
+      <div className={`flex flex-col items-center gap-2 text-center ${className ?? ""}`} role="status" data-testid={`${testId}-confirmed`}>
+        <p className={`text-sm leading-[1.6] ${dark ? "text-white" : "text-foreground"}`}>{interest.confirmation}</p>
+        <a href={interestedHref(token)} className={`text-[13px] underline underline-offset-4 ${muted}`} data-testid={`${testId}-signin`}>
+          Sign in to message us or manage your trip
+        </a>
+      </div>
+    );
+  }
   return (
-    <a href={interestedHref(token)} className={portalButtonClass("amber", className)} data-testid={testId}>
-      I&apos;m interested
-    </a>
+    <div className={`flex flex-col gap-2 ${className ?? ""}`}>
+      <button
+        type="button"
+        onClick={interest.onPress}
+        disabled={interest.pending || interest.preview}
+        className={portalButtonClass("amber", "w-full disabled:opacity-60")}
+        data-testid={testId}
+      >
+        I&apos;m interested
+      </button>
+      {interest.preview && (
+        <p className={`text-center text-[13px] ${muted}`} data-testid={`${testId}-preview-hint`}>
+          {INTEREST_PREVIEW_HINT}
+        </p>
+      )}
+      {interest.failed && (
+        <p role="alert" className={`text-center text-[13px] ${dark ? "text-white" : "text-destructive"}`} data-testid={`${testId}-error`}>
+          {INTEREST_ERROR}
+        </p>
+      )}
+    </div>
   );
 }
 
 /**
  * The public quote screen in the customer portal's look: hero, photos, price, details, journey, destination and a single
- * "I'm interested" that leads to the portal's sign-in. No decision is taken here and nothing personal is shown.
+ * "I'm interested" that records the visitor's interest straight away (no sign-in). Nothing personal is shown.
  */
 export function PublicQuoteView({
   quote: q,
@@ -71,6 +113,23 @@ export function PublicQuoteView({
   const facts = useMemo(() => publicDetails(q), [q]);
   const toLogin = () => setLocation(interestedHref(token));
   const who = agent === "your agent" ? "your agent" : agent;
+
+  const recordInterest = useRecordQuoteInterest();
+  const [recorded, setRecorded] = useState(q.interestRecorded);
+  useEffect(() => {
+    if (q.interestRecorded) setRecorded(true);
+  }, [q.interestRecorded]);
+  const interest: InterestState = {
+    recorded,
+    pending: recordInterest.isPending,
+    failed: recordInterest.isError,
+    preview: isStaffPreview,
+    confirmation: interestConfirmation(q.agency.name, agent),
+    onPress: () => {
+      if (isStaffPreview || recordInterest.isPending) return;
+      recordInterest.mutate({ token }, { onSuccess: () => setRecorded(true) });
+    },
+  };
 
   const shareButton = (variant: "outline" | "light", testId: string) => (
     <PortalButton variant={variant} size="sm" className="w-full" onClick={() => setShareOpen(true)} data-testid={testId}>
@@ -132,7 +191,7 @@ export function PublicQuoteView({
               </p>
             </>
           )}
-          <InterestedLink token={token} className="mt-3.5 w-full" testId="button-interested" />
+          <InterestedButton token={token} className="mt-3.5 w-full" testId="button-interested" interest={interest} />
           {shareButton("outline", "button-share")}
         </PortalSection>
 
@@ -156,7 +215,7 @@ export function PublicQuoteView({
                 </span>
               </div>
             )}
-            <InterestedLink token={token} className="w-full" testId="button-bar-interested" />
+            <InterestedButton token={token} className="w-full" testId="button-bar-interested" interest={interest} dark />
             {shareButton("light", "button-bar-share")}
           </div>
         </section>
@@ -208,9 +267,9 @@ export function PublicQuoteView({
                 {total ? `They'll check it's still available at ${total}, then help you book.` : "They'll check it's still available, then help you book."}
               </p>
             </div>
-            <InterestedLink token={token} className="min-h-[58px] w-full" testId="button-interested-submit" />
+            <InterestedButton token={token} className="w-full" testId="button-interested-submit" interest={interest} dark />
             <p className="text-center text-[13px] text-white/60" data-testid="interest-signin-note">
-              You&apos;ll be asked to sign in so {who} knows it&apos;s you.
+              {INTEREST_NOTE}
             </p>
           </div>
         </section>
@@ -221,7 +280,7 @@ export function PublicQuoteView({
           place={[q.destinationName, q.countryName].filter(Boolean).join(", ")}
           view={gallery}
           onViewChange={setGallery}
-          onInterested={toLogin}
+          onInterested={isStaffPreview || recorded ? undefined : interest.onPress}
         />
 
         <PublicShareSheet

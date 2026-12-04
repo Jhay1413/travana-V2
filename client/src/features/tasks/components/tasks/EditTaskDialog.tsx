@@ -37,6 +37,8 @@ interface EditTaskDialogProps {
   entityId: string;
   /** Context line under the title; defaults to a generic hint. */
   subtitle?: string;
+  /** Called after the task was saved (before the dialog closes). */
+  onSaved?: () => void;
 }
 
 const STATUS_BASE = "h-11 rounded-[10px] border text-[14px] font-semibold transition";
@@ -54,6 +56,7 @@ export function EditTaskDialog({
   entityType,
   entityId,
   subtitle = "Update the task's details, due date and time.",
+  onSaved,
 }: EditTaskDialogProps) {
   const { toast } = useToast();
   const updateMutation = useUpdateTask(entityType, entityId);
@@ -90,6 +93,7 @@ export function EditTaskDialog({
       {
         onSuccess: () => {
           toast({ title: "Task updated" });
+          onSaved?.();
           onOpenChange(false);
         },
         onError: () => toast({ title: "Failed to update task", variant: "destructive" }),

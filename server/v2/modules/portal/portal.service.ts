@@ -8,6 +8,7 @@ import { pushNotificationService } from '../notification/push-notification.servi
 import { quotePublicRepository } from '../quote/quote-public.repository';
 import { quotePublicService } from '../quote/quote-public.service';
 import { bridgePortalMessageToChat } from '../../../services/portal-chat-bridge';
+import { portalInboxService } from '../portal-inbox/portal-inbox.service';
 import { portalRepository } from './portal.repository';
 import { buildInterestMessages, stripDealInterestMarker } from './portal-interest-text';
 import { portalQuotesService } from './portal-quotes.service';
@@ -21,6 +22,28 @@ import type {
 const TRUSTED_PORTAL_SCOPE = { orgId: null } as const;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * After a customer's message is saved: show it in the staff Inbox (state + realtime), then copy it to Live Chat.
+ * Neither step may lose or block the message (it is already saved), so a failure is logged as an error and swallowed.
+ */
+async function afterCustomerMessageSaved(
+  clientId: string,
+  text: string,
+  isFromDeal: boolean,
+  display?: { html: string; preview: string },
+): Promise<void> {
+  try {
+    await portalInboxService.recordCustomerMessage(clientId);
+  } catch (err) {
+    console.error(`[portal] message from client ${clientId} was saved but not shown in the Inbox:`, err);
+  }
+  try {
+    await bridgePortalMessageToChat(clientId, text, isFromDeal, display);
+  } catch (err) {
+    console.error(`[portal] message from client ${clientId} was saved but not copied to Live Chat:`, err);
+  }
+}
 
 /** Identical taps running at this moment (a double tap): the second takes the first's answer. */
 const interestInFlight = new Map<string, Promise<{ alreadyTold: boolean }>>();
@@ -52,7 +75,7 @@ export const portalService = {
     const trimmed = text.trim();
     if (!trimmed) throw new AppError('Message text required', 400);
     await portalRepository.insertClientPortalMessage(clientId, trimmed);
-    await bridgePortalMessageToChat(clientId, trimmed, false);
+    await afterCustomerMessageSaved(clientId, trimmed, false);
   },
 
   async submitQuoteRequest(
@@ -61,7 +84,7 @@ export const portalService = {
   ): Promise<void> {
     const messageText = `Quote Request:\n• Destination: ${input.destination || 'Not specified'}\n• Dates: ${input.dates || 'Flexible'}\n• Travellers: ${input.travellers || 'Not specified'}\n• Notes: ${input.notes || 'None'}`;
     await portalRepository.insertClientPortalMessage(clientId, messageText);
-    await bridgePortalMessageToChat(clientId, messageText, false);
+    await afterCustomerMessageSaved(clientId, messageText, false);
   },
 
   /**
@@ -84,7 +107,7 @@ export const portalService = {
       if (!deal) throw new AppError('Deal not found', 404);
       const { portalText, chatHtml, preview } = buildInterestMessages({ id: dealId, ...deal });
       await portalRepository.insertClientPortalMessage(clientId, portalText);
-      await bridgePortalMessageToChat(clientId, portalText, true, { html: chatHtml, preview });
+      await afterCustomerMessageSaved(clientId, portalText, true, { html: chatHtml, preview });
       return { alreadyTold: false };
     })();
     interestInFlight.set(key, work);

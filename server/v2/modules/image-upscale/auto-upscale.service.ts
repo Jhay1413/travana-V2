@@ -19,6 +19,8 @@ import type {
 /** Overall wall-clock budget for the whole batch; whatever is unfinished keeps its original. */
 export const AUTO_UPSCALE_BUDGET_MS = 150_000;
 export const AUTO_UPSCALE_CONCURRENCY = 3;
+/** How often to re-read a job another request (e.g. editor pre-format) is already running for the same image. */
+export const AUTO_UPSCALE_POLL_MS = 2_000;
 /** What happened to one image. */
 type ItemOutcome =
   | { kind: "upscaled"; item: AutoUpscaleItem }
@@ -41,6 +43,10 @@ function isAlreadyFormatted(dims: ImageDims | null): boolean {
 
 function size(w: number | null | undefined, h: number | null | undefined): AutoUpscaleSize | null {
   return w && h ? { w, h } : null;
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 function errorMessage(err: unknown): string {
@@ -108,7 +114,8 @@ export const autoUpscaleService = {
    * reported in `skipped`. The quote's own images are never changed.
    *
    * Per quote image: a finished job for it exists -> use that; otherwise download +
-   * measure; GIF or already exactly square 1080 -> keep; else run a job inline.
+   * measure; GIF or already exactly square 1080 -> keep; an image another request is already formatting
+   * (queued/processing job) -> wait for that job and use its result; else run a job inline.
    * Per uploaded image file: same, storing the file first and posting the result by url.
    */
   async prepareImagesForPost(input: PrepareImagesInput): Promise<PrepareImagesResult> {
@@ -134,8 +141,9 @@ export const autoUpscaleService = {
         return { kind: "kept", skip: { originalUrl: label, reason: "cap_reached", message: "Too many images in progress" } };
       }
       if (created.kind === "duplicate") {
-        // Another request already owns this image's job; it cannot be run from here.
-        return { kind: "kept", skip: { originalUrl: label, reason: "failed", message: "Already being formatted" } };
+        // Another request (typically the editor's background pre-format) owns this image's job and
+        // runs it: wait for it and use its copy, never the original, until the batch deadline.
+        return waitForActiveJob(created.job.id, label, source?.dims ?? null);
       }
       const finished = await imageUpscaleWorker.runJobInline(created.job.id, source);
       const item = finished?.status === "done" ? toItem(finished, label, source?.dims ?? null) : null;
@@ -144,6 +152,29 @@ export const autoUpscaleService = {
         kind: "kept",
         skip: { originalUrl: label, reason: "failed", message: finished?.error ?? "Formatting did not complete" },
       };
+    }
+
+    /** Polls a job that is queued/processing elsewhere until it finishes or the batch deadline passes. */
+    async function waitForActiveJob(jobId: string, label: string, measured: ImageDims | null): Promise<ItemOutcome> {
+      for (;;) {
+        const job = await imageUpscaleRepository.findById(jobId, tenantId);
+        if (!job) {
+          return { kind: "kept", skip: { originalUrl: label, reason: "failed", message: "Formatting did not complete" } };
+        }
+        if (job.status === "done") {
+          const item = toItem(job, label, measured);
+          if (item) return { kind: "upscaled", item };
+          return { kind: "kept", skip: { originalUrl: label, reason: "failed", message: job.error ?? "Formatting did not complete" } };
+        }
+        if (job.status === "failed") {
+          return { kind: "kept", skip: { originalUrl: label, reason: "failed", message: job.error ?? "Formatting did not complete" } };
+        }
+        const remaining = deadline - Date.now();
+        if (remaining <= 0) {
+          return { kind: "kept", skip: { originalUrl: label, reason: "timeout", message: "Formatting took too long" } };
+        }
+        await sleep(Math.min(AUTO_UPSCALE_POLL_MS, remaining));
+      }
     }
 
     async function handleUrl(url: string): Promise<ItemOutcome> {

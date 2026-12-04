@@ -13,10 +13,14 @@ vi.mock("./quote-public.repository", () => ({
   },
 }));
 
+vi.mock("../portal/portal-quotes.repository", () => ({ portalQuotesRepository: { findDecisionActions: vi.fn() } }));
 vi.mock("../portal/portal-branding.repository", () => ({ portalBrandingRepository: {} }));
+vi.mock("../notification/notification.service", () => ({ notificationService: { publishCreated: vi.fn() } }));
 
 import { quotePublicService } from "./quote-public.service";
 import { quotePublicRepository } from "./quote-public.repository";
+import { portalQuotesRepository } from "../portal/portal-quotes.repository";
+import { notificationService } from "../notification/notification.service";
 
 const OPEN = { visible: true, isBooked: false, clientDeleted: false, dateExpiry: null, agencyName: null, agencyLogoUrl: null, agencySettings: null };
 
@@ -79,7 +83,7 @@ describe("quotePublicService notifications", () => {
     await quotePublicService.logShare("ABC234", "WhatsApp");
 
     expect(quotePublicRepository.notifyAgent).toHaveBeenCalledWith(
-      "q1", "Quote Shared!", "Jane Smith shared their Rovaniemi quote via WhatsApp", undefined, "quote_shared",
+      "q1", "Quote Shared!", "Jane Smith shared their Rovaniemi quote via WhatsApp", "/clients/c1?holiday=quote:q1", "quote_shared",
     );
   });
 
@@ -106,7 +110,7 @@ describe("quotePublicService.handleCustomerAction: portal decisions", () => {
     await quotePublicService.handleCustomerAction("tok", "accepted", "Sea view", "Jane");
     expect(quotePublicRepository.createCustomerAction).toHaveBeenCalledWith({ quoteId: "q1", actionType: "accepted", message: "Sea view", customerName: "Jane" });
     expect(quotePublicRepository.notifyAgent).toHaveBeenCalledWith(
-      "q1", "Quote Accepted!", "Jane wants to book on the Rovaniemi quote: \"Sea view\"", undefined, "quote_accepted",
+      "q1", "Quote Accepted!", "Jane wants to book on the Rovaniemi quote: \"Sea view\"", "/clients/c1?holiday=quote:q1", "quote_accepted",
     );
   });
 
@@ -119,7 +123,7 @@ describe("quotePublicService.handleCustomerAction: portal decisions", () => {
       "q1",
       "Quote Declined",
       "Jane is not interested in the Rovaniemi quote (Wrong destination): \"Too far north\". They would like something similar.",
-      undefined,
+      "/clients/c1?holiday=quote:q1",
       "quote_declined",
     );
   });
@@ -134,8 +138,80 @@ describe("quotePublicService.handleCustomerAction: portal decisions", () => {
     await quotePublicService.handleCustomerAction("tok", "reopened", null, "Jane");
     expect(quotePublicRepository.createCustomerAction).toHaveBeenCalledWith({ quoteId: "q1", actionType: "reopened", message: null, customerName: "Jane" });
     expect(quotePublicRepository.notifyAgent).toHaveBeenCalledWith(
-      "q1", "Quote Reopened", "Jane has reopened the Rovaniemi quote, so it is undecided again", undefined, "quote_reopened",
+      "q1", "Quote Reopened", "Jane has reopened the Rovaniemi quote, so it is undecided again", "/clients/c1?holiday=quote:q1", "quote_reopened",
     );
+  });
+});
+
+describe("quotePublicService.recordInterest (public link, no sign-in)", () => {
+  const action = (actionType: string) => ({ quoteId: "q1", actionType, message: null, reason: null, wantsSimilar: null, createdAt: new Date("2026-12-01T10:00:00Z") });
+
+  beforeEach(() => {
+    vi.mocked(quotePublicRepository.findQuoteIdByToken).mockResolvedValue("q1");
+    vi.mocked(quotePublicRepository.createCustomerAction).mockResolvedValue({} as never);
+    vi.mocked(quotePublicRepository.findByToken).mockResolvedValue({ destinationName: "Rovaniemi" } as never);
+    vi.mocked(quotePublicRepository.findNotifyInfo).mockResolvedValue({ title: "Lapland", destinationName: "Rovaniemi", clientId: "c1", clientName: "Jane Smith" });
+    vi.mocked(portalQuotesRepository.findDecisionActions).mockResolvedValue([]);
+  });
+
+  it("records the accepted action once and tells the agent, naming the shared link", async () => {
+    await expect(quotePublicService.recordInterest("ABC234")).resolves.toEqual({ interested: true });
+    expect(quotePublicRepository.createCustomerAction).toHaveBeenCalledTimes(1);
+    expect(quotePublicRepository.createCustomerAction).toHaveBeenCalledWith({ quoteId: "q1", actionType: "accepted", message: null, customerName: "Jane Smith" });
+    expect(quotePublicRepository.notifyAgent).toHaveBeenCalledTimes(1);
+    expect(quotePublicRepository.notifyAgent).toHaveBeenCalledWith(
+      "q1", "Quote Accepted!", "Jane Smith is interested in their Lapland quote (via the shared link)", "/clients/c1?holiday=quote:q1", "quote_accepted",
+    );
+  });
+
+  it("is idempotent: when the latest decision is already interested nothing is written or sent", async () => {
+    vi.mocked(portalQuotesRepository.findDecisionActions).mockResolvedValue([action("accepted")]);
+    await expect(quotePublicService.recordInterest("ABC234")).resolves.toEqual({ interested: true });
+    expect(quotePublicRepository.createCustomerAction).not.toHaveBeenCalled();
+    expect(quotePublicRepository.notifyAgent).not.toHaveBeenCalled();
+  });
+
+  it("records again after the customer declined (the latest decision is not interested)", async () => {
+    vi.mocked(portalQuotesRepository.findDecisionActions).mockResolvedValue([action("declined"), action("accepted")]);
+    await quotePublicService.recordInterest("ABC234");
+    expect(quotePublicRepository.createCustomerAction).toHaveBeenCalledTimes(1);
+  });
+
+  it("two taps at once write one action and one notification", async () => {
+    await Promise.all([quotePublicService.recordInterest("ABC234"), quotePublicService.recordInterest("ABC234")]);
+    expect(quotePublicRepository.createCustomerAction).toHaveBeenCalledTimes(1);
+    expect(quotePublicRepository.notifyAgent).toHaveBeenCalledTimes(1);
+  });
+
+  it("an expired quote still records, exactly as the portal does", async () => {
+    vi.mocked(quotePublicRepository.findAccessState).mockResolvedValue({ ...OPEN, dateExpiry: "2020-01-01" });
+    await quotePublicService.recordInterest("ABC234");
+    expect(quotePublicRepository.createCustomerAction).toHaveBeenCalledTimes(1);
+  });
+
+  it("says 'A customer' when the deal has no client", async () => {
+    vi.mocked(quotePublicRepository.findNotifyInfo).mockResolvedValue({ title: "Lapland", destinationName: null, clientId: null, clientName: null });
+    await quotePublicService.recordInterest("ABC234");
+    expect(vi.mocked(quotePublicRepository.notifyAgent).mock.calls.at(-1)?.[2]).toBe("A customer is interested in the Lapland quote (via the shared link)");
+    expect(vi.mocked(quotePublicRepository.notifyAgent).mock.calls.at(-1)?.[3]).toBe("/quotes/q1");
+  });
+
+  it.each([
+    ["booked", { ...OPEN, isBooked: true }, "BOOKED"],
+    ["lost, archived, deleted or not customer-visible", { ...OPEN, visible: false }, "UNAVAILABLE"],
+    ["its client deleted", { ...OPEN, clientDeleted: true }, "UNAVAILABLE"],
+  ])("refuses a quote that is %s and records and tells nobody", async (_label, state, code) => {
+    vi.mocked(quotePublicRepository.findAccessState).mockResolvedValue(state);
+    await expect(quotePublicService.recordInterest("ABC234")).rejects.toMatchObject({ statusCode: 410, body: { code } });
+    expect(quotePublicRepository.createCustomerAction).not.toHaveBeenCalled();
+    expect(quotePublicRepository.notifyAgent).not.toHaveBeenCalled();
+  });
+
+  it("a malformed or unknown token is a 404 and writes nothing", async () => {
+    await expect(quotePublicService.recordInterest("!!")).rejects.toMatchObject({ statusCode: 404 });
+    vi.mocked(quotePublicRepository.findQuoteIdByToken).mockResolvedValue(null as never);
+    await expect(quotePublicService.recordInterest("ABC234")).rejects.toMatchObject({ statusCode: 404 });
+    expect(quotePublicRepository.createCustomerAction).not.toHaveBeenCalled();
   });
 });
 
@@ -173,6 +249,18 @@ describe("quotePublicService.logView notifications", () => {
     expect(quotePublicRepository.notifyAgent).toHaveBeenLastCalledWith(
       "q1", "Quote Viewed", "A quote was opened via the shared link", "/quotes/q1", "quote_viewed",
     );
+  });
+
+  it("publishes the inserted notification row live, and skips the push when nothing was inserted", async () => {
+    withInfo({ title: "x" });
+    const row = { id: "n1", userId: "u1", type: "quote_viewed" };
+    vi.mocked(quotePublicRepository.notifyAgent).mockResolvedValueOnce(row as never);
+    await quotePublicService.logView("ABC234", {} as never);
+    expect(notificationService.publishCreated).toHaveBeenCalledWith(row);
+    vi.mocked(notificationService.publishCreated).mockClear();
+    vi.mocked(quotePublicRepository.notifyAgent).mockResolvedValueOnce(undefined);
+    await quotePublicService.logView("ABC234", {} as never);
+    expect(notificationService.publishCreated).not.toHaveBeenCalled();
   });
 
   it("still succeeds when findNotifyInfo or notifyAgent throws", async () => {

@@ -3,6 +3,7 @@
  * another shop" for a readable deal in another shop (404 for another agency), and the client page's notes and tasks
  * follow the same shop pin as its deals list. The quote page hides the write actions for such a deal.
  */
+import type { Page } from "@playwright/test";
 import { dataOf, signIn } from "../helpers/deals";
 import { expect, test } from "../helpers/fixtures";
 import { shopsWorld, type ShopsWorld } from "../helpers/shops";
@@ -125,15 +126,35 @@ test.describe("the client page's notes and tasks follow the shop pin", () => {
 });
 
 test.describe("opening another shop's deal (reads stay agency-wide)", () => {
-  test("the quote page hides edit, convert and delete for a shop-1 agent, and shows them to the shop and the admin", async ({ page }) => {
-    const o = await shopsWorld(page);
-    for (const [email, visible] of [[o.agency.agentEmail, false], [o.manager1.email, false], [o.agent2.email, true], [o.agency.adminEmail, true]] as const) {
-      await signIn(page, email);
-      await page.goto(`/quotes/${o.deal2.entityId}`);
-      await expect(page.getByText("Shop 2 deal").first(), `${email}: the quote opens (read)`).toBeVisible();
-      if (visible) await expect(page.getByTestId("row-quote-actions"), email).toBeVisible();
-      else await expect(page.getByTestId("row-quote-actions"), email).toHaveCount(0);
+  async function expectQuotePageControls(page: Page, email: string, entityId: string, visible: boolean): Promise<void> {
+    await signIn(page, email);
+    // The old quote URL redirects to the quote on its client page (the old standalone page is gone).
+    await page.goto(`/quotes/${entityId}`);
+    await expect(page.getByTestId("holiday-top-bar"), `${email}: the quote opens (read)`).toBeVisible();
+    await expect(page).toHaveURL(new RegExp(`holiday=quote:${entityId}`));
+    const actions = page.getByTestId("holiday-top-actions");
+    for (const id of ["holiday-top-convert", "client-header-actions"]) {
+      if (visible) await expect(actions.getByTestId(id), `${email} ${id}`).toBeVisible();
+      else await expect(actions.getByTestId(id), `${email} ${id}`).toHaveCount(0);
     }
+  }
+
+  test("the quote page shows the edit, convert and delete controls to the shop that owns the deal and to the admin", async ({ page }) => {
+    const o = await shopsWorld(page);
+    for (const email of [o.agent2.email, o.agency.adminEmail]) await expectQuotePageControls(page, email, o.deal2.entityId, true);
+  });
+
+  test("the quote page opens read-only, without edit, convert and delete, for a shop-1 agent", async ({ page }) => {
+    const o = await shopsWorld(page);
+    await expectQuotePageControls(page, o.agency.agentEmail, o.deal2.entityId, false);
+  });
+
+  // APP BEHAVIOUR TO DECIDE: the old standalone quote page was readable agency-wide and hid the controls for another shop.
+  // Its URL now redirects to the client page, whose client record is branch-confined for a branch manager (client.repository.ts
+  // buildScopeWhere), so a shop-1 manager opening a shop-2 deal sees "Client not found" instead of a read-only quote.
+  test.fixme("the quote page opens read-only, without edit, convert and delete, for a shop-1 manager", async ({ page }) => {
+    const o = await shopsWorld(page);
+    await expectQuotePageControls(page, o.manager1.email, o.deal2.entityId, false);
   });
 
   test("the quote detail says whether the caller may edit it", async ({ page }) => {

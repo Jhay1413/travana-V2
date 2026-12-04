@@ -1,3 +1,4 @@
+import { createdQuoteId } from "@/features/quote/lib/created-quote-id";
 import { sourceQuoteField } from "@/features/quote/lib/source-quote";
 import { useMemo, useState } from "react";
 import { FormOverlay } from "@/components/shared/form-shell";
@@ -393,7 +394,7 @@ export function QuoteCreateDialog({
             toast({ title: "Quote created", description: "New quote has been created." });
             warnFailedUploads(failedUploads);
             onOpenChange(false);
-            const newQuoteId = txn.quotes?.[0]?.id;
+            const newQuoteId = createdQuoteId(txn);
             if (newQuoteId) {
               onSuccess?.(newQuoteId);
             }

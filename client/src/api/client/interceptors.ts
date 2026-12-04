@@ -1,9 +1,15 @@
 import axiosClient from "./axios-client";
 import { writeAuthNotice } from "@/lib/auth-notice";
+import { sendsPortalIdToSendSeven } from "@/features/conversations/lib/portal-conversation-id";
 import type { AxiosError, InternalAxiosRequestConfig } from "axios";
 
 axiosClient.interceptors.request.use(
   (config: InternalAxiosRequestConfig) => {
+    // A portal conversation id ("portal:<clientId>") is ours, never SendSeven's: the Inbox routes by id before it
+    // builds a request, so this only fires if a call site skipped that routing. Fail loudly instead of a 400.
+    if (sendsPortalIdToSendSeven({ url: config.url, params: config.params, data: config.data })) {
+      return Promise.reject(new Error("A portal conversation id was sent to a SendSeven endpoint."));
+    }
     return config;
   },
   (error: AxiosError) => Promise.reject(error),

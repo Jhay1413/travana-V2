@@ -2,15 +2,14 @@ import { useEffect } from "react";
 import { ChevronDown, Ellipsis, PackagePlus, Pencil, Pin, PinOff, Ticket as TicketIcon, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { useCurrentUser, useUsers } from "@/hooks/queries";
 import { useRole } from "@/hooks/use-role";
 import { type QuoteDisplay } from "@/features/quote/components/quote-types";
 import { QuoteDeleteDialog } from "@/features/quote/components/QuoteDeleteDialog";
 import { useBookingPin, useBookingDelete } from "@/features/booking/components/hooks";
 import { BookingEditDialog } from "@/features/booking/components/booking-edit-dialog";
 import { BookingUpsellsDialog } from "@/features/booking/components/BookingUpsellsDialog";
-import { CreateTicketDialog } from "@/features/client/components/modals/CreateTicketDialog";
-import { useClientTicketCreate, useControllableOpen } from "@/features/client/components/hooks";
+import { CreateTicketDialog } from "@/features/tickets";
+import { useControllableOpen } from "@/features/client/components/hooks";
 import { HEADER_ELLIPSIS_BUTTON_CLASS } from "@/features/client/components/holiday-header-classes";
 import { skipFocusReturnWhenFormOpens } from "@/components/shared/form-shell";
 
@@ -55,17 +54,10 @@ export function BookingActionsMenu({
 }) {
   const { role } = useRole();
   const isAdmin = role === "Admin";
-  const { data: currentUser } = useCurrentUser();
-  const { data: usersData } = useUsers();
-  const ticketCreate = useClientTicketCreate(clientId, currentUser?.id, { transactionId: booking.transaction_id ?? null }, () => onTicketOpenChange?.(false));
 
   const [showEditDialog, setShowEditDialog] = useControllableOpen(editOpen, onEditOpenChange);
   const [showUpsellsDialog, setShowUpsellsDialog] = useControllableOpen(upsellsOpen, onUpsellsOpenChange);
-  const showTicketDialog = ticketOpen ?? ticketCreate.showTicketDialog;
-  const setShowTicketDialog = (next: boolean) => {
-    ticketCreate.setShowTicketDialog(next);
-    onTicketOpenChange?.(next);
-  };
+  const [showTicketDialog, setShowTicketDialog] = useControllableOpen(ticketOpen, onTicketOpenChange);
   const hidden = (item: BookingMenuItem) => hideItems?.includes(item) ?? false;
 
   const { isFavorited, togglePin } = useBookingPin(bookingId, {
@@ -149,22 +141,10 @@ export function BookingActionsMenu({
       />
       <BookingUpsellsDialog bookingId={bookingId} open={showUpsellsDialog} onOpenChange={setShowUpsellsDialog} />
       <CreateTicketDialog
-        presentation="drawer"
         open={showTicketDialog}
         onOpenChange={setShowTicketDialog}
-        clientName={clientName || booking.quoteTitle || "this client"}
-        ticketForm={ticketCreate.ticketForm}
-        setTicketForm={ticketCreate.setTicketForm}
-        ticketPendingFiles={ticketCreate.ticketPendingFiles}
-        ticketFileInputRef={ticketCreate.ticketFileInputRef}
-        isUploading={ticketCreate.isTicketUploading}
-        isPending={ticketCreate.createTicketMutation.isPending}
-        users={usersData ?? []}
-        onFileSelect={ticketCreate.handleTicketFileSelect}
-        removePendingFile={ticketCreate.removeTicketPendingFile}
-        formatFileSize={ticketCreate.formatTicketFileSize}
-        onConfirm={ticketCreate.handleCreateTicket}
-        onReset={ticketCreate.resetTicketForm}
+        initialClientId={clientId}
+        initialTransactionId={booking.transaction_id ?? undefined}
       />
       <QuoteDeleteDialog
         open={showDeleteDialog}

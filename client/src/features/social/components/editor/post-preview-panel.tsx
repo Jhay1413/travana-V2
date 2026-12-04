@@ -16,6 +16,8 @@ interface PostPreviewPanelProps {
   /** Platforms of the ticked accounts; one preview tab each. Empty falls back to Facebook. */
   platforms?: PostPlatform[];
   instagramName?: string;
+  /** A general post has no quote: no "View quote" link hint, and a photo is optional. */
+  generalPost?: boolean;
 }
 
 const TAB_LABEL: Record<PostPlatform, string> = { facebook: "Facebook", instagram: "Instagram" };
@@ -36,6 +38,7 @@ export function PostPreviewPanel({
   showPriceBadge,
   platforms = ["facebook"],
   instagramName,
+  generalPost = false,
 }: PostPreviewPanelProps) {
   const tabs: PostPlatform[] = platforms.length > 0 ? platforms : ["facebook"];
   const [active, setActive] = useState<PostPlatform>(tabs[0]);
@@ -48,7 +51,7 @@ export function PostPreviewPanel({
   const badge = showPriceBadge ? priceLabel : null;
   const imageCount = images.length;
 
-  const facebookOnly: Hint[] = tabs.includes("facebook")
+  const facebookOnly: Hint[] = tabs.includes("facebook") && !generalPost
     ? [
         showViewLink
           ? { ok: true, text: "A 'View quote' link sits under the images." }
@@ -59,7 +62,9 @@ export function PostPreviewPanel({
     ...facebookOnly,
     imageCount > 0
       ? { ok: true, text: `${imageCount} image${imageCount === 1 ? "" : "s"} in the post, in the order shown.` }
-      : { ok: false, text: "Pick at least one image." },
+      : generalPost && !tabs.includes("instagram")
+        ? { ok: true, text: "No images: this posts as text only." }
+        : { ok: false, text: "Pick at least one image." },
     ...(tabs.includes("facebook") ? [{ ok: true, text: `Posts as ${pageName} (Page).` }] : []),
     ...(tabs.includes("instagram") ? [{ ok: false, text: "Links aren't clickable on Instagram." }] : []),
   ];

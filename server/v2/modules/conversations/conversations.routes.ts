@@ -1,9 +1,13 @@
 import { Router } from "express";
 import { validate } from "../../middlewares/validation.middleware";
+import { rejectPortalConversationId } from "../../middlewares/reject-portal-conversation-id.middleware";
 import { conversationsController as c } from "./conversations.controller";
 import { aiSuggestReplyValidator, conversationIdParamValidator, listConversationsQueryValidator } from "./conversations.validator";
 
 const router = Router();
+
+// Everything below is SendSeven-backed: a portal chat's "portal:<clientId>" id must never reach it.
+router.use(rejectPortalConversationId);
 
 // ── Collection-level (static paths first, before the /:conversation_id param) ──
 router.get("/", validate(listConversationsQueryValidator), c.list);

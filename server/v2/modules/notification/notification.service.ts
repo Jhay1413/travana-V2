@@ -1,8 +1,33 @@
 import { notificationRepository } from "./notification.repository";
 import { AppError } from "../../utils/error-handler";
-import type { Notification } from "@shared/schema";
+import { realtimeService } from "../../realtime/realtime.service";
+import type { Notification, InsertNotification } from "@shared/schema";
+
+// Push a thin "go refetch" signal to the recipient's open streams. Must never
+// fail the request that created the notification, so errors are logged only.
+function publishCreated(notification: Pick<Notification, "id" | "userId" | "type">): void {
+  try {
+    realtimeService.publishToUser(notification.userId, {
+      type: "notification.created",
+      notificationId: notification.id,
+      notificationType: notification.type,
+    });
+  } catch (err) {
+    console.warn(`[notifications] realtime publish failed for ${notification.id}:`, err);
+  }
+}
 
 export const notificationService = {
+  /** Inserts a notification and pushes it to the recipient in real time. */
+  async create(data: InsertNotification): Promise<Notification> {
+    const notification = await notificationRepository.create(data);
+    publishCreated(notification);
+    return notification;
+  },
+
+  /** For creators that already inserted the row themselves (e.g. a repository insert). */
+  publishCreated,
+
   async listByUserId(userId: string): Promise<Notification[]> {
     return await notificationRepository.findByUserId(userId);
   },

@@ -93,6 +93,11 @@ export function entityLink(entityType: string, entityId: string): string {
   return `${base}/${entityId}`;
 }
 
+export interface DealLinkTarget {
+  kind: "quote" | "booking" | "enquiry";
+  clientId: string | null;
+}
+
 export type TaskWithClient = TaskNew & {
   clientId: string | null;
   clientName: string | null;
@@ -672,6 +677,28 @@ export const taskRepository = {
       .where(eq(source.id, entityId))
       .limit(1);
     return row?.branchId ?? null;
+  },
+
+  /**
+   * The deal a quote / booking / enquiry task hangs off, with its client. Booking tasks are stored as
+   * entity_type "quote" with the booking id, so a "quote" id that is really a booking resolves as one.
+   * null when the entity is unknown or is not a deal.
+   */
+  async findDealLinkTarget(entityType: string, entityId: string): Promise<DealLinkTarget | null> {
+    const lookup = async (kind: DealLinkTarget["kind"]): Promise<DealLinkTarget | null> => {
+      const source = kind === "quote" ? quote : kind === "enquiry" ? enquiry_table : booking;
+      const [row] = await db
+        .select({ clientId: transaction.client_id })
+        .from(source)
+        .innerJoin(transaction, eq(source.transaction_id, transaction.id))
+        .where(eq(source.id, entityId))
+        .limit(1);
+      return row ? { kind, clientId: row.clientId ?? null } : null;
+    };
+    if (entityType === "enquiry") return lookup("enquiry");
+    if (entityType === "booking") return lookup("booking");
+    if (entityType === "quote") return (await lookup("quote")) ?? (await lookup("booking"));
+    return null;
   },
 
   async reassignByEntity(entityType: string, entityId: string, newUserId: string, branchId?: string | null): Promise<void> {

@@ -3,6 +3,13 @@ import { UI_STOP_WORDS, validateQuote, type ValidationContext } from "./extracti
 import type { ScrapedQuoteJson } from "../../easyjet/easyjet.types";
 import type { ExtractionSpec } from "./extraction.types";
 
+// Always inside the validator's "yesterday .. +3 years" window, whenever the suite runs.
+const FUTURE_TRAVEL_DATE = (() => {
+  const d = new Date();
+  d.setUTCDate(d.getUTCDate() + 60);
+  return d.toISOString().slice(0, 10);
+})();
+
 // A minimally-complete, otherwise-clean quote. Every test below starts from
 // this and mutates only the field(s) under test, so a failing assertion
 // points at exactly the check that fired.
@@ -11,7 +18,7 @@ function baseQuote(overrides: Partial<ScrapedQuoteJson> = {}): ScrapedQuoteJson 
     source_url: "https://example.com/deal",
     scraped_at: "2026-09-05T00:00:00Z",
     tour_operator: "Example Holidays",
-    travel_date: "2026-12-01",
+    travel_date: FUTURE_TRAVEL_DATE,
     no_of_nights: 7,
     adults: 2,
     children: 0,
@@ -30,7 +37,7 @@ function baseQuote(overrides: Partial<ScrapedQuoteJson> = {}): ScrapedQuoteJson 
     quote_title: "Hotel Regente",
     board_basis: "All Inclusive",
     room_type: "Double",
-    check_in_date_time: "2026-12-01",
+    check_in_date_time: FUTURE_TRAVEL_DATE,
     transfer_type: "Shared",
     hotel_description: "",
     hotel_images: [],

@@ -1,5 +1,7 @@
 import { quoteImageRepository } from "./quote-image.repository";
 import { AppError } from "../../utils/error-handler";
+import { newQuoteService } from "./quote.service";
+import type { Scope } from "../../utils/scope";
 import { assertQuoteReadable, assertQuoteWritable } from "./quote-access";
 import type { ScopeOrTrusted } from "../../utils/scope-conditions";
 import {
@@ -116,6 +118,34 @@ export const quoteImageService = {
     }
 
     return image;
+  },
+
+  /**
+   * Make the quote's own image with this URL the cover (the isPrimary row the social cards and the quote page
+   * read), moving it to the front and keeping every other image in order.
+   *  - "unchanged": it already is the cover (primary and first); nothing is written and no write check runs.
+   *  - "not-in-quote": the URL is not one of the quote's own images (e.g. a legacy or shared-library photo);
+   *    nothing is written.
+   *  - "skipped": a social media manager may only change free (social) quotes, so a deal quote is left untouched.
+   *  - "changed": the cover was swapped (needs the shop-pinned write scope, like every other quote image edit).
+   */
+  async setCoverByUrl(
+    quoteId: string,
+    url: string,
+    scope: ScopeOrTrusted,
+  ): Promise<"changed" | "unchanged" | "not-in-quote" | "skipped"> {
+    const images = await quoteImageRepository.getByQuoteId(quoteId);
+    const target = images.find((image) => image.url === url);
+    if (!target) return "not-in-quote";
+    // Already the cover only when it is the flagged primary AND at the front; otherwise let the move run so
+    // readers that sort by flag and readers that sort by position agree.
+    if (images[0].id === target.id && target.isPrimary === true) return "unchanged";
+    // Same rule the quote routes apply to this role (quote-social-guard.middleware): free quotes only.
+    if ((scope as Scope).orgRole === "social_media_manager" && (await newQuoteService.isFreeQuote(quoteId, scope.orgId || null)) !== true) {
+      return "skipped";
+    }
+    await assertQuoteWritable(quoteId, scope);
+    return (await quoteImageRepository.setCoverByUrl(quoteId, url)) ? "changed" : "not-in-quote";
   },
 
   // `imageIds` is the full desired order. Ids the quote doesn't own are ignored

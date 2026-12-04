@@ -1,5 +1,5 @@
 import { AppError } from "../../utils/error-handler";
-import { isAcceptableImageUrl, UNUSABLE_IMAGE_LABEL } from "../../utils/image-storage";
+import { isAcceptableSocialImageUrl, UNUSABLE_IMAGE_LABEL } from "../../utils/image-storage";
 
 /** Wire format of one `imageOrder` entry: `existing:<mediaId>`, `url:<index into imageUrls>` or `file:<index into files>`. */
 export const IMAGE_ORDER_TOKEN = /^(existing|url|file):(\d+)$/;
@@ -170,7 +170,7 @@ export function sanitizeUrlInput(rawUrls: unknown, order: readonly string[] | un
   const dropped: string[] = [];
   const newIndex = new Map<number, number>();
   input.forEach((entry, i) => {
-    if (isAcceptableImageUrl(entry)) {
+    if (isAcceptableSocialImageUrl(entry)) {
       newIndex.set(i, urls.length);
       urls.push(entry);
     } else {

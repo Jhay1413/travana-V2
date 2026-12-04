@@ -51,3 +51,25 @@ describe("eventBus", () => {
     unsubTwo();
   });
 });
+
+describe("eventBus per-user channel", () => {
+  const NOTE: RealtimeEvent = { type: "notification.created", notificationId: "n-1", notificationType: "task_assigned" };
+
+  it("delivers to the recipient's subscribers only, not to other users or the org channel", () => {
+    const recipient = vi.fn();
+    const colleague = vi.fn();
+    const orgWide = vi.fn();
+    const offA = eventBus.subscribeUser("user-b", recipient);
+    const offB = eventBus.subscribeUser("user-c", colleague);
+    const offOrg = eventBus.subscribe("org-e", orgWide);
+
+    eventBus.publishToUser("user-b", NOTE);
+
+    expect(recipient).toHaveBeenCalledWith(NOTE);
+    expect(colleague).not.toHaveBeenCalled();
+    expect(orgWide).not.toHaveBeenCalled();
+    offA();
+    offB();
+    offOrg();
+  });
+});

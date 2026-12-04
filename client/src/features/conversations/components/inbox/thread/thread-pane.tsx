@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import type { Conversation, ConversationMessage } from "../../../types";
-import type { SnoozePresetId } from "../lib";
+import { conversationFeatures, type SnoozePresetId } from "../lib";
 import { LunaEnquiryBanner } from "./luna-enquiry-banner";
 import { shouldShowLunaBanner } from "./luna-banner";
 import { CreatedEnquiryBar } from "./created-enquiry-bar";
@@ -15,6 +15,10 @@ export interface ThreadPaneProps {
   conversation: Conversation | null;
   messages: ConversationMessage[];
   isLoadingMessages: boolean;
+  /** Older messages exist beyond the loaded ones (portal threads); shows "Load older messages". */
+  hasOlderMessages?: boolean;
+  onLoadOlderMessages?(): void;
+  isLoadingOlderMessages?: boolean;
   typing: boolean | string;
   currentUser: { id: string; name: string } | null;
   staff: { id: string; name: string }[];
@@ -53,6 +57,9 @@ export function ThreadPane({
   conversation,
   messages,
   isLoadingMessages,
+  hasOlderMessages = false,
+  onLoadOlderMessages,
+  isLoadingOlderMessages = false,
   typing,
   currentUser,
   staff,
@@ -122,13 +129,22 @@ export function ThreadPane({
         staffLoading={staffLoading}
         onAssign={onAssign}
       />
-      <MessageList conversation={conversation} messages={messages} isLoading={isLoadingMessages} typing={typing} />
-      {shouldShowLunaBanner({
-        conversationType: conversation.conversationType,
-        clientLinked: !!clientId,
-        enquiryCreated: !!createdEnquiry,
-        dismissed: lunaDismissed,
-      }) && <LunaEnquiryBanner onReview={onCreateEnquiry} onDismiss={() => onDismissLuna?.()} />}
+      <MessageList
+        conversation={conversation}
+        messages={messages}
+        isLoading={isLoadingMessages}
+        typing={typing}
+        hasOlder={hasOlderMessages}
+        onLoadOlder={onLoadOlderMessages}
+        isLoadingOlder={isLoadingOlderMessages}
+      />
+      {conversationFeatures(conversation).createEnquiryFromChat &&
+        shouldShowLunaBanner({
+          conversationType: conversation.conversationType,
+          clientLinked: !!clientId,
+          enquiryCreated: !!createdEnquiry,
+          dismissed: lunaDismissed,
+        }) && <LunaEnquiryBanner onReview={onCreateEnquiry} onDismiss={() => onDismissLuna?.()} />}
       {createdEnquiry && <CreatedEnquiryBar href={createdEnquiry.href} onDismiss={() => onDismissCreatedEnquiry?.()} />}
       {composer}
     </div>

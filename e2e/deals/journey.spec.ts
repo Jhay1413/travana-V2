@@ -22,7 +22,7 @@ test("a new client becomes an enquiry, a quote and a booking, ending in the clie
   await page.getByTestId("input-last-name").fill(last);
   await page.getByTestId("input-phone").fill("07700900777");
   await page.getByTestId("input-email").fill(`${unique("j")}@e2e.test`);
-  await page.getByTestId("form-drawer-submit").click();
+  await page.getByTestId("button-save-client").click();
   await expect(page).toHaveURL(/\/clients\/[0-9a-f-]{36}$/);
   await expect(page.getByTestId("client-center-header")).toContainText(`Jess ${last}`);
   const clientId = page.url().split("/").pop()!;

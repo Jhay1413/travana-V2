@@ -1,5 +1,7 @@
 export interface EditorSnapshot {
   post: string;
+  /** Internal name of a general post; absent for quote posts. */
+  name?: string;
   schedule: string;
   /** Image selection fingerprint; null until images have finished loading. */
   images: string | null;
@@ -15,6 +17,7 @@ export function isDirtySnapshot(prev: EditorSnapshot | null, next: EditorSnapsho
   if (!prev) return false;
   return (
     next.post !== prev.post ||
+    (next.name ?? "") !== (prev.name ?? "") ||
     next.schedule !== prev.schedule ||
     (prev.images !== null && next.images !== prev.images) ||
     (prev.accounts != null && next.accounts !== prev.accounts)

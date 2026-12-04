@@ -4,12 +4,14 @@ import {
   transaction, clientTable, user, portalMessages,
 } from "@shared/schema";
 import { eq, and, desc, sql, inArray } from "drizzle-orm";
-import { notificationRepository } from "../repositories/notification.repository";
+import { notificationService } from "../v2/modules/notification/notification.service";
 import { notSuspendedOrBanned } from "../v2/utils/user-conditions";
 import { pushNotificationService } from "./push-notification.service";
 import { sanitizeRichText } from "../v2/utils/sanitize-rich-text";
 import { plainTextToHtml } from "../v2/utils/escape-html";
 import { richTextToPlainText } from "../v2/utils/rich-text-to-plain";
+import { chatConversationLink } from "../v2/utils/chat-link";
+import { portalInboxService } from "../v2/modules/portal-inbox/portal-inbox.service";
 
 const PORTAL_SENDER_PREFIX = "portal-client:";
 
@@ -241,14 +243,17 @@ export async function bridgePortalMessageToChat(
       ? previewSource.slice(0, 80) + "…"
       : previewSource;
 
+    // Inbox users land in the Inbox on the portal conversation; homeworkers (no Inbox) keep the Live Chat link.
+    const links = await portalInboxService.notificationLinks(orgId, clientId, conversationId, agentIds);
+
     for (const agentId of agentIds) {
       try {
-        await notificationRepository.create({
+        await notificationService.create({
           userId: agentId,
           type: "chat_message",
           title: `Portal Message from ${clientName}`,
           message: preview,
-          link: "/command-center?view=connect-internal-chat",
+          link: links.get(agentId) ?? chatConversationLink(conversationId),
           read: false,
         });
       } catch {}
@@ -258,12 +263,14 @@ export async function bridgePortalMessageToChat(
   }
 }
 
+/** Resolves true only when the portal_messages row for the customer was actually written (never rejects). */
 export async function bridgeAgentReplyToPortal(
   conversationId: string,
   agentId: string,
   agentName: string,
   messageText: string,
-): Promise<void> {
+): Promise<boolean> {
+  let inserted = false;
   try {
     const [conv] = await db
       .select({ portalClientId: chatConversations.portalClientId })
@@ -271,10 +278,10 @@ export async function bridgeAgentReplyToPortal(
       .where(eq(chatConversations.id, conversationId))
       .limit(1);
 
-    if (!conv?.portalClientId) return;
+    if (!conv?.portalClientId) return false;
 
     const plainText = richTextToPlainText(messageText);
-    if (!plainText) return;
+    if (!plainText) return false;
 
     await db.insert(portalMessages).values({
       clientId: conv.portalClientId,
@@ -283,6 +290,7 @@ export async function bridgeAgentReplyToPortal(
       agentName,
       text: plainText,
     });
+    inserted = true;
 
     try {
       await pushNotificationService.sendToClient(conv.portalClientId, {
@@ -296,4 +304,5 @@ export async function bridgeAgentReplyToPortal(
   } catch (err) {
     console.error("Agent-to-portal bridge error:", err);
   }
+  return inserted;
 }

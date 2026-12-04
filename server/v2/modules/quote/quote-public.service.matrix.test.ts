@@ -13,11 +13,14 @@ vi.mock("./quote-public.repository", () => ({
     notifyAgent: vi.fn(),
   },
 }));
+vi.mock("../portal/portal-quotes.repository", () => ({ portalQuotesRepository: { findDecisionActions: vi.fn().mockResolvedValue([]) } }));
 vi.mock("../portal/portal-branding.repository", () => ({ portalBrandingRepository: {} }));
+vi.mock("../notification/notification.service", () => ({ notificationService: { publishCreated: vi.fn() } }));
 vi.mock("./quote-access", () => ({ assertQuoteReadable: vi.fn() }));
 
 import { quotePublicService, blockFor, toPublicPayload } from "./quote-public.service";
 import { quotePublicRepository } from "./quote-public.repository";
+import { portalQuotesRepository } from "../portal/portal-quotes.repository";
 import { assertQuoteReadable } from "./quote-access";
 import { QuoteBlockedError, type QuoteAccessRow } from "./quote-public.types";
 import { AppError } from "../../utils/error-handler";
@@ -112,6 +115,7 @@ function allKeys(value: unknown, out: Set<string> = new Set()): Set<string> {
 
 beforeEach(() => {
   vi.resetAllMocks();
+  vi.mocked(portalQuotesRepository.findDecisionActions).mockResolvedValue([]);
   vi.mocked(quotePublicRepository.findQuoteIdByToken).mockResolvedValue("q1");
   vi.mocked(quotePublicRepository.findAccessState).mockResolvedValue(openState());
   vi.mocked(quotePublicRepository.findRecordById).mockResolvedValue(dirtyRecord() as never);
@@ -228,7 +232,7 @@ describe("public payload allowlist", () => {
     expect(Object.keys(data).sort()).toEqual([
       "accommodations", "adults", "agency", "agent", "airportParkings", "attractionTickets", "carHires", "children", "countryName",
       "cruises", "destinationGuru", "destinationName", "expired", "expiredOn", "flightMeals", "flights", "holidayType", "images",
-      "infants", "loungePasses", "numNights", "pets", "preBookedSeats", "pricePerPerson", "resortName", "title", "totalPrice",
+      "infants", "interestRecorded", "loungePasses", "numNights", "pets", "preBookedSeats", "pricePerPerson", "resortName", "title", "totalPrice",
       "transferType", "transfers", "travelDate",
     ]);
     const keys = allKeys(data);
@@ -333,7 +337,7 @@ describe("share method validation", () => {
   it.each(["WhatsApp", "Facebook", "Email", "Copy Link", "Text message", "Share"] as const)("accepts %s", async (method) => {
     vi.mocked(quotePublicRepository.findNotifyInfo).mockResolvedValue({ title: null, destinationName: "Rome", clientId: "c1", clientName: null });
     await quotePublicService.logShare(TOKEN, method);
-    expect(quotePublicRepository.notifyAgent).toHaveBeenCalledWith("q1", "Quote Shared!", `A customer shared their Rome quote via ${method}`, undefined, "quote_shared");
+    expect(quotePublicRepository.notifyAgent).toHaveBeenCalledWith("q1", "Quote Shared!", `A customer shared their Rome quote via ${method}`, "/clients/c1?holiday=quote:q1", "quote_shared");
   });
 });
 

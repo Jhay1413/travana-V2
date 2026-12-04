@@ -5,8 +5,7 @@ import { ChevronDown, Heart, Paperclip, Pencil, Pin, Plus, Reply as ReplyIcon, T
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
-import { CreateTicketDialog } from "@/features/client/components/modals/CreateTicketDialog";
-import { useClientTicketCreate } from "@/features/client/components/hooks";
+import { CreateTicketDialog } from "@/features/tickets";
 import { RichTextDisplay } from "@/components/shared/rich-text-editor";
 import { NoteEditor } from "@/components/shared/note-editor";
 import { useToast } from "@/hooks/use-toast";
@@ -682,7 +681,6 @@ const TICKETS_PREVIEW_LIMIT = 5;
 
 export function HolidayTicketsTab({
   clientId,
-  clientName,
   entityType,
   transactionId,
   hideCreateButton = false,
@@ -697,8 +695,7 @@ export function HolidayTicketsTab({
 }) {
   const { data: ticketsData, isLoading } = useTicketsByClient(clientId);
   const { data: users = [] } = useUsers();
-  const { data: currentUser } = useCurrentUser();
-  const ticketCreate = useClientTicketCreate(clientId, currentUser?.id, { transactionId: transactionId ?? null });
+  const [newTicketOpen, setNewTicketOpen] = useState(false);
   const pinnedTicketIds = usePinnedTicketIds();
   const [openOverrides, setOpenOverrides] = useState<Record<string, boolean>>({});
 
@@ -735,28 +732,16 @@ export function HolidayTicketsTab({
           size="sm"
           className="h-7 rounded-[10px] bg-[#3b82f6] px-3 text-xs text-white hover:bg-[#3b82f6]/90"
           data-testid="holiday-tickets-empty-new-ticket"
-          onClick={() => ticketCreate.setShowTicketDialog(true)}
+          onClick={() => setNewTicketOpen(true)}
         >
           <Plus className="mr-1 h-3.5 w-3.5" />
           New Ticket
         </Button>}
         <CreateTicketDialog
-          presentation="drawer"
-          open={ticketCreate.showTicketDialog}
-          onOpenChange={ticketCreate.setShowTicketDialog}
-          clientName={clientName || "this client"}
-          ticketForm={ticketCreate.ticketForm}
-          setTicketForm={ticketCreate.setTicketForm}
-          ticketPendingFiles={ticketCreate.ticketPendingFiles}
-          ticketFileInputRef={ticketCreate.ticketFileInputRef}
-          isUploading={ticketCreate.isTicketUploading}
-          isPending={ticketCreate.createTicketMutation.isPending}
-          users={users}
-          onFileSelect={ticketCreate.handleTicketFileSelect}
-          removePendingFile={ticketCreate.removeTicketPendingFile}
-          formatFileSize={ticketCreate.formatTicketFileSize}
-          onConfirm={ticketCreate.handleCreateTicket}
-          onReset={ticketCreate.resetTicketForm}
+          open={newTicketOpen}
+          onOpenChange={setNewTicketOpen}
+          initialClientId={clientId}
+          initialTransactionId={transactionId ?? undefined}
         />
       </div>
     );

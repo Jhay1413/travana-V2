@@ -1,11 +1,9 @@
 // The single definition of "my active tickets", shared by the tickets page's
 // default view and the sidebar's badge count.
 //
-// These were written twice and drifted: the badge counted `assignedTo === me`
-// only, while the page's "Me" filter also kept unassigned tickets you raised and
-// ones you raised that were handed on. The badge therefore read LOWER than the
-// number of rows the page showed under the same filter, with no way to tell
-// which was right. One predicate, used by both, is the fix.
+// Rule (product decision): "My tickets" = tickets assigned to me, nothing else.
+// "Raised by me" = every ticket I created, whoever holds it. One predicate,
+// used by the page and the badge, keeps the two numbers equal.
 //
 // The server-side half of this (ticket.repository.ts's buildTicketScopeConds
 // scoping `agent`/`homeworker` to tickets.userId — the CREATOR — instead of
@@ -23,24 +21,19 @@ export function isActiveTicket(ticket: Pick<Ticket, "status">): boolean {
 }
 
 /**
- * Whether `userId` should see this ticket under a "Me" filter. Three ways in:
- *
- * 1. it is assigned to them;
- * 2. nobody is assigned and they raised it — an unassigned ticket is still the
- *    raiser's to chase, so it must not fall through the gap;
- * 3. they raised it, it was handed to someone else, and it has replies — the
- *    thread is live and they are party to it.
+ * Whether `userId` should see this ticket under "My tickets": ONLY tickets
+ * assigned to them. Tickets they raised for someone else (or left unassigned)
+ * are not "mine"; they live under "Raised by me" (see isRaisedByMe).
  */
 export function isMyTicket(ticket: TicketLike, userId: string | undefined): boolean {
   if (!userId) return false;
-  const assignedToMe = ticket.assignedTo === userId;
-  const mineUnassigned = !ticket.assignedTo && ticket.userId === userId;
-  const handedOnWithReplies =
-    ticket.userId === userId &&
-    !!ticket.assignedTo &&
-    ticket.assignedTo !== userId &&
-    (ticket.replyCount || 0) > 0;
-  return assignedToMe || mineUnassigned || handedOnWithReplies;
+  return ticket.assignedTo === userId;
+}
+
+/** "Raised by me": every ticket `userId` created, whoever it is assigned to (or nobody). */
+export function isRaisedByMe(ticket: TicketLike, userId: string | undefined): boolean {
+  if (!userId) return false;
+  return ticket.userId === userId;
 }
 
 /**

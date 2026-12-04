@@ -12,7 +12,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/comp
 import { useToast } from "@/hooks/use-toast";
 import { AiStatusControl } from "../../ai-status-control";
 import { ChannelAvatar, ChannelPill, CopyButton } from "../shared";
-import { buildConversationInboxHref, SNOOZE_PRESETS, snoozeLabel, snoozeUntil, type SnoozePresetId } from "../lib";
+import { buildConversationInboxHref, conversationFeatures, SNOOZE_PRESETS, snoozeLabel, snoozeUntil, type SnoozePresetId } from "../lib";
 import type { Conversation } from "../../../types";
 import { displayHandle } from "../../../map";
 import { ConversationHeaderName } from "./header-name";
@@ -55,6 +55,7 @@ export function ThreadHeader({
   const { toast } = useToast();
   const [, navigate] = useLocation();
   const { contact, channel } = conversation;
+  const features = conversationFeatures(conversation);
   const snoozedNow = conversation.snoozed && !isDone;
   // Instagram / Messenger handles are opaque ids, never useful to show.
   const contactLine = displayHandle({ channel, handle: contact.handle }) ?? "";
@@ -151,10 +152,12 @@ export function ThreadHeader({
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-64">
-            <DropdownMenuItem onClick={onCreateEnquiry} disabled={enquiryGenerating}>
-              {enquiryGenerating && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-              {enquiryGenerating ? "Drafting…" : "Create enquiry"}
-            </DropdownMenuItem>
+            {features.createEnquiryFromChat && (
+              <DropdownMenuItem onClick={onCreateEnquiry} disabled={enquiryGenerating}>
+                {enquiryGenerating && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                {enquiryGenerating ? "Drafting…" : "Create enquiry"}
+              </DropdownMenuItem>
+            )}
             {clientId ? (
               <DropdownMenuItem onClick={onCreateTicket}>Create ticket</DropdownMenuItem>
             ) : (
@@ -172,11 +175,15 @@ export function ThreadHeader({
             {clientId && <DropdownMenuItem onClick={() => navigate(`/clients/${clientId}`)}>Open client page</DropdownMenuItem>}
             <DropdownMenuItem onClick={onMarkUnread}>Mark as unread</DropdownMenuItem>
             <DropdownMenuItem onClick={() => void copyLink()}>Copy link to chat</DropdownMenuItem>
-            <DropdownMenuSeparator />
-            <div className="px-2 py-1.5">
-              <AiStatusControl conversationId={conversation.id} />
-            </div>
-            {canTestAi && <DropdownMenuItem onClick={onOpenTestAi}>Test AI</DropdownMenuItem>}
+            {features.lunaAutoReply && (
+              <>
+                <DropdownMenuSeparator />
+                <div className="px-2 py-1.5">
+                  <AiStatusControl conversationId={conversation.id} />
+                </div>
+                {canTestAi && <DropdownMenuItem onClick={onOpenTestAi}>Test AI</DropdownMenuItem>}
+              </>
+            )}
           </DropdownMenuContent>
         </DropdownMenu>
       </div>

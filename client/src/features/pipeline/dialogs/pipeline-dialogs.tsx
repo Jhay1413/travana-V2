@@ -1,6 +1,8 @@
 import { useQueryClient } from "@tanstack/react-query";
+import { useLocation } from "wouter";
 import { transactionKeys } from "@/hooks/queries";
 import { useUpdateEnquiry } from "@/hooks/mutations";
+import { dealTypeHref } from "@/lib/deal-links";
 import { QuoteCreateDialog } from "@/features/quote/components/quote-create-dialog";
 import type { PipelineDialogs } from "@/features/pipeline/state/use-pipeline-dialogs";
 import type { PipelineParking } from "@/features/pipeline/state/use-pipeline-parking";
@@ -18,6 +20,7 @@ export function PipelineDialogsHost({
 }) {
   const queryClient = useQueryClient();
   const updateEnquiry = useUpdateEnquiry();
+  const [, navigate] = useLocation();
   const { quoteDialog, setQuoteDialog, bookingQuoteId, setBookingQuoteId, futureDialog, setFutureDialog, lostConfirm, setLostConfirm } = dialogs;
 
   return (
@@ -30,12 +33,14 @@ export function PipelineDialogsHost({
           initialValues={quoteDialog.targetStage === "In Play" ? { ...quoteDialog.initialValues, status: "in_play" } : quoteDialog.initialValues}
           open
           onOpenChange={(o) => { if (!o) setQuoteDialog(null); }}
-          onSuccess={() => {
+          onSuccess={(quoteId) => {
             if (quoteDialog.enquiryId) {
               updateEnquiry.mutate({ id: quoteDialog.enquiryId, data: { status: "Converted" } });
             }
             setQuoteDialog(null);
             void queryClient.invalidateQueries({ queryKey: transactionKeys.all });
+            // A newly created quote always opens, never stay on the board.
+            navigate(dealTypeHref("quote", quoteId, quoteDialog.clientId));
           }}
         />
       )}

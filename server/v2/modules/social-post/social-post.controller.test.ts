@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 vi.mock("./social-post.service", () => ({
-  socialPostService: { schedulePost: vi.fn(), reschedulePost: vi.fn() },
+  socialPostService: { schedulePost: vi.fn(), reschedulePost: vi.fn(), updateTravelDeal: vi.fn() },
 }));
 
 import { socialPostController } from "./social-post.controller";
@@ -80,5 +80,22 @@ describe("socialPostController image urls: unacceptable entries are dropped and 
     await socialPostController.schedulePost(req({ imageUrls: JSON.stringify(["https://cdn.test/a.jpg"]) }), res, next);
     expect(res.json.mock.calls[0][0].data.failedImageUrls).toEqual([]);
     expect(res.json.mock.calls[0][0].message).toBe("Post scheduled successfully");
+  });
+});
+
+describe("socialPostController.update (PATCH with the draft's photo list)", () => {
+  it("hands the validated body, photo list included, to the service and returns the saved deal", async () => {
+    const postImages = [{ url: "/a", selected: true }, { url: "/b", selected: false }];
+    const saved = { id: "d1", post_images: postImages };
+    vi.mocked(socialPostService.updateTravelDeal).mockResolvedValue(saved as never);
+    const res = mockRes();
+    await socialPostController.update(req({ post: "x", postImages }), res, next);
+    await new Promise((resolve) => setImmediate(resolve));
+
+    expect(next).not.toHaveBeenCalled();
+    const args = vi.mocked(socialPostService.updateTravelDeal).mock.calls[0];
+    expect(args[0]).toBe("d1");
+    expect(args[1]).toMatchObject({ post: "x", postImages });
+    expect(res.json.mock.calls[0][0]).toMatchObject({ success: true, data: saved });
   });
 });

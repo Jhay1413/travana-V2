@@ -103,3 +103,16 @@ export async function expectFitsViewport(page: Page, width: number, what: string
   expect(result.scrollWidth, `${what} at ${width}px: page width`).toBeLessThanOrEqual(width);
   expect(result.offenders, `${what} at ${width}px: elements past the right edge`).toEqual([]);
 }
+
+/**
+ * A new unread notification opens the notifications panel by itself (a dimmed, modal overlay that hides the rest of the page from
+ * clicks and from role queries). Closes it if it opens within `waitMs`; does nothing when it does not.
+ */
+export async function dismissNotificationsPanel(page: Page, waitMs = 2_000): Promise<void> {
+  const panel = page.getByTestId("panel-notifications");
+  const opened = await panel.waitFor({ state: "visible", timeout: waitMs }).then(() => true, () => false);
+  if (!opened) return;
+  // dispatchEvent: a form drawer may be stacked over the panel, so a real pointer click would land on the drawer instead.
+  await page.getByTestId("button-notifications-close").dispatchEvent("click");
+  await expect(panel).toBeHidden();
+}

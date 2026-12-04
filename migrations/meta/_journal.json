@@ -505,6 +505,13 @@
       "when": 1795692430964,
       "tag": "0071_lyrical_queen_noir",
       "breakpoints": true
+    },
+    {
+      "idx": 72,
+      "version": "7",
+      "when": 1796381998867,
+      "tag": "0072_perpetual_young_avengers",
+      "breakpoints": true
     }
   ]
 }

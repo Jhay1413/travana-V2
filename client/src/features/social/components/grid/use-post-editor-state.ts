@@ -1,7 +1,8 @@
 import { useCallback, useMemo, useRef, useState } from "react";
 import { useToast } from "@/hooks/use-toast";
 import type { EnrichedQuote } from "@/features/quote/types";
-import type { TravelDeal } from "@/features/social/api/social-post.api";
+import type { GeneralPostItem, TravelDeal } from "@/features/social/api/social-post.api";
+import { generalItemToDeal, newGeneralDeal } from "@/features/social/lib/general-post";
 import { useGeneratePost } from "@/features/social/api/use-social-post-mutations";
 import { useFetchTravelDeal } from "@/features/social/api/use-social-post-queries";
 import { useSocialSettings } from "@/features/social/api/use-social-settings-queries";
@@ -101,6 +102,24 @@ export function usePostEditorState() {
     [toast, fetchTravelDeal],
   );
 
+  /** Opens the editor on a new general post. No row is created: that happens on the first Save draft / Schedule. */
+  const openNewGeneral = useCallback((): void => {
+    requestRef.current += 1;
+    setScheduleDate(undefined);
+    setPreviewQuote(null);
+    setIsGenerating(false);
+    setPreviewDeal(newGeneralDeal());
+  }, []);
+
+  /** Opens the editor on an existing general post (from its card, the calendar or the drafts tray). */
+  const openGeneral = useCallback((post: GeneralPostItem, options?: OpenEditorOptions): void => {
+    requestRef.current += 1;
+    setScheduleDate(options?.scheduleDate);
+    setPreviewQuote(null);
+    setIsGenerating(false);
+    setPreviewDeal(generalItemToDeal(post));
+  }, []);
+
   const onRegenerate = useCallback(async (): Promise<void> => {
     if (!previewQuote) return;
     const token = ++requestRef.current;
@@ -111,7 +130,7 @@ export function usePostEditorState() {
 
   const editorProps = useMemo<SocialPostEditorDialogProps>(
     () => ({
-      open: !!previewQuote,
+      open: !!previewQuote || !!previewDeal,
       onOpenChange: (open: boolean) => {
         if (!open) close();
       },
@@ -133,6 +152,8 @@ export function usePostEditorState() {
     editorProps,
     generate,
     openEditor,
+    openNewGeneral,
+    openGeneral,
     /** Id of the quote currently being generated, for per-card spinners. */
     generatingQuoteId: isGenerating ? (previewQuote?.id ?? null) : null,
   };

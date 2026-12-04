@@ -6,19 +6,22 @@ import {
   SocialCalendar,
   SocialPageHeader,
   SocialPostEditorDialog,
+  calendarCountsLine,
+  mergeStatusCounts,
+  useGeneralPostStatusCounts,
   usePostEditorState,
   useScheduleDialogState,
 } from "@/features/social";
 
 export default function SocialPostsCalendarPage() {
   const [createOpen, setCreateOpen] = useState(false);
-  const { data: counts } = useFreeQuoteStatusCounts("", []);
-  const { editorProps, generate, openEditor } = usePostEditorState();
+  const { data: quoteCounts } = useFreeQuoteStatusCounts("", []);
+  const { data: generalCounts } = useGeneralPostStatusCounts({});
+  const counts = mergeStatusCounts(quoteCounts, generalCounts);
+  const { editorProps, generate, openEditor, openNewGeneral, openGeneral } = usePostEditorState();
   const schedule = useScheduleDialogState();
 
-  const countsLine = counts
-    ? `Calendar view · ${counts.scheduled} scheduled · ${counts.draft} ${counts.draft === 1 ? "draft" : "drafts"}`
-    : "";
+  const countsLine = calendarCountsLine(counts);
 
   return (
     <div className="flex flex-col gap-3.5 text-[14px] leading-[1.5]">
@@ -26,10 +29,11 @@ export default function SocialPostsCalendarPage() {
       <SocialCalendar
         onOpenPost={(quote) => void openEditor(quote)}
         onScheduleDraft={(quote, dateYmd) => void openEditor(quote, { scheduleDate: dateYmd })}
+        onOpenGeneral={(post) => openGeneral(post)}
         onChangeTime={(quote) => (quote.onlySocialsId ? schedule.onChangeTime(quote) : void openEditor(quote))}
       />
       <SocialPostEditorDialog {...editorProps} />
-      <CreatePostMenu open={createOpen} onOpenChange={setCreateOpen} onGenerate={generate} />
+      <CreatePostMenu open={createOpen} onOpenChange={setCreateOpen} onGenerate={generate} onCreateGeneral={openNewGeneral} />
       {schedule.target && (
         <SchedulePostDialog
           quote={schedule.target.quote}

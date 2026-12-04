@@ -6,7 +6,9 @@ export type ConversationChannel =
   | "sms"
   | "whatsapp"
   | "messenger"
-  | "instagram";
+  | "instagram"
+  // A customer's portal chat: our own data, not SendSeven's (see lib/portal-conversation-id.ts).
+  | "portal";
 
 export type ConversationStatus = "open" | "closed";
 
@@ -57,6 +59,8 @@ export interface ConversationMessage {
   isNote?: boolean;
   /** Optional rich call-to-action rendered as a button inside the bubble. */
   cta?: { label: string };
+  /** Portal "I'm interested" message: the deal it is about; the bubble links to it. */
+  dealId?: string;
   /** Media/files on the message (images render inline, others as chips). */
   attachments?: MessageAttachment[];
 }
@@ -92,5 +96,7 @@ export interface Conversation {
   inboxId?: string | null;
   /** Agent-chosen classification, persisted on our side. */
   conversationType?: "sales" | "admin" | null;
+  /** Portal conversations only: the customer's client id (the conversation already knows its client). */
+  portalClientId?: string;
   messages: ConversationMessage[];
 }

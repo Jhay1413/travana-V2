@@ -33,6 +33,8 @@ export interface SsLastMessagePreview {
   /** True for internal notes (not sent to the contact). */
   is_internal?: boolean;
   created_at?: string | null;
+  /** Portal conversations only: the deal a customer's "I'm interested" message is about. */
+  deal_id?: string | null;
 }
 
 export interface SsContactMethodInfo {
@@ -75,6 +77,12 @@ export interface SsConversation {
   user_intent?: string | null;
   resolution_summary?: string | null;
   ai_tags?: string[] | null;
+  /** Portal conversations only (see portal-conversations.api.ts): the customer's client id. */
+  client_id?: string | null;
+  is_portal?: boolean;
+  /** Portal conversations carry their own read state; SendSeven ones derive it from needs_reply. */
+  unread?: boolean;
+  unread_count?: number;
   [key: string]: unknown;
 }
 
@@ -101,6 +109,9 @@ export interface SsBadgeCounts {
   open_count: number;
   snoozed_count: number;
   is_multi_agent: boolean;
+  /** Portal counts only. */
+  unread_count?: number;
+  unread_assigned_to_me?: number;
 }
 
 // Per-conversation AI auto-reply state. DEFAULT-OFF model: the AI only

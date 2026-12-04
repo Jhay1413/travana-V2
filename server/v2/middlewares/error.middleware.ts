@@ -13,6 +13,8 @@ export const errorHandler = (
       success: false,
       message: err.message,
       ...(err.code ? { code: err.code } : {}),
+      // Extra fields a route puts on its error (e.g. the Inbox conversation a moved Live Chat chat now lives in).
+      ...(err.details ?? {}),
     });
   }
 

@@ -1,11 +1,13 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import { useToast } from "@/hooks/use-toast";
 import { usePostMedia } from "@/features/social/api/use-social-post-queries";
 import { socialPostApi } from "@/features/social/api/social-post.api";
+import { uploadGeneralImages, type UploadProgress } from "@/features/social/api/upload-general-images";
 import type { TravelDeal } from "@/features/social/api/social-post.api";
 import { POST_IMAGE_SIZE } from "@/features/image-upscale";
 import type { ExistingImage, ImageItem, LocalImage, TileSize, UrlImage } from "./editor.types";
 import { appendKey, applyOrder, dedupeByUrl, insertKeyAt, moveKey, reconcileOrder } from "./image-order";
+import { buildPostImageList, firstSelectedUrl, seedPostImages } from "./post-images-seed";
 
 /** Mirrors the server: animated gifs are never formatted. */
 export const isFormattableFile = (file: File) => file.type.startsWith("image/") && file.type !== "image/gif";
@@ -24,13 +26,18 @@ interface UsePostImagesArgs {
   quoteId?: string | null;
   quoteImageUrl: string | null;
   isScheduled: boolean;
+  /** A general post (no quote): its photos are the ones stored with it, and uploads are kept. */
+  isGeneral?: boolean;
 }
 
 export const urlSortKey = (url: string) => `url-${url}`;
 
 /** State and actions for every image attached to the post (existing, quote URLs, uploads). */
-export function usePostImages({ open, travelDeal, quoteId, quoteImageUrl, isScheduled }: UsePostImagesArgs) {
+export function usePostImages({ open, travelDeal, quoteId, quoteImageUrl, isScheduled, isGeneral = false }: UsePostImagesArgs) {
   const { toast } = useToast();
+  const [uploadProgress, setUploadProgress] = useState<UploadProgress | null>(null);
+  const openRef = useRef(open);
+  openRef.current = open;
   const [existingImages, setExistingImages] = useState<ExistingImage[]>([]);
   const [pendingFiles, setPendingFiles] = useState<LocalImage[]>([]);
   const [urlImages, setUrlImages] = useState<UrlImage[]>([]);
@@ -40,6 +47,8 @@ export function usePostImages({ open, travelDeal, quoteId, quoteImageUrl, isSche
   // Set in the same batch as the state they describe, so a "loaded" snapshot is consistent.
   const [urlImagesLoaded, setUrlImagesLoaded] = useState(false);
   const [mediaApplied, setMediaApplied] = useState(false);
+  // The cover (first ticked photo) the list was seeded with, captured once per opened deal. undefined = not seeded yet.
+  const [baselineCover, setBaselineCover] = useState<string | null | undefined>(undefined);
 
   const { data: mediaData } = usePostMedia(travelDeal?.id, open && isScheduled);
 
@@ -53,16 +62,21 @@ export function usePostImages({ open, travelDeal, quoteId, quoteImageUrl, isSche
       setLoadingUrlImages(true);
       socialPostApi.getQuoteImages(quoteId)
         .then((images) => {
-          const mapped: UrlImage[] = dedupeByUrl(images).map((img) => ({
-            url: img.url,
-            name: img.name,
-            source: img.source,
-            // Auto-select only for a post that has never been scheduled. Once it
-            // has, these same photos are already attached as OnlySocials media
-            // (loaded into existingImages) — re-sending their URLs uploads a
-            // second copy on every reschedule, so the post grows each time.
-            selected: !isScheduled,
-          }));
+          const gallery = dedupeByUrl(images);
+          const byUrl = new Map(gallery.map((img) => [img.url, img]));
+          // A post that has never been scheduled starts from what the draft saved (or the first
+          // few photos when nothing was saved). Once scheduled, these same photos are already
+          // attached as OnlySocials media (loaded into existingImages) — re-sending their URLs
+          // uploads a second copy on every reschedule, so the post grows each time: nothing is ticked.
+          const seeded = isScheduled
+            ? gallery.map((img) => ({ url: img.url, selected: false }))
+            : seedPostImages(gallery.map((img) => img.url), travelDeal.post_images);
+          const mapped: UrlImage[] = seeded.map((entry) => {
+            const img = byUrl.get(entry.url)!;
+            return { url: img.url, name: img.name, source: img.source, selected: entry.selected };
+          });
+          // Kept from the first seeding: later re-runs must not move what "the cover it loaded with" means.
+          setBaselineCover((prev) => (prev === undefined ? firstSelectedUrl(seeded) : prev));
           // This effect can re-run (e.g. once `isScheduled` resolves). Keep the
           // sizes already measured from `<img onLoad>` — cached images won't
           // fire `load` again, so a plain reset would lose the label for good.
@@ -90,6 +104,7 @@ export function usePostImages({ open, travelDeal, quoteId, quoteImageUrl, isSche
     setExistingImages([]);
     setUrlImagesLoaded(false);
     setMediaApplied(false);
+    setBaselineCover(undefined);
   }, [dealId]);
 
   useEffect(() => {
@@ -103,8 +118,31 @@ export function usePostImages({ open, travelDeal, quoteId, quoteImageUrl, isSche
       setOrderKeys([]);
       setUrlImagesLoaded(false);
       setMediaApplied(false);
+      setBaselineCover(undefined);
     }
   }, [open]);
+
+  // A general post has no gallery: its photos are the list stored with it. Declared after the resets above so it wins.
+  useEffect(() => {
+    if (!open || !travelDeal || !isGeneral) return;
+    const stored = dedupeByUrl(travelDeal.post_images ?? []);
+    setUrlImages((prev) => {
+      const known = new Map(prev.map((p) => [p.url, p]));
+      return stored.map((entry): UrlImage => {
+        const k = known.get(entry.url);
+        // Once scheduled, the photos are already attached to the OnlySocials post (loaded as existing images): nothing is ticked.
+        return {
+          url: entry.url,
+          name: k?.name ?? "Photo",
+          source: "upload",
+          selected: isScheduled ? false : entry.selected,
+          sourceWidth: k?.sourceWidth,
+          sourceHeight: k?.sourceHeight,
+        };
+      });
+    });
+    setUrlImagesLoaded(true);
+  }, [open, travelDeal, isGeneral, isScheduled]);
 
   useEffect(() => {
     if (open && mediaData) {
@@ -153,7 +191,34 @@ export function usePostImages({ open, travelDeal, quoteId, quoteImageUrl, isSche
   const setAllUrlImages = (selected: boolean) =>
     setUrlImages((prev) => prev.map((img) => ({ ...img, selected })));
 
+  /** General post: upload straight to storage so the photos are kept with the draft, then add them ticked at the end. */
+  const handleGeneralFiles = async (files: FileList | File[]) => {
+    const list = Array.from(files);
+    if (list.length === 0) return;
+    setUploadProgress({ done: 0, total: list.length });
+    const { uploaded, failed } = await uploadGeneralImages(list, setUploadProgress);
+    setUploadProgress(null);
+    if (openRef.current && uploaded.length > 0) {
+      setUrlImages((prev) => {
+        const have = new Set(prev.map((img) => img.url));
+        const added = uploaded.filter((u) => !have.has(u.url)).map((u): UrlImage => ({ url: u.url, name: u.file.name, source: "upload", selected: true }));
+        return [...prev, ...added];
+      });
+    }
+    if (failed.length > 0) {
+      toast({
+        title: failed.length === 1 ? "1 photo could not be uploaded" : `${failed.length} photos could not be uploaded`,
+        description: failed.map((f) => `${f.file.name}: ${f.reason}`).join("\n"),
+        variant: "destructive",
+      });
+    }
+  };
+
   const handleFiles = (files: FileList | File[]) => {
+    if (isGeneral) {
+      void handleGeneralFiles(files);
+      return;
+    }
     const fileArray = Array.from(files).filter((f) =>
       ["image/jpeg", "image/png", "image/gif", "image/webp", "video/mp4"].includes(f.type)
     );
@@ -196,6 +261,11 @@ export function usePostImages({ open, travelDeal, quoteId, quoteImageUrl, isSche
   }, [imageOrder, quoteImageUrl]);
 
   const selectedUrlCount = urlImages.filter(img => img.selected).length;
+  /** What a draft save remembers (null = nothing to save yet). Scheduled posts keep their photos on OnlySocials. */
+  const savedImageList = useMemo(
+    () => (isScheduled || !urlImagesLoaded ? null : buildPostImageList(imageOrder, urlImages)),
+    [isScheduled, urlImagesLoaded, imageOrder, urlImages],
+  );
   // What the server will format on schedule: selected quote images and attached
   // image files that are not already 1080×1080.
   const formatCount =
@@ -205,7 +275,7 @@ export function usePostImages({ open, travelDeal, quoteId, quoteImageUrl, isSche
   /** Stable fingerprint of the selection and order, built from source state (no effect lag). */
   const signature = imageOrder.map((i) => i.sortKey).join("|");
 
-  const imagesLoaded = (!quoteId || urlImagesLoaded) && (!isScheduled || mediaApplied);
+  const imagesLoaded = (!quoteId && !isGeneral ? true : urlImagesLoaded) && (!isScheduled || mediaApplied);
 
   return {
     urlImages,
@@ -214,9 +284,13 @@ export function usePostImages({ open, travelDeal, quoteId, quoteImageUrl, isSche
     loadingUrlImages,
     previewImages,
     selectedUrlCount,
+    savedImageList,
+    baselineCover,
     formatCount,
     signature,
     imagesLoaded,
+    isUploading: uploadProgress !== null,
+    uploadProgress,
     toggleUrlImage,
     moveImage,
     insertImage,

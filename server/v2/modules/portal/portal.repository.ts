@@ -133,6 +133,7 @@ export const portalRepository = {
         portalPin: clientTable.portalPin,
         mustChangePin: clientTable.mustChangePin,
         orgId: clientTable.orgId,
+        phoneNumber: clientTable.phoneNumber,
       })
       .from(clientTable)
       // Case-insensitive match: stored emails may be mixed-case, so compare both
@@ -145,6 +146,25 @@ export const portalRepository = {
       ))
       .orderBy(sql`(${clientTable.portalPin} IS NOT NULL) DESC`, asc(clientTable.createdAt), asc(clientTable.id))
       .limit(limit);
+  },
+
+  /**
+   * True when ANY non-deleted client with this email, in ANY agency, has a stored portal PIN
+   * (a non-null hash: a legacy hashed 1234 with must-change set counts). Same email matching as
+   * findLoginCandidates, but never org-scoped: a scoped sign-in must still learn that the person
+   * has a real PIN elsewhere.
+   */
+  async hasStoredPinForEmail(email: string): Promise<boolean> {
+    const rows = await db
+      .select({ id: clientTable.id })
+      .from(clientTable)
+      .where(and(
+        sql`lower(${clientTable.email}) = ${email.toLowerCase().trim()}`,
+        isNull(clientTable.deletedAt),
+        isNotNull(clientTable.portalPin),
+      ))
+      .limit(1);
+    return rows.length > 0;
   },
 
   /** Active agency id for a portal slug, or null when the slug is unknown/inactive. */
@@ -222,14 +242,17 @@ export const portalRepository = {
     return row;
   },
 
-  /** True when the client exists and is not soft-deleted. Used by the portal session check. */
-  async isClientActive(clientId: string): Promise<boolean> {
+  /**
+   * The per-request portal session check: undefined when the client is missing or soft-deleted,
+   * otherwise whether they still have to choose their own PIN. One light row, read on every portal call.
+   */
+  async findSessionState(clientId: string): Promise<{ mustChangePin: boolean } | undefined> {
     const [row] = await db
-      .select({ id: clientTable.id })
+      .select({ mustChangePin: clientTable.mustChangePin })
       .from(clientTable)
       .where(and(eq(clientTable.id, clientId), isNull(clientTable.deletedAt)))
       .limit(1);
-    return !!row;
+    return row ? { mustChangePin: !!row.mustChangePin } : undefined;
   },
 
   async findVipSummary(clientId: string): Promise<{
@@ -664,13 +687,15 @@ export const portalRepository = {
   },
 
   // ── Portal messages (client-side writes / reads) ────────────────────────
+  /** The NEWEST `limit` messages (a long chat must keep showing new ones), returned oldest-first for reading. */
   async findClientPortalMessages(clientId: string, limit: number) {
-    return db
+    const newest = await db
       .select()
       .from(portalMessages)
       .where(eq(portalMessages.clientId, clientId))
-      .orderBy(asc(portalMessages.createdAt))
+      .orderBy(desc(portalMessages.createdAt), desc(portalMessages.id))
       .limit(limit);
+    return newest.reverse();
   },
 
   /** The deal a customer may say they are interested in: live on this agency's portal. Null when it is not (or is another agency's). */
