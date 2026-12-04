@@ -74,7 +74,7 @@ export function serverParamsFor(f: InboxFilters, chip: QuickChip): InboxServerPa
 }
 
 export function channelCounts(rows: Conversation[]): Record<ConversationChannel, number> {
-  const counts: Record<ConversationChannel, number> = { email: 0, sms: 0, whatsapp: 0, messenger: 0, instagram: 0 };
+  const counts: Record<ConversationChannel, number> = { email: 0, sms: 0, whatsapp: 0, messenger: 0, instagram: 0, portal: 0 };
   for (const r of rows) counts[r.channel] += 1;
   return counts;
 }

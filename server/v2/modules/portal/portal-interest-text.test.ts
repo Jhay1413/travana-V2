@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { buildInterestMessages, dealIdFromInterestText, describeDeal, stripDealInterestMarker } from "./portal-interest-text";
+import { buildInterestMessages, dealIdFromInterestText, describeDeal, interestDealIdFromMessage, stripDealInterestMarker } from "./portal-interest-text";
 
 const ID = "11111111-1111-4111-8111-111111111111";
 
@@ -32,7 +32,39 @@ describe("dealIdFromInterestText", () => {
   it("reads nothing else", () => {
     expect(dealIdFromInterestText("Hello, interested in deal: abc")).toBeNull();
     expect(dealIdFromInterestText("❤️ Interested in deal: Cyprus Beach Deal")).toBeNull();
+    expect(dealIdFromInterestText("❤️ Interested in deal: abc-123")).toBeNull(); // a bare tail must be a strict UUID
     expect(dealIdFromInterestText(`See [deal:${ID}]`)).toBeNull();
+  });
+});
+
+describe("interestDealIdFromMessage (the shape recordInterest writes, nothing looser)", () => {
+  const label = "Cyprus Beach Deal (Paphos, Cyprus)";
+  it("accepts what the interest flow builds, and the two older bare-id wordings", () => {
+    expect(interestDealIdFromMessage(buildInterestMessages({ id: ID, title: "Cyprus Beach Deal", destinationName: "Paphos", countryName: "Cyprus" }).portalText)).toBe(ID);
+    expect(interestDealIdFromMessage(`❤️ Interested in deal: ${ID}`)).toBe(ID);
+    expect(interestDealIdFromMessage(`Interested in deal: ${ID}`)).toBe(ID);
+  });
+  it("refuses a sentence that merely carries a marker, or text around the shape", () => {
+    for (const t of [
+      `Hello [deal:${ID}]`,
+      `Interested in deal: ${label} [deal:${ID}]`, // current marker needs the heart prefix
+      `Please look ❤️ Interested in deal: ${label} [deal:${ID}]`,
+      `❤️ Interested in deal: ${label} [deal:${ID}] thanks`,
+      `❤️ Interested in deal: ${label}[deal:${ID}]`, // no space before the marker
+      `❤️ Interested in deal:  ${label} [deal:${ID}]`, // padded label
+      `❤️ Interested in deal: line one\nline two [deal:${ID}]`,
+      `❤️ Interested in deal: a [b] c [deal:${ID}]`, // brackets never appear in a built label
+      `❤️ Interested in deal: [deal:${ID}]`, // empty label
+      `❤️ Interested in deal: ${label} [deal:not-a-uuid]`,
+      "❤️ Interested in deal: abc-123", // bare tail that is not a UUID
+    ]) {
+      expect(interestDealIdFromMessage(t)).toBeNull();
+    }
+  });
+  it("is bounded and fast on long adversarial text", () => {
+    const start = performance.now();
+    expect(interestDealIdFromMessage(`❤️ Interested in deal: ${"[".repeat(100_000)}`)).toBeNull();
+    expect(performance.now() - start).toBeLessThan(50);
   });
 });
 

@@ -67,6 +67,7 @@ export function toUiMessage(m: SsMessage): ConversationMessage {
     read: !!m.read_at,
     isNote: !!m.is_internal,
     attachments: (m.attachments ?? []).map(toUiAttachment),
+    ...(typeof m.deal_id === "string" && m.deal_id ? { dealId: m.deal_id } : {}),
     ...readAuthor(m),
   };
 }
@@ -80,8 +81,11 @@ function lastMessagePreview(last: SsLastMessagePreview | null | undefined): stri
 // channels the inbox renders. Unknown channels fall back to SMS so the row
 // still renders with a sensible icon.
 export function toUiChannel(channelType: string | null | undefined, isEmail: boolean, isLiveChat: boolean): ConversationChannel {
-  if (isEmail) return "email";
   const t = (channelType || "").toLowerCase();
+  // Our own portal chats: matched exactly, so no SendSeven channel name can ever be mistaken for one (and a portal
+  // chat is never mistaken for SMS by the fallback below).
+  if (t === "portal") return "portal";
+  if (isEmail) return "email";
   if (t.includes("whatsapp")) return "whatsapp";
   if (t.includes("insta")) return "instagram";
   if (t.includes("messenger") || t.includes("facebook") || t.includes("fb")) return "messenger";
@@ -140,6 +144,14 @@ function isInternalPreview(last: SsLastMessagePreview): boolean {
   return last.is_internal === true || type === "system" || type === "note";
 }
 
+/**
+ * When a conversation last had activity. SendSeven's `last_message_at` can lag behind the embedded `last_message`
+ * for outbound sends, so use whichever timestamp is actually newer. Shared by the row mapper and the list merge.
+ */
+export function conversationActivityAt(item: SsConversation): string {
+  return newestTimestamp(item.last_message?.created_at, item.last_message_at) ?? item.updated_at ?? item.created_at;
+}
+
 // Turns a SendSeven conversation into the UI model. Because only the list
 // endpoint drives the inbox, the thread is seeded with the single
 // `last_message`; the full history arrives via the messages API later.
@@ -156,11 +168,13 @@ export function toUiConversation(item: SsConversation): Conversation {
         ? "Instagram"
         : channel === "messenger"
           ? "Messenger"
-          : `${CHANNELS[channel].label} (Phone)`;
+          : channel === "portal"
+            ? contact.phone
+              ? "Phone"
+              : "Email"
+            : `${CHANNELS[channel].label} (Phone)`;
 
-  // SendSeven's `last_message_at` can lag behind the embedded `last_message` for
-  // outbound sends, so use whichever timestamp is actually newer.
-  const lastActivityAt = newestTimestamp(item.last_message?.created_at, item.last_message_at) ?? item.updated_at ?? item.created_at;
+  const lastActivityAt = conversationActivityAt(item);
   const assignedUser = item.assigned_user as Record<string, unknown> | null | undefined;
   const assignee = typeof assignedUser?.name === "string" ? (assignedUser.name as string) : undefined;
 
@@ -169,8 +183,11 @@ export function toUiConversation(item: SsConversation): Conversation {
     channel,
     status: toUiStatus(item.status),
     assignee,
-    unread: !!item.needs_reply,
+    // A portal conversation carries its own read state (opening marks it read, "mark unread" persists); SendSeven's is
+    // derived from "the client is waiting on us".
+    unread: channel === "portal" && typeof item.unread === "boolean" ? item.unread : !!item.needs_reply,
     needsReply: !!item.needs_reply,
+    ...(channel === "portal" && item.client_id ? { portalClientId: item.client_id } : {}),
     // Snooze is derived from `snoozed_until`, not from `status` — the provider
     // keeps a snoozed conversation's status as "open". The provider also never
     // clears an expired `snoozed_until`, so a snooze only counts while it is
@@ -202,6 +219,7 @@ export function toUiConversation(item: SsConversation): Conversation {
             body: lastMessagePreview(item.last_message),
             sentAt: item.last_message.created_at ?? lastActivityAt,
             ...(isInternalPreview(item.last_message) ? { isNote: true } : {}),
+            ...(item.last_message.deal_id ? { dealId: item.last_message.deal_id } : {}),
           },
         ]
       : [],

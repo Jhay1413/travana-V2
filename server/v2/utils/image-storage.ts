@@ -42,10 +42,14 @@ export function buildImageProxyUrl(key: string): string {
 /**
  * The S3 key prefixes of deal galleries (every caller of uploadImageToS3 / uploadBufferToS3 on a deal):
  * quote and booking galleries, hub post images, and the image upscaler's source copies and results
- * (quote-bound "social-upscale" and standalone "image-upscale"). Only these may be stored on a deal image
- * list and deleted through a deal image endpoint.
+ * (quote-bound "social-upscale" and standalone "image-upscale"). Only these may be stored on a quote or booking
+ * gallery and deleted through a deal image endpoint. General social post uploads ("social-media/<orgId>/...")
+ * are deliberately NOT here: a gallery must never hold or delete another feature's photo.
  */
 export const DEAL_IMAGE_KEY_PREFIXES = ["quote-images/", "booking-images/", "hub-images/", "social-upscale/", "image-upscale/"] as const;
+
+/** General social post uploads: servable and resolvable for the social-post path only (see isAcceptableSocialImageUrl). */
+export const SOCIAL_MEDIA_KEY_PREFIX = "social-media/";
 
 /**
  * Every S3 key prefix the app serves through the proxy (`/api/v2/files/img?key=`): the deal image prefixes,
@@ -55,6 +59,7 @@ export const DEAL_IMAGE_KEY_PREFIXES = ["quote-images/", "booking-images/", "hub
  */
 export const PUBLIC_IMAGE_KEY_PREFIXES = [
   ...DEAL_IMAGE_KEY_PREFIXES,
+  SOCIAL_MEDIA_KEY_PREFIX,
   "tour-operator-logos/",
   "training-assets/",
   "training-thumbnails/",
@@ -129,6 +134,18 @@ export function isAcceptableImageUrl(url: unknown): url is string {
 }
 
 /**
+ * Like isAcceptableImageUrl, for the social-post path only: additionally accepts the app's own proxy URL for a
+ * "social-media/" key (general post uploads). Quote and booking galleries keep using isAcceptableImageUrl.
+ */
+export function isAcceptableSocialImageUrl(url: unknown): url is string {
+  if (typeof url === "string" && url.startsWith(PROXY_PREFIX)) {
+    const key = s3KeyFromStoredUrl(url);
+    if (key !== null && keyHasAnyPrefix(key, [SOCIAL_MEDIA_KEY_PREFIX])) return true;
+  }
+  return isAcceptableImageUrl(url);
+}
+
+/**
  * Build a fresh, unpredictable S3 key under `keyPrefix/` for a file, keeping
  * its extension (falling back to the mimetype's extension when the filename
  * has none). Shared by the server-side buffered upload below and by any
@@ -181,11 +198,18 @@ export const getPresignedGetUrl = presignImageKey;
  * Generate a short-lived presigned PUT URL so a browser can upload a large
  * file (e.g. training video) directly to S3 without the file ever passing
  * through this server. Short expiry since it's only used to start one upload.
+ * When `contentLength` is given it is signed into the URL, so S3 refuses a PUT whose body is a different size
+ * (the browser sets that header itself from the File). Other callers pass nothing and are unchanged.
  */
-export async function getPresignedPutUrl(key: string, contentType: string): Promise<string> {
+export async function getPresignedPutUrl(key: string, contentType: string, contentLength?: number): Promise<string> {
   return getSignedUrl(
     s3Client,
-    new PutObjectCommand({ Bucket: S3_BUCKET, Key: key, ContentType: contentType }),
+    new PutObjectCommand({
+      Bucket: S3_BUCKET,
+      Key: key,
+      ContentType: contentType,
+      ...(contentLength !== undefined ? { ContentLength: contentLength } : {}),
+    }),
     { expiresIn: PRESIGNED_PUT_EXPIRES_IN },
   );
 }

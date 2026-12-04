@@ -3,9 +3,17 @@ import { AppError } from '../../utils/error-handler';
 import { neonClientRepository } from '../neon-client/neon-client.repository';
 import { portalRepository } from './portal.repository';
 import { portalLoginTokenRepository } from './portal-login-token.repository';
-import { signPortalToken, verifyPortalToken, DEFAULT_PORTAL_PIN, type PortalTokenPayload } from './portal-auth';
+import {
+  signPortalToken,
+  verifyPortalToken,
+  DEFAULT_PORTAL_PIN,
+  PIN_CHANGE_REQUIRED_CODE,
+  PIN_CHANGE_REQUIRED_MESSAGE,
+  type PortalTokenPayload,
+} from './portal-auth';
 import type { LoginCandidate, LoginInput, LoginResult, MagicLoginResult } from './portal.types';
 import { normalizeOrgSlug } from './portal-org-slug';
+import { isGuessableNewPin, matchesDefaultPortalPin } from './portal-default-pin';
 import { InMemoryPinLockout, pinDailyKey, pinLockoutKey, type PinLockout } from './portal-pin-lockout';
 
 /** One message for "no such email", "no PIN set up" and "wrong PIN" so the login form never reveals whether an email exists. */
@@ -72,20 +80,32 @@ export const portalAuthService = {
   /**
    * Validates a portal bearer token and that the client is still live. A
    * soft-deleted client's existing sessions stop working immediately.
+   *
+   * While the client row still has must_change_pin set (first-time default PIN, or a staff-sent
+   * sign-in link on a PIN-less client) the session is refused with a 403 + PIN_CHANGE_REQUIRED,
+   * unless `allowMustChangePin` is passed. Only the change-PIN screen's own routes pass it. The row
+   * is the source of truth (read per request, in the same query as the liveness check), so a token
+   * can never outlive the flag and the flag clears the moment the PIN is saved.
    */
-  async verifySession(authorizationHeader: string | undefined): Promise<PortalTokenPayload> {
+  async verifySession(
+    authorizationHeader: string | undefined,
+    opts: { allowMustChangePin?: boolean } = {},
+  ): Promise<PortalTokenPayload> {
     if (!authorizationHeader?.startsWith('Bearer ')) throw new AppError('Unauthorized', 401);
     const payload = verifyPortalToken(authorizationHeader.slice(7));
     if (!payload) throw new AppError('Invalid token', 401);
 
-    let active: boolean;
+    let state: { mustChangePin: boolean } | undefined;
     try {
-      active = await portalRepository.isClientActive(payload.clientId);
+      state = await portalRepository.findSessionState(payload.clientId);
     } catch (err) {
       console.error('Portal auth check error:', err);
       throw new AppError('Authentication failed', 500);
     }
-    if (!active) throw new AppError('Account not available', 401);
+    if (!state) throw new AppError('Account not available', 401);
+    if (state.mustChangePin && !opts.allowMustChangePin) {
+      throw new AppError(PIN_CHANGE_REQUIRED_MESSAGE, 403, true, PIN_CHANGE_REQUIRED_CODE);
+    }
     return payload;
   },
 
@@ -99,6 +119,10 @@ export const portalAuthService = {
    *    changes nothing.
    *  - Every failure to authenticate (unknown email, no PIN, wrong PIN, default PIN
    *    typed) returns the same 401, and counts toward the per-account lockout.
+   *  - The first-time default PIN (phone last 4 / 1234) only works when NO client with the
+   *    email, at ANY agency (even when sign-in is scoped), has a stored PIN: otherwise a person with a real PIN at one agency could be
+   *    entered through a PIN-less copy of them at another. Default sign-ins get a restricted
+   *    `default-pin` session (the row's must-change flag also gates every route).
    */
   async login(input: LoginInput): Promise<LoginResult> {
     const { pin } = input;
@@ -128,13 +152,30 @@ export const portalAuthService = {
     }
 
     const candidates = await portalRepository.findLoginCandidates(email, orgId, LOGIN_COMPARE_COUNT);
+    // Run on EVERY attempt that reaches this point (even with zero candidates, even when the typed
+    // PIN could not be a default), so the extra query is a constant cost and never a timing signal.
+    // Unscoped by org: a scoped sign-in must still see a real PIN held at another agency.
+    const storedPinElsewhere = await portalRepository.hasStoredPinForEmail(email);
 
     const matches: LoginCandidate[] = [];
+    // Candidates that matched on the first-time default PIN (no PIN on record), not a stored hash.
+    const defaultMatched = new Set<string>();
     let compared = 0;
+    const anyStoredPin = storedPinElsewhere || candidates.slice(0, LOGIN_COMPARE_COUNT).some((c) => !!c.portalPin);
     for (const candidate of candidates) {
-      if (!candidate.portalPin || compared >= LOGIN_COMPARE_COUNT) continue;
+      if (compared >= LOGIN_COMPARE_COUNT) continue;
       compared++;
-      if (await bcrypt.compare(pin, candidate.portalPin)) matches.push(candidate);
+      if (candidate.portalPin) {
+        if (await bcrypt.compare(pin, candidate.portalPin)) matches.push(candidate);
+      } else {
+        // No PIN on record: the default (phone last 4, else 1234) is accepted. A dummy bcrypt
+        // compare keeps the cost equal to a real candidate; the PIN compare itself is constant-time.
+        await bcrypt.compare(pin, TIMING_DUMMY_HASH);
+        if (!anyStoredPin && matchesDefaultPortalPin(pin, candidate.phoneNumber)) {
+          matches.push(candidate);
+          defaultMatched.add(candidate.id);
+        }
+      }
     }
     // Always LOGIN_COMPARE_COUNT compares in total, however many real candidates exist.
     await burnCompares(pin, LOGIN_COMPARE_COUNT - compared);
@@ -151,20 +192,30 @@ export const portalAuthService = {
     // signed magic link in the client's SMS — not typed on this form. It is refused
     // with the SAME generic 401 as every other failure, so typing it never confirms
     // that the email has an account.
-    if (matched.mustChangePin && pin === DEFAULT_PORTAL_PIN) throw fail();
+    const usedDefault = defaultMatched.has(matched.id);
+    if (!usedDefault && matched.mustChangePin && pin === DEFAULT_PORTAL_PIN) throw fail();
+
+    // A default-PIN sign-in must be followed by choosing a PIN: persist the flag (the server gate reads it
+    // from the row). Magic-link-created rows already carry it. Flag-only and only while no PIN exists, so
+    // a PIN set a moment ago is never wiped; if one now exists this sign-in simply fails.
+    if (usedDefault && !matched.mustChangePin) {
+      const flagged = await neonClientRepository.markMustChangePinIfNoPin(matched.id);
+      if (!flagged) throw fail();
+    }
 
     // Clears only the 5-in-15-minutes run. The daily budget is deliberately NOT reset by a
     // success, so the owner's own sign-ins cannot hand an attacker a fresh budget.
     pinLockout.reset(lockKey);
 
-    const token = signPortalToken({ clientId: matched.id, email: matched.email || '', method: 'pin' });
+    // A default-PIN session is restricted: it is never the "recent PIN sign-in" Face ID set-up needs.
+    const token = signPortalToken({ clientId: matched.id, email: matched.email || '', method: usedDefault ? 'default-pin' : 'pin' });
 
     return {
       token,
       clientId: matched.id,
       firstName: matched.firstName,
       ...(await checkBiometric(matched.id)),
-      mustChangePin: matched.mustChangePin,
+      mustChangePin: usedDefault ? true : matched.mustChangePin,
     };
   },
 
@@ -197,9 +248,14 @@ export const portalAuthService = {
   async changePin(session: PortalTokenPayload, newPin: string): Promise<{ token?: string }> {
     if (!/^\d{4}$/.test(newPin)) throw new AppError('Valid 4-digit PIN required', 400);
     if (newPin === DEFAULT_PORTAL_PIN) throw new AppError('Please choose a PIN other than the default.', 400);
+    // The client's own phone last-4 is the first-time default, so it is guessable too.
+    const profile = await portalRepository.findClientProfile(session.clientId);
+    if (isGuessableNewPin(newPin, profile?.phone)) {
+      throw new AppError('Please choose a PIN other than the default or the last 4 digits of your phone number.', 400);
+    }
     const hash = await bcrypt.hash(newPin, 10);
     await neonClientRepository.setPortalPin(session.clientId, hash, { mustChange: false });
-    if (session.method !== 'magic-link') return {};
+    if (session.method !== 'magic-link' && session.method !== 'default-pin') return {};
     return { token: signPortalToken({ clientId: session.clientId, email: session.email, method: 'pin' }) };
   },
 };

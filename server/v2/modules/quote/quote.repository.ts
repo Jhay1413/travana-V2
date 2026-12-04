@@ -6,7 +6,7 @@ import {
   passengers, deal_images, quoteImages, quoteViewsTable, tags, quoteTags,
   accommodation_images, lodge_images,
   package_type, tour_operator, airport, accomodation_list, board_basis,
-  transaction, organization, resorts, destination, country, room_type,
+  transaction, booking, organization, resorts, destination, country, room_type,
   lodges,
   park,
   travel_deal,
@@ -1058,6 +1058,7 @@ export const newQuoteRepository = {
         main_tour_operator_name: tour_operator.name,
         lead_source: transaction.lead_source,
         user_id: transaction.user_id,
+        client_id: transaction.client_id,
         is_test: transaction.is_test,
         lodge_id: quote.lodge_id,
         park_id: lodges.park_id,
@@ -1216,6 +1217,7 @@ export const newQuoteRepository = {
       accepted_by_name: q.accepted_by_name,
       lead_source: q.lead_source,
       user_id: q.user_id,
+      client_id: q.client_id,
       country_id: accommodations[0]?.country_id || null,
       country_name: accommodations[0]?.country_name || null,
        destination_id: accommodations[0]?.destination_id || null,
@@ -1695,6 +1697,8 @@ export const newQuoteRepository = {
         clientId: transaction.client_id,
         clientFirstName: clientTable.firstName,
         clientSurename: clientTable.surename,
+        // Deal-level: a booking row exists for this quote's deal (bookings are hard-deleted, so no soft-delete filter).
+        booked: sql<boolean>`exists (select 1 from ${booking} where ${booking.transaction_id} = ${transaction.id})`,
       })
       .from(quoteViewsTable)
       .innerJoin(quote, eq(quote.id, quoteViewsTable.quoteId))
@@ -1708,6 +1712,7 @@ export const newQuoteRepository = {
       .where(and(...whereParts))
       .groupBy(
         quoteViewsTable.quoteId,
+        transaction.id,
         quote.title,
         destination.name,
         country.country_name,
@@ -1753,6 +1758,7 @@ export const newQuoteRepository = {
         // multiplied per accommodation/destination row).
         clientViewCount: views.length,
         lastViewedAt: g.lastViewedAt,
+        booked: g.booked === true,
         views,
       };
     });

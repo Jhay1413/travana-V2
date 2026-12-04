@@ -40,6 +40,14 @@ describe("href builders", () => {
   it("builds the conversation link", () => {
     expect(buildConversationInboxHref("x")).toBe("/conversations?conversation=x");
   });
+  it("encodes a portal conversation id as the notification link does, and reads it back", () => {
+    const id = "portal:0b7c9e66-7425-40de-944b-e07fc1f90ae7";
+    const href = buildConversationInboxHref(id);
+    expect(href).toBe("/conversations?conversation=portal%3A0b7c9e66-7425-40de-944b-e07fc1f90ae7");
+    expect(parseInboxDeepLink(href.split("?")[1]).conversationId).toBe(id);
+    // The server's own link form parses to the same id.
+    expect(parseInboxDeepLink("?conversation=portal%3A0b7c9e66-7425-40de-944b-e07fc1f90ae7").conversationId).toBe(id);
+  });
 });
 
 describe("tabForConversation", () => {
@@ -48,6 +56,26 @@ describe("tabForConversation", () => {
     expect(tabForConversation(conv("1", { status: "closed" }), NOW)).toBe("done");
     expect(tabForConversation(conv("1", { snoozed: true, snoozedUntil: "2026-03-11T00:00:00Z" }), NOW)).toBe("snoozed");
     expect(tabForConversation(conv("1", { snoozed: true, snoozedUntil: "2027-03-10T00:00:00Z" }), NOW)).toBe("done");
+  });
+});
+
+describe("pickConversationToOpen over SendSeven and portal conversations together (?client= deep link)", () => {
+  it("picks the most recent open one whichever source it came from", () => {
+    const pick = pickConversationToOpen(
+      [conv("ss1", { lastActivityAt: "2026-03-09T10:00:00Z" }), conv("portal:p1", { lastActivityAt: "2026-03-10T11:00:00Z" })],
+      NOW,
+    );
+    expect(pick).toEqual({ id: "portal:p1", tab: "open" });
+  });
+  it("prefers an open SendSeven chat over a newer Done portal chat", () => {
+    const pick = pickConversationToOpen(
+      [conv("ss1", { lastActivityAt: "2026-03-09T10:00:00Z" }), conv("portal:p1", { status: "closed", lastActivityAt: "2026-03-10T11:00:00Z" })],
+      NOW,
+    );
+    expect(pick?.id).toBe("ss1");
+  });
+  it("opens the portal chat on the Done tab when it is the only one and is done", () => {
+    expect(pickConversationToOpen([conv("portal:p1", { status: "closed" })], NOW)).toEqual({ id: "portal:p1", tab: "done" });
   });
 });
 

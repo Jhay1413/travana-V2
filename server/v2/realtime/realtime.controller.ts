@@ -31,9 +31,17 @@ export const realtimeController = {
     // Lets the client's onopen handler fire a broad resync invalidation.
     write(": connected\n\n");
 
-    const unsubscribe = realtimeService.subscribe(orgId, (event: RealtimeEvent) => {
+    const send = (event: RealtimeEvent): void => {
       write(`event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`);
-    });
+    };
+    const unsubscribeOrg = realtimeService.subscribe(orgId, send);
+    // Events meant for this user alone (notifications) arrive on a channel only
+    // this user's streams subscribe to — scoping is enforced server-side.
+    const unsubscribeUser = userId ? realtimeService.subscribeUser(userId, send) : (): void => {};
+    const unsubscribe = (): void => {
+      unsubscribeOrg();
+      unsubscribeUser();
+    };
 
     const heartbeat = setInterval(() => write(": keep-alive\n\n"), HEARTBEAT_MS);
 

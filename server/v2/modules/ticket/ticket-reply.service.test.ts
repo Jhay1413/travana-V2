@@ -21,8 +21,8 @@ vi.mock("./ticket.repository", () => ({
   },
 }));
 
-vi.mock("../notification/notification.repository", () => ({
-  notificationRepository: {
+vi.mock("../notification/notification.service", () => ({
+  notificationService: {
     create: vi.fn(),
   },
 }));
@@ -31,7 +31,7 @@ import { ticketReplyService } from "./ticket-reply.service";
 import { ticketReplyRepository } from "./ticket-reply.repository";
 import { ticketRepository } from "./ticket.repository";
 import { removeStoredAttachmentFile } from "./ticket-attachment.service";
-import { notificationRepository } from "../notification/notification.repository";
+import { notificationService } from "../notification/notification.service";
 
 const TRUSTED_SCOPE = { orgId: null } as never;
 const AGENT_SCOPE = {
@@ -61,7 +61,7 @@ const reply = (over: Record<string, unknown> = {}) =>
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(ticketRepository.findByIdScoped).mockResolvedValue(TICKET as never);
-  vi.mocked(notificationRepository.create).mockResolvedValue(undefined as never);
+  vi.mocked(notificationService.create).mockResolvedValue(undefined as never);
   vi.mocked(ticketReplyRepository.remove).mockResolvedValue({ deletedReplyIds: ["r1"], attachmentFilenames: [] });
   vi.mocked(removeStoredAttachmentFile).mockResolvedValue(undefined);
 });
@@ -211,9 +211,9 @@ describe("ticketReplyService.createReply", () => {
       TRUSTED_SCOPE,
     );
 
-    expect(notificationRepository.create).toHaveBeenCalledTimes(2);
-    expect(notificationRepository.create).toHaveBeenCalledWith(expect.objectContaining({ userId: "owner1" }));
-    expect(notificationRepository.create).toHaveBeenCalledWith(expect.objectContaining({ userId: "author2" }));
+    expect(notificationService.create).toHaveBeenCalledTimes(2);
+    expect(notificationService.create).toHaveBeenCalledWith(expect.objectContaining({ userId: "owner1" }));
+    expect(notificationService.create).toHaveBeenCalledWith(expect.objectContaining({ userId: "author2" }));
   });
 
   it("does not notify the parent author when they are the replier", async () => {
@@ -225,8 +225,8 @@ describe("ticketReplyService.createReply", () => {
       TRUSTED_SCOPE,
     );
 
-    expect(notificationRepository.create).toHaveBeenCalledTimes(1);
-    expect(notificationRepository.create).toHaveBeenCalledWith(expect.objectContaining({ userId: "owner1" }));
+    expect(notificationService.create).toHaveBeenCalledTimes(1);
+    expect(notificationService.create).toHaveBeenCalledWith(expect.objectContaining({ userId: "owner1" }));
   });
 
   describe("assignee notification", () => {
@@ -239,11 +239,11 @@ describe("ticketReplyService.createReply", () => {
 
       await ticketReplyService.createReply({ ticketId: "t1", userId: "u1", content: "hi" } as never, AGENT_SCOPE);
 
-      expect(notificationRepository.create).toHaveBeenCalledTimes(2);
-      expect(notificationRepository.create).toHaveBeenCalledWith(
+      expect(notificationService.create).toHaveBeenCalledTimes(2);
+      expect(notificationService.create).toHaveBeenCalledWith(
         expect.objectContaining({ userId: "assignee1", title: "New reply on your ticket", link: "/tickets/t1" }),
       );
-      expect(notificationRepository.create).toHaveBeenCalledWith(
+      expect(notificationService.create).toHaveBeenCalledWith(
         expect.objectContaining({ userId: "owner1", title: "New reply on your ticket" }),
       );
     });
@@ -253,8 +253,8 @@ describe("ticketReplyService.createReply", () => {
 
       await ticketReplyService.createReply({ ticketId: "t1", userId: "u1", content: "hi" } as never, AGENT_SCOPE);
 
-      expect(notificationRepository.create).toHaveBeenCalledTimes(1);
-      expect(notificationRepository.create).toHaveBeenCalledWith(expect.objectContaining({ userId: "owner1" }));
+      expect(notificationService.create).toHaveBeenCalledTimes(1);
+      expect(notificationService.create).toHaveBeenCalledWith(expect.objectContaining({ userId: "owner1" }));
     });
 
     it("never notifies the replier, even as assignee", async () => {
@@ -262,8 +262,8 @@ describe("ticketReplyService.createReply", () => {
 
       await ticketReplyService.createReply({ ticketId: "t1", userId: "u1", content: "hi" } as never, AGENT_SCOPE);
 
-      expect(notificationRepository.create).toHaveBeenCalledTimes(1);
-      expect(notificationRepository.create).toHaveBeenCalledWith(expect.objectContaining({ userId: "owner1" }));
+      expect(notificationService.create).toHaveBeenCalledTimes(1);
+      expect(notificationService.create).toHaveBeenCalledWith(expect.objectContaining({ userId: "owner1" }));
     });
 
     it("does not double-notify when the parent author is the assignee", async () => {
@@ -275,9 +275,9 @@ describe("ticketReplyService.createReply", () => {
         AGENT_SCOPE,
       );
 
-      const forAuthor2 = vi.mocked(notificationRepository.create).mock.calls.filter(([n]) => n.userId === "author2");
+      const forAuthor2 = vi.mocked(notificationService.create).mock.calls.filter(([n]) => n.userId === "author2");
       expect(forAuthor2).toHaveLength(1);
-      expect(notificationRepository.create).toHaveBeenCalledTimes(2);
+      expect(notificationService.create).toHaveBeenCalledTimes(2);
     });
   });
 });
@@ -331,12 +331,12 @@ describe("ticketReplyService — content and threading rules", () => {
     const saved = vi.mocked(ticketReplyRepository.create).mock.calls[0][0];
     expect(saved.parentReplyId).toBe("top1");
     // The person actually replied to is still the one notified.
-    expect(notificationRepository.create).toHaveBeenCalledWith(expect.objectContaining({ userId: "author2" }));
+    expect(notificationService.create).toHaveBeenCalledWith(expect.objectContaining({ userId: "author2" }));
   });
 
   it("still returns the saved reply when a notification write fails", async () => {
     vi.mocked(ticketReplyRepository.create).mockResolvedValue(baseReply);
-    vi.mocked(notificationRepository.create).mockRejectedValue(new Error("db down"));
+    vi.mocked(notificationService.create).mockRejectedValue(new Error("db down"));
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 
     await expect(

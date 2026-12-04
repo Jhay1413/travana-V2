@@ -72,7 +72,7 @@ export function PipelinePageHeader({
         onClear={onClearFilters}
       />
       <PipelineSortSelect value={sort} onChange={onSortChange} />
-      {!embedded && <CreateMenu trigger="blue" testId="button-new-deal" />}
+      {!embedded && <CreateMenu trigger="blue" afterCreate="navigate" testId="button-new-deal" />}
     </div>
   );
 }

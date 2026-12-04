@@ -69,3 +69,36 @@ describe("parseAccountIdsField", () => {
     expect(parseAccountIdsField("garbage")).toBeUndefined();
   });
 });
+
+describe("updateSocialPostSchema postImages (the draft's photo list)", () => {
+  const ok = [{ url: "/api/v2/files/img?key=a", selected: true }, { url: "https://cdn.test/b.jpg", selected: false }];
+
+  it("accepts an ordered list, alone or with the text", async () => {
+    expect(await run(updateSocialPostSchema, { params: { id: ID }, body: { postImages: ok } })).toBeUndefined();
+    expect(await run(updateSocialPostSchema, { params: { id: ID }, body: { post: "x", postImages: [] } })).toBeUndefined();
+  });
+
+  it.each([
+    ["a missing selected flag", [{ url: "/a" }]],
+    ["an empty url", [{ url: "", selected: true }]],
+    ["an extra key", [{ url: "/a", selected: true, evil: 1 }]],
+    ["a duplicate url", [{ url: "/a", selected: true }, { url: "/a", selected: false }]],
+    ["more than 60 photos", Array.from({ length: 61 }, (_, i) => ({ url: `/${i}`, selected: true }))],
+  ])("rejects %s with 400", async (_name, postImages) => {
+    expect((await run(updateSocialPostSchema, { params: { id: ID }, body: { postImages } }))?.statusCode).toBe(400);
+  });
+});
+
+describe("updateSocialPostSchema postImagesBaselineCover", () => {
+  const list = [{ url: "/a", selected: true }];
+
+  it("accepts a url, null (no cover at load) or nothing", async () => {
+    for (const postImagesBaselineCover of ["/a", null, undefined]) {
+      expect(await run(updateSocialPostSchema, { params: { id: ID }, body: { postImages: list, postImagesBaselineCover } })).toBeUndefined();
+    }
+  });
+
+  it.each([[""], [5], ["x".repeat(4001)]])("rejects %p with 400", async (postImagesBaselineCover) => {
+    expect((await run(updateSocialPostSchema, { params: { id: ID }, body: { postImages: list, postImagesBaselineCover } }))?.statusCode).toBe(400);
+  });
+});

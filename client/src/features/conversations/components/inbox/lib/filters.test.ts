@@ -60,6 +60,15 @@ describe("filters", () => {
       whatsapp: 0,
       messenger: 0,
       instagram: 0,
+      portal: 0,
     });
+  });
+  it("counts the portal channel on its own", () => {
+    expect(channelCounts([c({ channel: "portal" }), c({ channel: "portal" }), c()]).portal).toBe(2);
+  });
+  it("filters by the portal channel", () => {
+    const f = { ...EMPTY_FILTERS, channels: ["portal" as const] };
+    expect(matchesFilters(c({ channel: "portal" }), f, now)).toBe(true);
+    expect(matchesFilters(c({ channel: "sms" }), f, now)).toBe(false);
   });
 });

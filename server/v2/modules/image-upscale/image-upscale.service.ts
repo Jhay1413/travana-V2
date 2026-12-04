@@ -9,10 +9,22 @@ import { imageUpscaleWorker } from "./image-upscale.worker";
 import { SOURCE_PREFIX, STANDALONE_SOURCE_PREFIX } from "./image-upscale.pipeline";
 import type { Scope } from "../../utils/scope";
 import type { ImageUpscaleJob } from "@shared/schema";
-import type { CreateUpscaleJobInput, ImageUpscaleJobDto, ImageUpscaleSourceKind } from "./image-upscale.types";
+import { POST_IMAGE_SIZE } from "./image-upscale.types";
+import type {
+  CreateUpscaleJobInput,
+  ImageUpscaleJobDto,
+  ImageUpscaleSourceKind,
+  PreformatImagesResult,
+} from "./image-upscale.types";
 
 // Sized so a whole quote's gallery can be queued at once.
 export const MAX_ACTIVE_JOBS_PER_ORG = 30;
+/**
+ * Background pre-format (editor open) stops queuing at this many in-flight jobs, leaving the rest of
+ * MAX_ACTIVE_JOBS_PER_ORG free for explicit upscales and schedule-time formatting, so a big pre-format
+ * batch can never make scheduling refuse work with cap_reached.
+ */
+export const PREFORMAT_MAX_ACTIVE_JOBS_PER_ORG = 20;
 const DEFAULT_RECENT_LIMIT = 10;
 
 export interface InsertJobInput {
@@ -29,6 +41,11 @@ export type InsertJobOutcome =
 
 interface JobWorker {
   enqueue(jobId: string): void;
+}
+
+/** Animated gifs are never formatted (the formatter would flatten them); judged by the url as nothing is downloaded here. */
+function isGifUrl(url: string): boolean {
+  return /\.gif(\?|#|$)/i.test(url);
 }
 
 /** A platform admin who is not acting inside an organisation has no tenant to scope jobs to. */
@@ -60,12 +77,13 @@ export function createImageUpscaleService(worker: JobWorker) {
     return { originalUrl: input.imageUrl, sourceKind: "quote_image" };
   }
 
-  async function insertJob(input: InsertJobInput): Promise<InsertJobOutcome> {
+  async function insertJob(input: InsertJobInput, cap: number = MAX_ACTIVE_JOBS_PER_ORG): Promise<InsertJobOutcome> {
     const { orgId, userId, quoteId, sourceKind, originalUrl } = input;
-    const quoteImage = sourceKind === "quote_image" && quoteId ? quoteId : null;
+    // Quote images dedupe by (quote, url); a general post has no quote, so its images dedupe by (org, url).
+    const dedupe = sourceKind === "quote_image";
 
-    if (quoteImage) {
-      const duplicate = await imageUpscaleRepository.findActiveDuplicate(quoteImage, originalUrl, orgId);
+    if (dedupe) {
+      const duplicate = await imageUpscaleRepository.findActiveDuplicate(quoteId, originalUrl, orgId);
       if (duplicate) return { kind: "duplicate", job: duplicate };
     }
 
@@ -73,12 +91,12 @@ export function createImageUpscaleService(worker: JobWorker) {
     try {
       job = await imageUpscaleRepository.insertIfUnderCap(
         { orgId, createdBy: userId, quoteId, sourceKind, originalUrl, status: "queued" },
-        MAX_ACTIVE_JOBS_PER_ORG,
+        cap,
       );
     } catch (err) {
       // Lost a race with another request for the same image (partial unique index).
-      if (quoteImage && isUniqueViolation(err)) {
-        const winner = await imageUpscaleRepository.findActiveDuplicate(quoteImage, originalUrl, orgId);
+      if (dedupe && isUniqueViolation(err)) {
+        const winner = await imageUpscaleRepository.findActiveDuplicate(quoteId, originalUrl, orgId);
         if (winner) return { kind: "duplicate", job: winner };
       }
       throw err;
@@ -116,7 +134,66 @@ export function createImageUpscaleService(worker: JobWorker) {
      * and no request scope / quote-membership check is applied (the caller has
      * already validated the quote).
      */
-    createInlineJob: insertJob,
+    createInlineJob: (input: InsertJobInput): Promise<InsertJobOutcome> => insertJob(input),
+
+    /**
+     * Queues background formatting for the given gallery images so scheduling can reuse the finished
+     * copies. Idempotent: an image that already has a finished 1080 copy, or a queued/processing job,
+     * is reported back and not queued again. An image whose LATEST job failed or was reverted by the user
+     * is final here (reported as ignored): re-queuing it on every editor open would be a paid provider call
+     * each time; explicit upscale and schedule keep their own retry. Queues only up to
+     * PREFORMAT_MAX_ACTIVE_JOBS_PER_ORG in flight, keeping headroom for schedule-time work. Urls that are not in the quote's gallery, and .gif urls, are ignored
+     * (the gallery check also enforces the org/partition scope on the quote).
+     */
+    async preformatImages(quoteId: string, imageUrls: string[], scope: Scope): Promise<PreformatImagesResult> {
+      const orgId = assertOrg(scope);
+      const gallery = new Set((await socialPostService.getQuoteImages(quoteId, scope)).map((img) => img.url));
+      const result: PreformatImagesResult = { queued: [], alreadyDone: [], alreadyActive: [], ignored: [], capReached: [] };
+      const existing = await imageUpscaleRepository.listByQuote(quoteId, orgId);
+
+      for (const url of Array.from(new Set(imageUrls))) {
+        if (!gallery.has(url) || isGifUrl(url)) {
+          result.ignored.push(url);
+          continue;
+        }
+        const jobs = existing.filter((job) => job.originalUrl === url && job.sourceKind === "quote_image");
+        const done = jobs.some(
+          (job) =>
+            job.status === "done" &&
+            !!job.resultUrl &&
+            !job.revertedAt &&
+            job.resultWidth === POST_IMAGE_SIZE &&
+            job.resultHeight === POST_IMAGE_SIZE,
+        );
+        if (done) {
+          result.alreadyDone.push(url);
+          continue;
+        }
+        if (jobs.some((job) => job.status === "queued" || job.status === "processing")) {
+          result.alreadyActive.push(url);
+          continue;
+        }
+        const latest = jobs.reduce<ImageUpscaleJob | null>(
+          (best, job) => (!best || job.createdAt.getTime() > best.createdAt.getTime() ? job : best),
+          null,
+        );
+        if (latest && (latest.status === "failed" || (latest.status === "done" && latest.revertedAt))) {
+          result.ignored.push(url);
+          continue;
+        }
+        const outcome = await insertJob(
+          { orgId, userId: scope.userId, quoteId, sourceKind: "quote_image", originalUrl: url },
+          PREFORMAT_MAX_ACTIVE_JOBS_PER_ORG,
+        );
+        if (outcome.kind === "cap_reached") result.capReached.push(url);
+        else if (outcome.kind === "duplicate") result.alreadyActive.push(url);
+        else {
+          worker.enqueue(outcome.job.id);
+          result.queued.push(toImageUpscaleJobDto(outcome.job));
+        }
+      }
+      return result;
+    },
 
     async getJob(jobId: string, scope: Scope): Promise<ImageUpscaleJobDto> {
       return toImageUpscaleJobDto(await loadScopedJob(jobId, scope));

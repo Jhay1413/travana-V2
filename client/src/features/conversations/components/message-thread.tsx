@@ -1,7 +1,10 @@
 import lunaImg from "@assets/Luna-Platform-600-Final_1780477526775.png";
 import { useEffect, useRef, useState } from "react";
 import { Paperclip, StickyNote } from "lucide-react";
+import { Link } from "wouter";
 import { cn } from "@/lib/utils";
+import { dealTypeHref } from "@/lib/deal-links";
+import { isUuid } from "../lib/portal-conversation-id";
 import { CHANNELS } from "../channels";
 import { messagesApi } from "../api/messages.api";
 import type { Conversation, ConversationMessage, MessageAttachment } from "../types";
@@ -148,7 +151,7 @@ export type MessageThreadVariant = "classic" | "inbox";
 
 // The redesigned inbox look. "classic" (the default) is untouched and still used
 // by the client Chats tab and the ticket thread panel.
-function InboxMessageBubble({ message }: { message: ConversationMessage }) {
+function InboxMessageBubble({ message, dealHref }: { message: ConversationMessage; dealHref?: string }) {
   const outbound = message.direction === "outbound";
 
   if (message.isNote) {
@@ -196,7 +199,17 @@ function InboxMessageBubble({ message }: { message: ConversationMessage }) {
               : "rounded-2xl rounded-bl-[4px] bg-[#EEF2F7] text-slate-900 dark:border dark:border-social-border dark:bg-card dark:text-foreground",
           )}
         >
-          {message.body && <p className="whitespace-pre-wrap">{message.body}</p>}
+          {message.body &&
+            (dealHref ? (
+              // A portal "I'm interested" message: the deal's name opens the deal, like the link in the agent's alert.
+              <p className="whitespace-pre-wrap">
+                <Link href={dealHref} className="underline underline-offset-2" data-testid="conversation-deal-link">
+                  {message.body}
+                </Link>
+              </p>
+            ) : (
+              <p className="whitespace-pre-wrap">{message.body}</p>
+            ))}
           {message.attachments && message.attachments.length > 0 && (
             <div className={cn("flex flex-col gap-1.5", message.body && "mt-2")}>
               {message.attachments.map((a) => (
@@ -229,7 +242,12 @@ export function MessageBubble({
   conversation: Conversation;
   variant?: MessageThreadVariant;
 }) {
-  if (variant === "inbox") return <InboxMessageBubble message={message} />;
+  if (variant === "inbox") {
+    // A portal "I'm interested" message links to its deal the way the app links any deal (the client's page when the
+    // chat's client is known).
+    const dealHref = message.dealId && isUuid(message.dealId) ? dealTypeHref("quote", message.dealId, conversation.portalClientId) : undefined;
+    return <InboxMessageBubble message={message} dealHref={dealHref} />;
+  }
   const outbound = message.direction === "outbound";
   const meta = CHANNELS[conversation.channel];
   const ChannelIcon = meta.icon;

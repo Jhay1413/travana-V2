@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef } from "react";
-import { conversationsApi } from "../../../api/conversations.api";
+import { inboxConversationsApi } from "../../../api/inbox-conversations.api";
 
 // How often the composer re-announces that this agent is still typing. The
 // server's indicator outlives one ping, so this is about keeping it alive, not
@@ -26,7 +26,7 @@ export function useTypingPing(conversationId: string): { pingTyping: () => void;
     // request on every thread switch.
     if (!lastTypingPing.current) return;
     lastTypingPing.current = 0;
-    void conversationsApi.typing(conversationId, true).catch(() => undefined);
+    void inboxConversationsApi.typing(conversationId, true).catch(() => undefined);
   }, [conversationId]);
 
   const pingTyping = useCallback(() => {
@@ -34,7 +34,7 @@ export function useTypingPing(conversationId: string): { pingTyping: () => void;
     if (now - lastTypingPing.current >= TYPING_PING_MS) {
       lastTypingPing.current = now;
       // Cosmetic: never surface a failure to the agent mid-sentence.
-      void conversationsApi.typing(conversationId, false).catch(() => undefined);
+      void inboxConversationsApi.typing(conversationId, false).catch(() => undefined);
     }
     // Pausing is the common way people stop — waiting for the indicator to time
     // out leaves it hanging for seconds after they've clearly finished, so an

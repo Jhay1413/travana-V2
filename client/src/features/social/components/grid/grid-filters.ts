@@ -148,6 +148,29 @@ export function buildGridQueryArgs(
   ];
 }
 
+export interface GeneralBoardQuery {
+  /** False when no general post can match the filters (the "not generated" chip, a portal/featured/tag filter). */
+  enabled: boolean;
+  filter: { limit: number; status?: "draft" | "scheduled" | "posted"; search?: string; from?: string; to?: string };
+}
+
+/**
+ * Filters for the general posts shown on the board. A general post is never "not generated", is not a deal
+ * (no portal or featured flag) and has no quote tags, so those filters switch it off.
+ */
+export function buildGeneralBoardQuery(filters: GridFilters, tagNames: readonly string[], pageSize = 12, now: Date = new Date()): GeneralBoardQuery {
+  const enabled = filters.status !== "not_generated" && filters.tag === "any" && tagNames.length === 0;
+  const range = whenToQuery(filters.when, now, filters);
+  const filter: GeneralBoardQuery["filter"] = { limit: pageSize };
+  if (filters.status === "scheduled" || filters.status === "draft" || filters.status === "posted") filter.status = filters.status;
+  if (filters.q) filter.search = filters.q;
+  if (isWhenActive(filters)) {
+    if (range.rangeStart) filter.from = range.rangeStart;
+    if (range.rangeEnd) filter.to = range.rangeEnd;
+  }
+  return { enabled, filter };
+}
+
 export interface StatusCounts {
   total: number;
   not_generated: number;

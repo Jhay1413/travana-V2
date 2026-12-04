@@ -2,6 +2,8 @@ import { useMemo, useState } from "react";
 import { cn } from "@/lib/utils";
 import type { EnrichedQuote } from "@/features/quote/types";
 import { DOW, MONTHS, buildMonthCells, buildWeekCells, groupByDay } from "../../lib/calendar-grid";
+import type { GeneralPostItem } from "../../api/social-post.api";
+import { CalendarGeneralChip } from "./calendar-general-chip";
 import { CalendarPostChip } from "./calendar-post-chip";
 import { localYmd, type CalendarMode } from "./calendar-range";
 import { todayYmd } from "./use-calendar-drop";
@@ -13,6 +15,9 @@ interface CalendarGridProps {
   /** Monday "YYYY-MM-DD" for week mode. */
   weekStartIso: string;
   quotes: readonly EnrichedQuote[];
+  /** General posts (no quote) with a schedule time; shown after the quote chips of their day. */
+  generalPosts?: readonly GeneralPostItem[];
+  onOpenGeneral?: (post: GeneralPostItem) => void;
   isDroppable: (ymd: string) => boolean;
   onDropOnDay: (ymd: string, quoteId: string) => void;
   onOpenPost: (quote: EnrichedQuote) => void;
@@ -21,11 +26,15 @@ interface CalendarGridProps {
 
 const MAX_CHIPS = 2;
 
+type CalendarEntry = { kind: "quote"; quote: EnrichedQuote } | { kind: "general"; post: GeneralPostItem };
+
 export function CalendarGrid({
   mode,
   month,
   weekStartIso,
   quotes,
+  generalPosts = [],
+  onOpenGeneral,
   isDroppable,
   onDropOnDay,
   onOpenPost,
@@ -38,9 +47,19 @@ export function CalendarGrid({
     () => (week ? buildWeekCells(weekStartIso) : buildMonthCells(month)),
     [week, month, weekStartIso],
   );
+  const entries = useMemo<CalendarEntry[]>(
+    () => [
+      ...quotes.map((quote): CalendarEntry => ({ kind: "quote", quote })),
+      ...generalPosts.map((post): CalendarEntry => ({ kind: "general", post })),
+    ],
+    [quotes, generalPosts],
+  );
   const byDay = useMemo(
-    () => groupByDay(quotes, (q) => (q.postSchedule ? localYmd(q.postSchedule) : null)),
-    [quotes],
+    () => groupByDay(entries, (e) => {
+      const at = e.kind === "quote" ? e.quote.postSchedule : e.post.postSchedule;
+      return at ? localYmd(at) : null;
+    }),
+    [entries],
   );
 
   return (
@@ -101,9 +120,13 @@ export function CalendarGrid({
                   {cell.day === 1 ? `1 ${MONTHS[Number(cell.iso.slice(5, 7)) - 1].slice(0, 3)}` : cell.day}
                 </span>
               </div>
-              {shown.map((q) => (
-                <CalendarPostChip key={q.id} quote={q} large={week} onOpen={onOpenPost} />
-              ))}
+              {shown.map((entry) =>
+                entry.kind === "quote" ? (
+                  <CalendarPostChip key={entry.quote.id} quote={entry.quote} large={week} onOpen={onOpenPost} />
+                ) : (
+                  <CalendarGeneralChip key={entry.post.id} post={entry.post} large={week} onOpen={(post) => onOpenGeneral?.(post)} />
+                ),
+              )}
               {hidden > 0 && (
                 <button
                   type="button"

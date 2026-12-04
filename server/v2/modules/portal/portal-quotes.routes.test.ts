@@ -12,7 +12,7 @@ vi.mock("./portal-quotes.controller", () => {
 });
 
 import { portalQuotesRouter } from "./portal-quotes.routes";
-import { portalAuth } from "./portal.middleware";
+import { portalAuth, portalAuthAllowingPinChange } from "./portal.middleware";
 import { portalController } from "./portal.controller";
 import { portalQuotesController } from "./portal-quotes.controller";
 
@@ -38,7 +38,7 @@ describe("portal quotes router", () => {
   });
 
   it("every route needs a portal session first", () => {
-    for (const r of routes) expect(r.handlers[0] === portalAuth || r.handlers[1] === portalAuth, `${r.method} ${r.path}`).toBe(true);
+    for (const r of routes) expect([portalAuth, portalAuthAllowingPinChange].some((g) => r.handlers[0] === g || r.handlers[1] === g), `${r.method} ${r.path}`).toBe(true);
   });
 
   it("the action route is authenticated, then rate-limited (per customer), then validated, then handled", () => {
@@ -55,7 +55,7 @@ describe("portal quotes router", () => {
   });
 
   it("the profile and view-logging routes keep their original handlers", () => {
-    expect(find("get", "/user")?.handlers).toEqual([portalAuth, portalController.profile]);
+    expect(find("get", "/user")?.handlers).toEqual([portalAuthAllowingPinChange, portalController.profile]);
     expect(find("post", "/quote/:token/view")?.handlers.at(-1)).toBe(portalController.quoteView);
   });
 });

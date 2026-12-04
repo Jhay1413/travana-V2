@@ -10,7 +10,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { useRole } from "@/hooks/use-role";
 import { cn } from "@/lib/utils";
-import { ClientFormDrawer, isClientReadOnly, useClientCreateForm } from "@/features/client";
+import { AddClientModal, isClientReadOnly, useClientCreateForm } from "@/features/client";
 import { CreateFlow, type AfterCreate } from "./create-flows";
 import { CREATE_MENU_ITEMS, resolveCreateRoute, type CreateKind } from "./create-kind";
 import { skipFocusReturnWhenFormOpens } from "@/components/shared/form-shell";
@@ -97,15 +97,11 @@ export function CreateMenu({ clientId, transactionId, afterCreate = "stay", onCr
         </DropdownMenuContent>
       </DropdownMenu>
 
-      <ClientFormDrawer
-        mode="add"
-        presentation="drawer"
+      <AddClientModal
         open={createForm.showNewClient}
         onOpenChange={createForm.setShowNewClient}
         form={createForm.form}
         setForm={createForm.setForm}
-        showAddressSection={createForm.showAddressSection}
-        setShowAddressSection={createForm.setShowAddressSection}
         postcodeSearch={createForm.postcodeSearch}
         setPostcodeSearch={createForm.setPostcodeSearch}
         postcodeLoading={createForm.postcodeLoading}

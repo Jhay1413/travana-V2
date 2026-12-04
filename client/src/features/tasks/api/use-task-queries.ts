@@ -8,6 +8,7 @@ export const taskKeys = {
   listExtended: () => [...taskKeys.all, "listExtended"] as const,
   byEntity: (entityType: string, entityId: string) =>
     [...taskKeys.all, "byEntity", entityType, entityId] as const,
+  detail: (id: string) => [...taskKeys.all, "detail", id] as const,
   forClient: (clientId: string) => [...taskKeys.all, "forClient", clientId] as const,
   byUser: (userId: string) => [...taskKeys.all, "byUser", userId] as const,
 };
@@ -31,6 +32,15 @@ export function useTasks(entityType: string, entityId: string) {
     queryKey: taskKeys.byEntity(entityType, entityId),
     queryFn: () => taskApi.getByEntity(entityType, entityId),
     enabled: !!entityType && !!entityId,
+  });
+}
+
+/** One full task record by id (pass an empty id to stay idle). */
+export function useTask(id: string) {
+  return useQuery<TaskNew>({
+    queryKey: taskKeys.detail(id),
+    queryFn: () => taskApi.getById(id),
+    enabled: !!id,
   });
 }
 

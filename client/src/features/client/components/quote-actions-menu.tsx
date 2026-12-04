@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { useCurrentUser, useUsers, quoteKeys } from "@/hooks/queries";
+import { useCurrentUser, quoteKeys } from "@/hooks/queries";
 import { useSetDealLost } from "@/hooks/mutations";
 import { useRole } from "@/hooks/use-role";
 import { useToast } from "@/hooks/use-toast";
@@ -19,8 +19,8 @@ import { QuoteCreateDialog } from "@/features/quote/components/quote-create-dial
 import { QuoteConvertDialog } from "@/features/quote/components/QuoteConvertDialog";
 import { QuoteDeleteDialog } from "@/features/quote/components/QuoteDeleteDialog";
 import { AddTaskModal } from "@/components/shared/add-task-modal";
-import { CreateTicketDialog } from "@/features/client/components/modals/CreateTicketDialog";
-import { useClientTicketCreate, useControllableOpen, useSetAsMainQuote } from "@/features/client/components/hooks";
+import { CreateTicketDialog } from "@/features/tickets";
+import { useControllableOpen, useSetAsMainQuote } from "@/features/client/components/hooks";
 import { HEADER_ELLIPSIS_BUTTON_CLASS } from "@/features/client/components/holiday-header-classes";
 import { skipFocusReturnWhenFormOpens } from "@/components/shared/form-shell";
 
@@ -90,7 +90,6 @@ export function QuoteActionsMenu({
   const queryClient = useQueryClient();
   const { toast } = useToast();
   const { data: currentUser } = useCurrentUser();
-  const { data: usersData } = useUsers();
 
   const [showEditDialog, setShowEditDialog] = useControllableOpen(editOpen, onEditOpenChange);
   const [showCopyDialog, setShowCopyDialog] = useControllableOpen(copyOpen, onCopyOpenChange);
@@ -166,12 +165,7 @@ export function QuoteActionsMenu({
   }
 
   const quoteToFormValues = useQuoteToFormValues(quoteData);
-  const ticketCreate = useClientTicketCreate(clientId, currentUser?.id, { transactionId: quoteData?.transaction_id ?? null }, () => onTicketOpenChange?.(false));
-  const showTicketDialog = ticketOpen ?? ticketCreate.showTicketDialog;
-  const setShowTicketDialog = (next: boolean) => {
-    ticketCreate.setShowTicketDialog(next);
-    onTicketOpenChange?.(next);
-  };
+  const [showTicketDialog, setShowTicketDialog] = useControllableOpen(ticketOpen, onTicketOpenChange);
 
   // useQuoteDelete already navigates away on success — the dashboard's
   // selection state is separate, so it also needs clearing here or the center
@@ -359,22 +353,10 @@ export function QuoteActionsMenu({
       />
 
       <CreateTicketDialog
-        presentation="drawer"
         open={showTicketDialog}
         onOpenChange={setShowTicketDialog}
-        clientName={clientName || quote.quoteTitle || "this client"}
-        ticketForm={ticketCreate.ticketForm}
-        setTicketForm={ticketCreate.setTicketForm}
-        ticketPendingFiles={ticketCreate.ticketPendingFiles}
-        ticketFileInputRef={ticketCreate.ticketFileInputRef}
-        isUploading={ticketCreate.isTicketUploading}
-        isPending={ticketCreate.createTicketMutation.isPending}
-        users={usersData ?? []}
-        onFileSelect={ticketCreate.handleTicketFileSelect}
-        removePendingFile={ticketCreate.removeTicketPendingFile}
-        formatFileSize={ticketCreate.formatTicketFileSize}
-        onConfirm={ticketCreate.handleCreateTicket}
-        onReset={ticketCreate.resetTicketForm}
+        initialClientId={clientId}
+        initialTransactionId={quoteData?.transaction_id ?? undefined}
       />
     </>
   );

@@ -3,7 +3,7 @@ import { createRateLimiter } from '../../middlewares/rate-limit.middleware';
 import { noResponseLog } from '../../middlewares/no-response-log';
 import { validate } from '../../middlewares/validation.middleware';
 import { portalController } from './portal.controller';
-import { portalAuth, portalErrorHandler } from './portal.middleware';
+import { portalAuth, portalAuthAllowingPinChange, portalErrorHandler } from './portal.middleware';
 import { portalBookingDetailController } from './portal-booking-detail.controller';
 import { portalBookingDetailValidator } from './portal-booking-detail.validator';
 import {
@@ -60,7 +60,7 @@ const webauthnManageLimiter = newSetupLimiter();
 // ── Authentication ──────────────────────────────────────────────────────────
 portalCoreRouter.post('/login', loginLimiter, validate(portalLoginValidator), portalController.login);
 portalCoreRouter.post('/magic-login', magicLoginLimiter, validate(portalMagicLoginValidator), portalController.magicLogin);
-portalCoreRouter.post('/change-pin', portalAuth, validate(portalChangePinValidator), portalController.changePin);
+portalCoreRouter.post('/change-pin', portalAuthAllowingPinChange, validate(portalChangePinValidator), portalController.changePin);
 
 // ── WebAuthn (Face ID / Touch ID): two steps each, challenge verified server-side ──
 portalCoreRouter.post('/webauthn/register/options', webauthnRegisterOptionsLimiter, portalAuth, validate(portalWebauthnOptionsValidator), portalController.webauthnRegisterOptions);

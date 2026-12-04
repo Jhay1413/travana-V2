@@ -2,17 +2,15 @@ import { useRef, useState } from "react";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import { useToast } from "@/hooks/use-toast";
 import { clientDisplayName } from "@/lib/utils";
-import { useContactLink } from "../../api/use-contact-link";
 import { useUpdateTemplate, useWhatsappWindow } from "../../api/use-whatsapp-updates";
-import { contactLinkMatch } from "../client-link-section";
 import { useConversationsRealtimeState, type TypingPresence } from "../conversations-realtime-provider";
 import { GenerateEnquiryButton } from "../generate-enquiry-button";
 import { TestAiModal } from "../test-ai-modal";
-import { ClientPane, useClientTicketDialog } from "./client-pane";
+import { ClientPane, useClientTicketDialog, useConversationClient } from "./client-pane";
 import { Composer } from "./composer";
 import { InboxSwitcher, ListPane } from "./list";
 import { NewMessageDialog } from "./new-message";
-import { composerMode } from "./lib";
+import { composerMode, conversationFeatures } from "./lib";
 import { isDone, useInboxState, useThreadActions } from "./state";
 import { enquiryHref, firstNameFor } from "./enquiry";
 import { ThreadPane } from "./thread";
@@ -37,9 +35,10 @@ export function ConversationsInbox() {
   const createEnquiry = () => enquiryTrigger.current?.();
   const [enquiryGenerating, setEnquiryGenerating] = useState(false);
 
-  const { data: link } = useContactLink(selected?.contact.id ?? null, selected ? contactLinkMatch(selected) : undefined);
-  const client = link?.linkedClient ?? null;
-  const ticket = useClientTicketDialog(client?.id, client ? clientDisplayName(client) : "");
+  // A portal chat already knows its client; any other resolves it through the SendSeven contact link.
+  const { client } = useConversationClient(selected);
+  const features = conversationFeatures(selected);
+  const ticket = useClientTicketDialog(client?.id);
 
   const isWhatsapp = selected?.channel === "whatsapp";
   const whatsappWindow = useWhatsappWindow(selected?.id ?? null, isWhatsapp);
@@ -109,6 +108,9 @@ export function ConversationsInbox() {
         conversation={selected}
         messages={actions.threadMessages}
         isLoadingMessages={actions.messagesLoading}
+        hasOlderMessages={actions.hasOlderMessages}
+        onLoadOlderMessages={actions.loadOlderMessages}
+        isLoadingOlderMessages={actions.isLoadingOlderMessages}
         typing={typingLabel(selected ? typingByConversation[selected.id] : undefined)}
         currentUser={state.currentUser}
         staff={state.staff}
@@ -119,7 +121,7 @@ export function ConversationsInbox() {
         onDone={() => selected && actions.closeConversation(selected.id)}
         onReopen={() => selected && actions.reopen(selected.id)}
         isDone={!!selected && isDone(selected, now)}
-        onMarkUnread={() => selected && state.markUnread(selected.id)}
+        onMarkUnread={() => selected && actions.markUnread(selected.id)}
         onOpenClientPane={() => state.setClientPaneOpen(true)}
         showClientPaneButton={!wide}
         onCreateEnquiry={createEnquiry}
@@ -192,7 +194,7 @@ export function ConversationsInbox() {
         }}
         initialClientId={state.newMessageClientId ?? undefined}
       />
-      {state.canTestAi && selected && (
+      {state.canTestAi && selected && features.lunaAutoReply && (
         <TestAiModal conversationId={selected.id} open={state.testAiOpen} onOpenChange={state.setTestAiOpen} />
       )}
     </section>

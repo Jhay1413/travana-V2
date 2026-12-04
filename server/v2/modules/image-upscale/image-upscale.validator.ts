@@ -25,3 +25,10 @@ export const upscaleJobIdValidator = z.object({
     id: z.string().uuid("id must be a valid UUID"),
   }),
 });
+
+export const preformatImagesValidator = z.object({
+  body: z.object({
+    quoteId: z.string().uuid("quoteId must be a valid UUID"),
+    imageUrls: z.array(z.string().min(1).max(4000)).min(1).max(30),
+  }),
+});

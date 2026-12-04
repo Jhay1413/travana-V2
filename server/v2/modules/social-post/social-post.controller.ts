@@ -1,13 +1,35 @@
 import { Request, Response } from "express";
 import { socialPostService } from "./social-post.service";
+import { socialPostUploadService } from "./social-post-upload.service";
 import { successResponse } from "../../utils/response";
 import { asyncHandler } from "../../utils/async-handler";
-import type { UpdateSocialPostInput } from "./social-post.types";
+import type { CreateGeneralPostInput, PresignGeneralPostImageInput, UpdateSocialPostInput } from "./social-post.types";
 import { getScope } from "../../utils/scope";
 import { parseExistingImageIdsField, parseImageOrderField, sanitizeUrlInput } from "./media-order";
-import { parseAccountIdsField } from "./social-post.validator";
+import { parseAccountIdsField, parseGeneralCountsQuery, parseGeneralListQuery } from "./social-post.validator";
 
 export const socialPostController = {
+  createGeneralPost: asyncHandler(async (req: Request, res: Response) => {
+    const deal = await socialPostService.createGeneralPost(getScope(req), req.body as CreateGeneralPostInput);
+    return successResponse(res, deal, "General post created successfully", 201);
+  }),
+
+  listGeneralPosts: asyncHandler(async (req: Request, res: Response) => {
+    const page = await socialPostService.listGeneralPosts(parseGeneralListQuery(req.query), getScope(req));
+    return successResponse(res, page, "General posts retrieved successfully");
+  }),
+
+  getGeneralPostStatusCounts: asyncHandler(async (req: Request, res: Response) => {
+    const counts = await socialPostService.getGeneralPostStatusCounts(parseGeneralCountsQuery(req.query), getScope(req));
+    return successResponse(res, counts, "General post status counts retrieved successfully");
+  }),
+
+  presignGeneralPostImages: asyncHandler(async (req: Request, res: Response) => {
+    const { files } = req.body as { files: PresignGeneralPostImageInput[] };
+    const results = await socialPostUploadService.presignUploads(files, getScope(req));
+    return successResponse(res, results, "Upload URLs generated successfully");
+  }),
+
   generatePost: asyncHandler(async (req: Request, res: Response) => {
     const deal = await socialPostService.generatePost(req.body, getScope(req));
     return successResponse(res, deal, "Post generated successfully", 201);
@@ -74,6 +96,12 @@ export const socialPostController = {
     const { id } = req.params as { id: string };
     const deal = await socialPostService.deleteScheduledPost(id, getScope(req));
     return successResponse(res, deal, "Scheduled post deleted successfully");
+  }),
+
+  deleteGeneralPost: asyncHandler(async (req: Request, res: Response) => {
+    const { id } = req.params as { id: string };
+    await socialPostService.deleteGeneralPost(id, getScope(req));
+    return successResponse(res, null, "General post deleted successfully");
   }),
 
   uploadMedia: asyncHandler(async (req: Request, res: Response) => {

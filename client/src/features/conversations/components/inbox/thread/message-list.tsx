@@ -10,9 +10,13 @@ export interface MessageListProps {
   isLoading: boolean;
   /** true = someone unnamed; a string is the typer's name. */
   typing: boolean | string;
+  /** Older messages exist beyond the loaded ones (portal threads). */
+  hasOlder?: boolean;
+  onLoadOlder?(): void;
+  isLoadingOlder?: boolean;
 }
 
-export function MessageList({ conversation, messages, isLoading, typing }: MessageListProps) {
+export function MessageList({ conversation, messages, isLoading, typing, hasOlder = false, onLoadOlder, isLoadingOlder = false }: MessageListProps) {
   const grouped = useMemo(() => groupMessagesByDay(messages), [messages]);
   const typingRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -27,6 +31,17 @@ export function MessageList({ conversation, messages, isLoading, typing }: Messa
       className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-5 py-4"
       data-testid="conversation-thread"
     >
+      {hasOlder && (
+        <button
+          type="button"
+          onClick={onLoadOlder}
+          disabled={isLoadingOlder}
+          className="mx-auto h-8 shrink-0 rounded-lg border border-social-border px-3 text-[12px] font-medium hover:bg-muted/40 disabled:opacity-50"
+          data-testid="conversation-load-older"
+        >
+          {isLoadingOlder ? "Loading…" : "Load older messages"}
+        </button>
+      )}
       {isLoading && messages.length === 0 ? (
         <div className="m-auto text-[13px] text-muted-foreground">Loading messages…</div>
       ) : messages.length === 0 ? (

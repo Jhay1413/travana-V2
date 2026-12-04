@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { FilePlus2, FileSearch, type LucideIcon } from "lucide-react";
+import { FilePlus2, FileSearch, PenLine, type LucideIcon } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
 import { quoteKeys } from "@/features/quote/api/use-quote-queries";
@@ -13,6 +13,8 @@ export interface CreatePostMenuProps {
   onOpenChange: (open: boolean) => void;
   /** Starts the generate flow for the quote picked from the list. */
   onGenerate: (quote: EnrichedQuote) => void;
+  /** Opens the editor on a new general post (no quote); the option is hidden when omitted. */
+  onCreateGeneral?: () => void;
 }
 
 interface OptionProps {
@@ -41,7 +43,7 @@ function Option({ icon: Icon, title, description, onClick, testId }: OptionProps
 }
 
 /** "Create Social Post" chooser: build from an existing quote, or make a new social quote. */
-export function CreatePostMenu({ open, onOpenChange, onGenerate }: CreatePostMenuProps) {
+export function CreatePostMenu({ open, onOpenChange, onGenerate, onCreateGeneral }: CreatePostMenuProps) {
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -50,12 +52,12 @@ export function CreatePostMenu({ open, onOpenChange, onGenerate }: CreatePostMen
   return (
     <>
       <Dialog open={open} onOpenChange={onOpenChange}>
-        <DialogContent className="max-w-[520px]" data-testid="dialog-create-post-menu">
+        <DialogContent className={onCreateGeneral ? "max-w-[760px]" : "max-w-[520px]"} data-testid="dialog-create-post-menu">
           <DialogHeader>
             <DialogTitle>Create Social Post</DialogTitle>
             <DialogDescription>Start from a quote you already have, or add a new one.</DialogDescription>
           </DialogHeader>
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className={onCreateGeneral ? "grid gap-3 sm:grid-cols-3" : "grid gap-3 sm:grid-cols-2"}>
             <Option
               icon={FileSearch}
               title="From an existing quote"
@@ -76,6 +78,18 @@ export function CreatePostMenu({ open, onOpenChange, onGenerate }: CreatePostMen
                 setQuoteDialogOpen(true);
               }}
             />
+            {onCreateGeneral && (
+              <Option
+                icon={PenLine}
+                title="General post"
+                description="Write your own post with photos. Not tied to a quote."
+                testId="option-general-post"
+                onClick={() => {
+                  onOpenChange(false);
+                  onCreateGeneral();
+                }}
+              />
+            )}
           </div>
         </DialogContent>
       </Dialog>

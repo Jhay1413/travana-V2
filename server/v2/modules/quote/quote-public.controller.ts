@@ -65,6 +65,16 @@ export const quotePublicController = {
     }
   }),
 
+  recordInterest: asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
+    const { token } = req.params as Record<string, string>;
+    try {
+      const result = await quotePublicService.recordInterest(token);
+      return successResponse(res, result);
+    } catch (err) {
+      return answerBlockedOrForward(err, res, next);
+    }
+  }),
+
   logShare: asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
     const { token } = req.params as Record<string, string>;
     const { method } = req.body as { method: PublicShareMethod };

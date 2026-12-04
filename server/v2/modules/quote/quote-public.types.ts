@@ -118,6 +118,8 @@ export interface PublicQuotePayload {
   /** True when date_expiry has passed: the page opens with a "price was held until" banner. */
   expired: boolean;
   expiredOn: string | null;
+  /** The customer's latest decision is "interested" (a boolean only): a reload shows the confirmed state. */
+  interestRecorded: boolean;
 }
 
 /** The staff preview answers the same payload plus why the public link would refuse it (null when it would open). */

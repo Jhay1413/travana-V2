@@ -1,10 +1,13 @@
 import { quotePublicRepository } from "./quote-public.repository";
 import { AppError } from "../../utils/error-handler";
+import { notificationService } from "../notification/notification.service";
 import { customerPrice } from "../../utils/customer-price";
 import { looksLikeQuoteToken } from "../../utils/quote-token";
 import type { Scope } from "../../utils/scope";
 import { assertQuoteReadable } from "./quote-access";
 import { toPortalBranding } from "../portal/portal-branding.service";
+import { portalQuotesRepository } from "../portal/portal-quotes.repository";
+import { decisionFor, latestDecisions } from "../portal/portal-quotes.mapper";
 import {
   PUBLIC_SHARE_METHODS,
   QuoteBlockedError,
@@ -19,6 +22,12 @@ import type { InsertQuoteView } from "@shared/schema";
 
 /** The agent hears about shared-link opens at most this often per quote, however many views there are. */
 export const LINK_VIEW_NOTIFY_WINDOW_MINUTES = 60;
+
+/** Inserts the agent notification, then pushes it live. The push can never fail the caller. */
+async function notifyAgentLive(...args: Parameters<typeof quotePublicRepository.notifyAgent>): Promise<void> {
+  const row = await quotePublicRepository.notifyAgent(...args);
+  if (row) notificationService.publishCreated(row);
+}
 
 type QuoteRecord = NonNullable<Awaited<ReturnType<typeof quotePublicRepository.findRecordById>>>;
 
@@ -56,7 +65,7 @@ export function blockFor(state: QuoteAccessRow | null): QuoteBlock | null {
 }
 
 /** The public payload, built field by field from the stored record: nothing is spread, so nothing leaks by default. */
-export function toPublicPayload(data: QuoteRecord, state: QuoteAccessRow | null, now: Date = new Date()): PublicQuotePayload {
+export function toPublicPayload(data: QuoteRecord, state: QuoteAccessRow | null, now: Date = new Date(), interestRecorded = false): PublicQuotePayload {
   // Total = sales − discount + service charge + extras not in the package; per person is that total over travellers.
   const price = customerPrice(data);
   const expiry = state?.dateExpiry ? new Date(state.dateExpiry) : null;
@@ -115,6 +124,7 @@ export function toPublicPayload(data: QuoteRecord, state: QuoteAccessRow | null,
     agency: state ? agencyContact(state) : noAgency(),
     expired,
     expiredOn: expired ? isoDate(expiry) : null,
+    interestRecorded,
   };
 }
 
@@ -138,6 +148,8 @@ export interface CustomerActionDetails {
   /** One of the portal's fixed decline reasons. */
   reason?: string | null;
   wantsSimilar?: boolean | null;
+  /** The action came from the public shared link (no sign-in): the agent's bell says so. */
+  viaSharedLink?: boolean;
 }
 
 /** [title, message, link, notification type] for the agent's bell, per kind of action. */
@@ -146,24 +158,32 @@ function describeCustomerAction(
   name: string,
   dest: string,
   message: string | null,
+  link: string,
   details?: CustomerActionDetails,
-): [string, string, undefined, string] {
+): [string, string, string, string] {
   const quote = `the ${dest} quote`;
   const note = message ? `: "${message}"` : "";
   switch (actionType) {
     case "accepted":
-      return ["Quote Accepted!", `${name} wants to book on ${quote}${note}`, undefined, "quote_accepted"];
+      if (details?.viaSharedLink) {
+        const subject = name === "A customer" ? "A customer is interested in the" : `${name} is interested in their`;
+        return ["Quote Accepted!", `${subject} ${dest} quote (via the shared link)`, link, "quote_accepted"];
+      }
+      return ["Quote Accepted!", `${name} wants to book on ${quote}${note}`, link, "quote_accepted"];
     case "changes_requested":
-      return ["Changes Requested", `${name} has requested changes on ${quote}${note}`, undefined, "quote_changes_requested"];
+      return ["Changes Requested", `${name} has requested changes on ${quote}${note}`, link, "quote_changes_requested"];
     case "declined": {
       const why = details?.reason ? ` (${details.reason})` : "";
       const similar = details?.wantsSimilar ? " They would like something similar." : "";
-      return ["Quote Declined", `${name} is not interested in ${quote}${why}${note}.${similar}`, undefined, "quote_declined"];
+      return ["Quote Declined", `${name} is not interested in ${quote}${why}${note}.${similar}`, link, "quote_declined"];
     }
     case "reopened":
-      return ["Quote Reopened", `${name} has reopened ${quote}, so it is undecided again`, undefined, "quote_reopened"];
+      return ["Quote Reopened", `${name} has reopened ${quote}, so it is undecided again`, link, "quote_reopened"];
   }
 }
+
+/** Identical interest requests running at this moment, by quote. */
+const interestInFlight = new Map<string, Promise<{ interested: true }>>();
 
 export const quotePublicService = {
   /** The quote a token opens, or a 404 that is the same for a malformed, unknown and duplicated token. */
@@ -191,7 +211,42 @@ export const quotePublicService = {
     const state = await this.assertOpen(quoteId);
     const data = await quotePublicRepository.findRecordById(quoteId);
     if (!data) throw new AppError("Quote not found", 404);
-    return toPublicPayload(data, state);
+    return toPublicPayload(data, state, new Date(), await this.isInterestRecorded(quoteId));
+  },
+
+  /** The customer's latest decision on the quote is "interested" (the same reading the portal uses). */
+  async isInterestRecorded(quoteId: string): Promise<boolean> {
+    const actions = await portalQuotesRepository.findDecisionActions([quoteId]);
+    return decisionFor(latestDecisions(actions), quoteId).state === "interested";
+  },
+
+  /**
+   * "I'm interested" from the public link, no sign-in. The same open-link rules as the view (a blocked quote answers 410
+   * and records nothing). An expired quote still records, exactly as the portal's own button does. Writes the same
+   * customer "accepted" action and the same agent notification as the portal (the only side effects there are), once:
+   * if the latest decision is already "interested" nothing is written or sent. Nothing about the caller is read.
+   */
+  async recordInterest(token: string): Promise<{ interested: true }> {
+    const quoteId = await this.resolveToken(token);
+    await this.assertOpen(quoteId);
+
+    // Two taps at once: the second takes the first's answer.
+    const running = interestInFlight.get(quoteId);
+    if (running) return running;
+    const work = this.writeInterest(token, quoteId);
+    interestInFlight.set(quoteId, work);
+    try {
+      return await work;
+    } finally {
+      interestInFlight.delete(quoteId);
+    }
+  },
+
+  async writeInterest(token: string, quoteId: string): Promise<{ interested: true }> {
+    if (await this.isInterestRecorded(quoteId)) return { interested: true };
+    const info = await quotePublicRepository.findNotifyInfo(quoteId);
+    await this.handleCustomerAction(token, "accepted", null, info?.clientName ?? null, { viaSharedLink: true });
+    return { interested: true };
   },
 
   /**
@@ -204,7 +259,7 @@ export const quotePublicService = {
     await assertQuoteReadable(quoteId, scope);
     const [state, data] = await Promise.all([quotePublicRepository.findAccessState(quoteId), quotePublicRepository.findRecordById(quoteId)]);
     if (!data) throw new AppError("Quote not found", 404);
-    return { ...toPublicPayload(data, state), previewBlock: blockFor(state)?.code ?? null };
+    return { ...toPublicPayload(data, state, new Date(), await this.isInterestRecorded(quoteId)), previewBlock: blockFor(state)?.code ?? null };
   },
 
   /** Records a view of an open quote. A blocked quote records nothing and tells nobody. */
@@ -243,12 +298,15 @@ export const quotePublicService = {
     });
 
     const quoteData = await quotePublicRepository.findByToken(token);
-    const dest = quoteData?.destinationName || "their holiday";
+    // Same link the "viewed" bell uses: the quote in place on its client's page.
+    const info = await quotePublicRepository.findNotifyInfo(quoteId);
+    const dest = details?.viaSharedLink ? info?.title || info?.destinationName || "holiday" : quoteData?.destinationName || "their holiday";
     const name = customerName || "A customer";
+    const { link } = describeNotifyTarget(quoteId, info ?? null);
 
-    await quotePublicRepository.notifyAgent(
+    await notifyAgentLive(
       quoteId,
-      ...describeCustomerAction(actionType, name, dest, message, details),
+      ...describeCustomerAction(actionType, name, dest, message, link, details),
     );
 
     return action;
@@ -269,7 +327,7 @@ export const quotePublicService = {
       const message = isOwner
         ? `${who} viewed their ${quotePhrase} via the portal`
         : `${who} viewed the ${quotePhrase} via the portal`;
-      await quotePublicRepository.notifyAgent(quoteId, "Quote Viewed", message, link, "quote_viewed");
+      await notifyAgentLive(quoteId, "Quote Viewed", message, link, "quote_viewed");
     } catch (err) {
       console.error("Portal view notification failed:", err);
     }
@@ -292,7 +350,7 @@ export const quotePublicService = {
           ? `The ${quotePhrase}`
           : "A quote";
       const device = viewData.deviceType ? ` (${viewData.deviceType})` : "";
-      await quotePublicRepository.notifyAgent(
+      await notifyAgentLive(
         quoteId,
         "Quote Viewed",
         `${subject} was opened via the shared link${device}`,
@@ -313,12 +371,13 @@ export const quotePublicService = {
     const info = await quotePublicRepository.findNotifyInfo(quoteId);
     const dest = info?.destinationName || "their holiday";
     const name = info?.clientName || "A customer";
+    const { link } = describeNotifyTarget(quoteId, info);
 
-    await quotePublicRepository.notifyAgent(
+    await notifyAgentLive(
       quoteId,
       "Quote Shared!",
       `${name} shared their ${dest} quote via ${method}`,
-      undefined,
+      link,
       "quote_shared",
     );
   },

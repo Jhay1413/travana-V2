@@ -11,6 +11,12 @@ export const imageUpscaleController = {
     return successResponse(res, job, "Upscale job queued", 201);
   }),
 
+  preformatImages: asyncHandler(async (req: Request, res: Response) => {
+    const { quoteId, imageUrls } = req.body as { quoteId: string; imageUrls: string[] };
+    const result = await imageUpscaleService.preformatImages(quoteId, imageUrls, getScope(req));
+    return successResponse(res, result, "Formatting queued");
+  }),
+
   listJobs: asyncHandler(async (req: Request, res: Response) => {
     const quoteId = String(req.query.quoteId);
     const jobs = await imageUpscaleService.listJobsForQuote(quoteId, getScope(req));

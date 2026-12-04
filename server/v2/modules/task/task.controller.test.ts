@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 vi.mock("./task.service", () => ({
-  taskService: { update: vi.fn() },
+  taskService: { update: vi.fn(), getById: vi.fn() },
 }));
 
 import { taskController } from "./task.controller";
@@ -58,5 +58,16 @@ describe("taskController.update priority", () => {
     await settle();
     expect(next).toHaveBeenCalledTimes(1);
     expect(taskService.update).not.toHaveBeenCalled();
+  });
+});
+
+describe("taskController.getById", () => {
+  it("loads the task by id within the caller scope", async () => {
+    vi.mocked(taskService.getById).mockResolvedValue({ id: "t1", description: "d" } as never);
+    const res = mockRes();
+    taskController.getById(req(undefined), res as never, vi.fn());
+    await settle();
+    expect(taskService.getById).toHaveBeenCalledWith("t1", expect.objectContaining({ orgId: "o1" }));
+    expect(res.json).toHaveBeenCalled();
   });
 });

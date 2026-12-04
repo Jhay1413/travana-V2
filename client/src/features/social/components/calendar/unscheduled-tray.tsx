@@ -9,11 +9,16 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { EnrichedQuote } from "@/features/quote/types";
+import type { GeneralPostItem } from "../../api/social-post.api";
+import { GENERAL_POST_LABEL, generalPostCover, generalPostName } from "../../lib/general-post";
 import { STATUS_META } from "../../lib/post-status";
 import { getFirstImage, pricePerPersonLabel } from "../../lib/quote-card-fields";
 
 interface UnscheduledTrayProps {
   drafts: readonly EnrichedQuote[];
+  /** General-post drafts; listed first, opened (not dragged) from here. */
+  generalDrafts?: readonly GeneralPostItem[];
+  onOpenGeneral?: (post: GeneralPostItem) => void;
   isLoading: boolean;
   isError?: boolean;
   onRetry?: () => void;
@@ -23,7 +28,7 @@ interface UnscheduledTrayProps {
   onChangeTime: (quote: EnrichedQuote) => void;
 }
 
-export function UnscheduledTray({ drafts, isLoading, isError = false, onRetry, totalCount, onOpenPost, onChangeTime }: UnscheduledTrayProps) {
+export function UnscheduledTray({ drafts, generalDrafts = [], onOpenGeneral, isLoading, isError = false, onRetry, totalCount, onOpenPost, onChangeTime }: UnscheduledTrayProps) {
   return (
     <aside className="flex w-full flex-col rounded-2xl border border-social-border bg-card xl:w-[340px] xl:shrink-0">
       <div className="border-b border-social-border p-4">
@@ -48,10 +53,41 @@ export function UnscheduledTray({ drafts, isLoading, isError = false, onRetry, t
               </Button>
             )}
           </div>
-        ) : drafts.length === 0 ? (
+        ) : drafts.length === 0 && generalDrafts.length === 0 ? (
           <p className="py-8 text-center text-sm text-social-muted">No drafts. New posts start here.</p>
         ) : (
-          drafts.map((q) => {
+          <>
+          {generalDrafts.map((g) => {
+            const image = generalPostCover(g);
+            const name = generalPostName(g);
+            return (
+              <div key={g.id} className="flex items-center gap-3 rounded-lg border border-social-border bg-card p-2" data-testid={`tray-general-post-${g.id}`}>
+                {image ? (
+                  <img src={image} alt="" draggable={false} className="h-[60px] w-[76px] shrink-0 rounded-md object-cover" />
+                ) : (
+                  <span className="h-[60px] w-[76px] shrink-0 rounded-md bg-slate-200" />
+                )}
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-medium text-social-navy">{name}</p>
+                  <p className="truncate text-xs font-semibold text-social-muted">{GENERAL_POST_LABEL}</p>
+                  <Badge variant="secondary" className={`mt-1 ${STATUS_META.draft.badgeClass}`}>
+                    {STATUS_META.draft.label}
+                  </Badge>
+                </div>
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button variant="ghost" size="icon" className="h-8 w-8 shrink-0" aria-label={`Actions for ${name}`}>
+                      <MoreHorizontal className="h-4 w-4" />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    <DropdownMenuItem onSelect={() => onOpenGeneral?.(g)}>Edit post</DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </div>
+            );
+          })}
+          {drafts.map((q) => {
             const image = getFirstImage(q);
             return (
               <div
@@ -91,7 +127,8 @@ export function UnscheduledTray({ drafts, isLoading, isError = false, onRetry, t
                 </DropdownMenu>
               </div>
             );
-          })
+          })}
+          </>
         )}
       </div>
 

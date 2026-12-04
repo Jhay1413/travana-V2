@@ -246,6 +246,14 @@ describe("quoteController.listRecentClientEngagement — query parsing", () => {
     expect(c?.[2]).toEqual({ mine: true, period: "yesterday" });
   });
 
+  it("returns the service rows (with booked) in the response body", async () => {
+    const rows = [{ quoteId: "q1", booked: true }];
+    vi.mocked(newQuoteService.getRecentClientEngagement).mockResolvedValue(rows as never);
+    const res = mockRes();
+    await quoteController.listRecentClientEngagement(req({ query: {} }), res, vi.fn());
+    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ data: rows }));
+  });
+
   it("clamps limit to 50, falls back to 10 on junk, and ignores an unknown period", async () => {
     expect((await call({ limit: "500" }))?.[1]).toBe(50);
     expect((await call({ limit: "abc" }))?.[1]).toBe(10);

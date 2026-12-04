@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useCreateNeonClient } from "@/features/client/api/use-neon-client-mutations";
 import { useToast } from "@/hooks/use-toast";
 import { getClientPhoneError, getRequestErrorMessage } from "@/features/client/lib/client-phone";
+import { buildClientCreatePayload } from "@/features/client/lib/client-create-payload";
 import type { NeonClient } from "@/features/client/types/neon-client";
 
 const EMPTY_FORM = {
@@ -11,6 +12,7 @@ const EMPTY_FORM = {
   lastName: "",
   phone: "",
   email: "",
+  dob: "",
   houseNumber: "",
   street: "",
   city: "",
@@ -76,19 +78,7 @@ export function useClientCreateForm(onCreated?: (client: NeonClient) => void) {
     if (!form.firstName || !form.lastName || !form.phone) return;
     if (getClientPhoneError(form.phone)) return;
     createNeonClientMutation.mutate(
-      {
-        firstName: form.firstName,
-        surename: form.lastName,
-        phoneNumber: form.phone.trim(),
-        title: form.title || undefined,
-        email: form.email || undefined,
-        badge: form.clientType || undefined,
-        houseNumber: form.houseNumber || undefined,
-        street: form.street || undefined,
-        city: form.city || undefined,
-        country: form.country || undefined,
-        post_code: form.postcode || undefined,
-      },
+      buildClientCreatePayload(form),
       {
         onError: (error) => {
           toast({ title: getRequestErrorMessage(error, "Failed to create client"), variant: "destructive" });

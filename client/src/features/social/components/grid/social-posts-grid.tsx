@@ -5,13 +5,16 @@ import { Spinner } from "@/components/ui/spinner";
 import { useFreeQuoteStatusCounts, useFreeQuotesInfinite } from "@/features/quote/api/use-quote-queries";
 import type { EnrichedQuote } from "@/features/quote/types";
 import { usePostActions } from "@/features/social/api/use-post-actions";
+import { useGeneralPostsInfinite, useGeneralPostStatusCounts } from "@/features/social/api/use-social-post-queries";
+import { buildBoardItems, mergeStatusCounts } from "@/features/social/lib/general-post";
 import { derivePostStatus } from "@/features/social/lib/post-status";
 import { SocialPostEditorDialog } from "../editor";
 import { CreatePostMenu } from "../create/create-post-menu";
 import { SchedulePostDialog } from "../schedule/schedule-post-dialog";
 import { useScheduleDialogState } from "../schedule/use-schedule-dialog-state";
-import { buildCountsLine, buildGridQueryArgs, DEFAULT_GRID_FILTERS, hasActiveFilters, parseGridFilters, serialiseGridFilters, type GridFilters } from "./grid-filters";
+import { buildCountsLine, buildGeneralBoardQuery, buildGridQueryArgs, DEFAULT_GRID_FILTERS, hasActiveFilters, parseGridFilters, serialiseGridFilters, type GridFilters } from "./grid-filters";
 import { GridToolbar } from "./grid-toolbar";
+import { GeneralPostCard } from "./general-post-card";
 import { SocialPostCard } from "./social-post-card";
 import { usePostEditorState } from "./use-post-editor-state";
 
@@ -59,9 +62,16 @@ export function SocialPostsGrid({ createOpen, onCreateOpenChange, onCountsChange
 
   // Day bounds are taken when the filters change, so the query key stays stable between renders.
   const queryArgs = useMemo(() => buildGridQueryArgs(filters, tagNames), [filters, tagNames]);
-  const { data, isLoading, isError, fetchNextPage, hasNextPage, isFetchingNextPage } = useFreeQuotesInfinite(...queryArgs);
-  const { data: counts } = useFreeQuoteStatusCounts(filters.q, tagNames);
+  const { data, isLoading: quotesLoading, isError, fetchNextPage, hasNextPage, isFetchingNextPage } = useFreeQuotesInfinite(...queryArgs);
+  const { data: quoteCounts } = useFreeQuoteStatusCounts(filters.q, tagNames);
 
+  // General posts (no quote) share the board: they are listed first, then the quote cards.
+  const generalQuery = useMemo(() => buildGeneralBoardQuery(filters, tagNames), [filters, tagNames]);
+  const general = useGeneralPostsInfinite(generalQuery.filter, generalQuery.enabled);
+  const { data: generalCounts } = useGeneralPostStatusCounts({ search: filters.q || undefined }, tagNames.length === 0);
+  const counts = useMemo(() => mergeStatusCounts(quoteCounts, generalCounts), [quoteCounts, generalCounts]);
+
+  const isLoading = quotesLoading || (generalQuery.enabled && general.isLoading);
   const countsLine = buildCountsLine(counts);
   useEffect(() => onCountsChange?.(countsLine), [countsLine, onCountsChange]);
 
@@ -73,6 +83,21 @@ export function SocialPostsGrid({ createOpen, onCreateOpenChange, onCountsChange
     );
   }, [data, filters.tag]);
 
+  const generalPosts = useMemo(
+    () => (generalQuery.enabled ? (general.data?.pages.flatMap((page) => page.items) ?? []) : []),
+    [generalQuery.enabled, general.data],
+  );
+  const items = useMemo(() => buildBoardItems(generalPosts, quotes), [generalPosts, quotes]);
+
+  // Paging: the general posts load first, one page per scroll, then the quote pages carry on as before.
+  const generalHasNext = generalQuery.enabled && !!general.hasNextPage;
+  const hasMore = generalHasNext || !!hasNextPage;
+  const isFetchingMore = isFetchingNextPage || general.isFetchingNextPage;
+  const loadMore = useCallback(() => {
+    if (generalHasNext) void general.fetchNextPage();
+    else void fetchNextPage();
+  }, [generalHasNext, general, fetchNextPage]);
+
   // Featured is filtered client-side, so a page can come back with no matches: keep pulling pages
   // (bounded) until something shows up or the list ends, otherwise the sentinel would never appear.
   const autoFetches = useRef(0);
@@ -80,19 +105,19 @@ export function SocialPostsGrid({ createOpen, onCreateOpenChange, onCountsChange
     autoFetches.current = 0;
   }, [filters, tagNames]);
   useEffect(() => {
-    if (quotes.length > 0 || !hasNextPage || isFetchingNextPage || isLoading) return;
+    if (items.length > 0 || !hasMore || isFetchingMore || isLoading) return;
     if (autoFetches.current >= MAX_AUTO_FETCHES) return;
     autoFetches.current += 1;
-    void fetchNextPage();
-  }, [quotes.length, hasNextPage, isFetchingNextPage, isLoading, fetchNextPage]);
+    loadMore();
+  }, [items.length, hasMore, isFetchingMore, isLoading, loadMore]);
 
   useEffect(() => {
     const node = loadMoreRef.current;
-    if (!node || !hasNextPage || isFetchingNextPage) return;
-    const observer = new IntersectionObserver((entries) => { if (entries[0].isIntersecting) fetchNextPage(); }, { threshold: 0.1 });
+    if (!node || !hasMore || isFetchingMore) return;
+    const observer = new IntersectionObserver((entries) => { if (entries[0].isIntersecting) loadMore(); }, { threshold: 0.1 });
     observer.observe(node);
     return () => observer.disconnect();
-  }, [hasNextPage, isFetchingNextPage, fetchNextPage, quotes.length]);
+  }, [hasMore, isFetchingMore, loadMore, items.length]);
 
   // A draft is scheduled from the full editor; only "Change time…" on a scheduled post uses the quick dialog.
   const openSchedule = (quote: EnrichedQuote) => {
@@ -132,9 +157,9 @@ export function SocialPostsGrid({ createOpen, onCreateOpenChange, onCountsChange
         <div className="flex justify-center py-20"><Spinner className="h-8 w-8" /></div>
       ) : isError ? (
         <p className="py-16 text-center text-sm font-medium text-red-600">Failed to load posts. Please try refreshing the page.</p>
-      ) : quotes.length === 0 && hasNextPage ? (
+      ) : items.length === 0 && hasMore ? (
         <div className="flex justify-center py-20"><Spinner className="h-8 w-8" /></div>
-      ) : quotes.length === 0 ? (
+      ) : items.length === 0 ? (
         <div className="rounded-2xl border border-social-border bg-card p-12 text-center" data-testid="empty-social-posts">
           <CalendarClock className="mx-auto mb-3 h-10 w-10 text-social-muted" />
           {hasActiveFilters(filters, tagNames) ? (
@@ -153,12 +178,21 @@ export function SocialPostsGrid({ createOpen, onCreateOpenChange, onCountsChange
         </div>
       ) : (
         <div className="grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(290px,1fr))]">
-          {quotes.map((quote) => (
+          {items.map((item) => item.kind === "general" ? (
+            <GeneralPostCard
+              key={item.key}
+              post={item.post}
+              busy={actions.busyQuoteId === item.post.id}
+              onEdit={editor.openGeneral}
+              onMoveToDrafts={(post) => void actions.moveGeneralToDrafts(post.id)}
+              onDelete={(post) => void actions.deleteGeneralPost(post.id)}
+            />
+          ) : (
             <SocialPostCard
-              key={quote.id}
-              quote={quote}
-              isGenerating={editor.generatingQuoteId === quote.id}
-              busy={actions.busyQuoteId === quote.id}
+              key={item.key}
+              quote={item.quote}
+              isGenerating={editor.generatingQuoteId === item.quote.id}
+              busy={actions.busyQuoteId === item.quote.id}
               onEdit={editor.openEditor}
               onGenerate={editor.generate}
               onSchedule={openSchedule}
@@ -171,9 +205,13 @@ export function SocialPostsGrid({ createOpen, onCreateOpenChange, onCountsChange
         </div>
       )}
 
-      {!isError && !isLoading && (hasNextPage || quotes.length > 0) && (
+      {generalQuery.enabled && general.isError && (
+        <p className="text-center text-[12px] text-social-muted" data-testid="text-general-posts-error">General posts could not be loaded. The other posts are shown.</p>
+      )}
+
+      {!isError && !isLoading && (hasMore || items.length > 0) && (
         <div ref={loadMoreRef} className="flex items-center justify-center py-8 text-sm text-social-muted">
-          {isFetchingNextPage ? <Spinner className="h-5 w-5" /> : !hasNextPage ? "No more posts to load" : null}
+          {isFetchingMore ? <Spinner className="h-5 w-5" /> : !hasMore ? "No more posts to load" : null}
         </div>
       )}
 
@@ -187,7 +225,7 @@ export function SocialPostsGrid({ createOpen, onCreateOpenChange, onCountsChange
           onOpenChange={schedule.onOpenChange}
         />
       )}
-      <CreatePostMenu open={createOpen} onOpenChange={onCreateOpenChange} onGenerate={editor.generate} />
+      <CreatePostMenu open={createOpen} onOpenChange={onCreateOpenChange} onGenerate={editor.generate} onCreateGeneral={editor.openNewGeneral} />
     </div>
   );
 }

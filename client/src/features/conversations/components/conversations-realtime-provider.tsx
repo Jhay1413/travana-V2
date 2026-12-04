@@ -6,6 +6,7 @@ import { useToast } from "@/hooks/use-toast";
 import { useCurrentUser } from "@/hooks/queries/use-auth-queries";
 import { conversationsKeys } from "../api/use-conversations-queries";
 import { useConversationsRealtime, type TypingSignal } from "../api/use-conversations-realtime";
+import { portalConversationsKeys } from "../api/use-portal-conversations";
 import { ticketKeys } from "@/features/tickets";
 import type { SsConversation, SsConversationList } from "../api/conversations.api";
 
@@ -75,7 +76,11 @@ export function ConversationsRealtimeProvider({ children }: { children: ReactNod
 
   const handleMessagesReceived = useCallback(
     (conversationIds: string[]) => {
-      const cached = qc.getQueriesData<SsConversationList>({ queryKey: conversationsKeys.all });
+      // The portal list has its own cache root, so look in both for the sender's name.
+      const cached = [
+        ...qc.getQueriesData<SsConversationList>({ queryKey: conversationsKeys.all }),
+        ...qc.getQueriesData<SsConversationList>({ queryKey: portalConversationsKeys.all }),
+      ];
       const names = conversationIds
         .map((id) => cachedContactName(cached, id))
         .filter((name): name is string => !!name);

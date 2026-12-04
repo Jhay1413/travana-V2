@@ -6,3 +6,4 @@ export * from "./types";
 export { notificationApi } from "./api/notification.api";
 export * from "./api/use-notification-queries";
 export * from "./api/use-notification-mutations";
+export { useNotificationsRealtime } from "./api/use-notifications-realtime";

@@ -1,5 +1,5 @@
 import { db } from "../../config/database";
-import { chatConversations, chatParticipants, chatMessages, user } from "@shared/schema";
+import { chatConversations, chatParticipants, chatMessages, clientTable, user } from "@shared/schema";
 import type { ChatConversation, InsertChatConversation, ChatParticipant, InsertChatParticipant, ChatMessage, InsertChatMessage } from "@shared/schema";
 import { eq, desc, and, sql, inArray } from "drizzle-orm";
 
@@ -16,6 +16,20 @@ export const chatRepository = {
     return results[0];
   },
 
+  /**
+   * The customer a conversation belongs to and that customer's agency, or undefined for a staff-to-staff chat.
+   * orgId is null for a (legacy) client with no agency.
+   */
+  async findPortalLink(conversationId: string): Promise<{ portalClientId: string; orgId: string | null } | undefined> {
+    const [row] = await db
+      .select({ portalClientId: chatConversations.portalClientId, orgId: clientTable.orgId })
+      .from(chatConversations)
+      .leftJoin(clientTable, eq(clientTable.id, chatConversations.portalClientId))
+      .where(eq(chatConversations.id, conversationId))
+      .limit(1);
+    return row?.portalClientId ? { portalClientId: row.portalClientId, orgId: row.orgId ?? null } : undefined;
+  },
+
   async createConversation(data: InsertChatConversation): Promise<ChatConversation> {
     const results = await db.insert(chatConversations).values(data).returning();
     return results[0];
@@ -26,7 +40,7 @@ export const chatRepository = {
       SELECT cp1.conversation_id FROM chat_participants cp1
       JOIN chat_participants cp2 ON cp1.conversation_id = cp2.conversation_id
       JOIN chat_conversations cc ON cc.id = cp1.conversation_id
-      WHERE cp1.user_id = ${userId1} AND cp2.user_id = ${userId2} AND cc.type = 'direct'
+      WHERE cp1.user_id = ${userId1} AND cp2.user_id = ${userId2} AND cc.type = 'direct' AND cc.portal_client_id IS NULL
       LIMIT 1
     `);
     if (result.rows && result.rows.length > 0) {

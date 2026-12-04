@@ -113,7 +113,8 @@ export interface AutoUpscaleSkip {
 }
 
 export interface PrepareImagesInput {
-  quoteId: string;
+  /** Null for a general post (no quote): nothing is looked up per quote then. */
+  quoteId: string | null;
   imageUrls: string[];
   files: Express.Multer.File[];
   /** `orgId` is null for trusted/internal callers and platform admins: nothing is formatted then. */
@@ -125,4 +126,18 @@ export interface PrepareImagesResult {
   files: Express.Multer.File[];
   upscaled: AutoUpscaleItem[];
   skipped: AutoUpscaleSkip[];
+}
+
+/** What queueing background formatting did, per requested gallery image. */
+export interface PreformatImagesResult {
+  /** Jobs created now. */
+  queued: ImageUpscaleJobDto[];
+  /** Images that already have a finished 1080 copy. */
+  alreadyDone: string[];
+  /** Images with a job already queued or processing. */
+  alreadyActive: string[];
+  /** Urls that are not in the quote's gallery. */
+  ignored: string[];
+  /** Images not queued because the organisation has too many jobs in flight. */
+  capReached: string[];
 }

@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { db } from "../../config/database";
 import { orgSocialSettings, organization, quote, transaction, travel_deal, type OrgSocialSettings } from "@shared/schema";
 import type { SocialSettingsInput } from "./social-settings.types";
@@ -26,7 +26,7 @@ export const socialSettingsRepository = {
   /** The agency a social post belongs to (through its quote's transaction). */
   async findOrgIdForDeal(dealId: string): Promise<string | null> {
     const [row] = await db
-      .select({ orgId: transaction.org_id })
+      .select({ orgId: sql<string | null>`COALESCE(${travel_deal.org_id}, ${transaction.org_id})` })
       .from(travel_deal)
       .leftJoin(quote, eq(travel_deal.quote_id, quote.id))
       .leftJoin(transaction, eq(quote.transaction_id, transaction.id))

@@ -15,6 +15,7 @@ import { getFirstImage, pricePerPersonLabel } from "@/features/social/lib/quote-
 import { errorMessage } from "@/features/social/lib/error-message";
 import { browserTimezoneLabel, goesOutLabel } from "@/features/social/lib/schedule-time";
 import { quickScheduleAccountIds } from "../editor/platform-selection";
+import { seedPostImages } from "../editor/post-images-seed";
 import { TimeShortcutChips } from "./time-shortcut-chips";
 import { validateSchedule } from "./schedule-form";
 import { buildScheduleToast } from "./schedule-toasts";
@@ -103,8 +104,9 @@ export function SchedulePostDialog({ quote, deal, initialDate, mode, open, onOpe
         const saved = await reschedule.mutateAsync({ id: deal.id, formData });
         toast(buildScheduleToast(saved, true));
       } else {
-        // A never-scheduled post auto-selects every quote image in the editor; mirror that.
-        const images = await fetchQuoteImages(quote.id);
+        // Same photos the editor would start with: the draft's saved list, else the first few gallery images.
+        const [gallery, latest] = await Promise.all([fetchQuoteImages(quote.id), fetchTravelDeal(quote.id)]);
+        const images = seedPostImages(gallery.map((i) => i.url), (latest ?? deal).post_images).filter((i) => i.selected);
         const formData = toFormData(
           buildScheduleForm({
             kind: "schedule",

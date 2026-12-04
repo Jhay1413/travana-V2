@@ -2,7 +2,7 @@ import { Request, Response } from 'express';
 import { announcementService } from './announcement.service';
 import { announcementRepository } from './announcement.repository';
 import { userRepository } from '../user/user.repository';
-import { notificationRepository } from '../notification/notification.repository';
+import { notificationService } from '../notification/notification.service';
 import { asyncHandler } from '../../utils/async-handler';
 import { getUserId } from '../../utils/get-user-id';
 import { uploadImageToS3 } from '../../utils/image-storage';
@@ -27,7 +27,7 @@ async function getUserInfo(userId: string) {
 
 async function createHubNotification(userId: string, type: string, title: string, message: string, link: string) {
   try {
-    await notificationRepository.create({ userId, type, title, message, link, read: false });
+    await notificationService.create({ userId, type, title, message, link, read: false });
   } catch { /* non-fatal */ }
 }
 

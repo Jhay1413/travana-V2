@@ -1180,6 +1180,9 @@ export type InsertPassenger = typeof passengers.$inferInsert;
 /** Snapshot of the OnlySocials accounts a post was scheduled to. Null on a deal = legacy single Facebook account. */
 export type OnlySocialsTarget = { accountId: number; platform: string };
 
+/** One gallery/URL photo remembered on a draft post: its place in the list and whether it is in the post. */
+export type PostImage = { url: string; selected: boolean };
+
 export const travel_deal = pgTable('travel_deal', {
   id: uuid("id").default(sql`gen_random_uuid()`).primaryKey(),
   title: varchar().notNull(),
@@ -1188,15 +1191,22 @@ export const travel_deal = pgTable('travel_deal', {
   resortSummary: varchar(),
   hashtags: text().array().notNull().default(sql`ARRAY[]::text[]`),
   travelDate: date({ mode: "string" }),
-  nights: integer().notNull(),
+  nights: integer(),
   boardBasis: varchar(),
   departureAirport: varchar(),
   postSchedule: timestamp({ withTimezone: true }),
   onlySocialsId: varchar(),
   only_socials_targets: jsonb("only_socials_targets").$type<OnlySocialsTarget[]>(),
+  /** Ordered gallery/URL photos saved with a draft; null = nothing saved. */
+  post_images: jsonb("post_images").$type<PostImage[]>(),
   luggageTransfers: varchar(),
   price: numeric({ precision: 10, scale: 2 }),
-  quote_id: uuid().notNull().references(() => quote.id, { onDelete: "cascade" }),
+  /** Null for a general post (a social post with no quote). */
+  quote_id: uuid().references(() => quote.id, { onDelete: "cascade" }),
+  /** Own agency / shop / creator, set only on general posts; quote-backed posts resolve these through their quote's transaction. */
+  org_id: uuid("org_id").references(() => organization.id, { onDelete: "cascade" }),
+  branch_id: uuid("branch_id").references(() => branches.id, { onDelete: "set null" }),
+  created_by: text("created_by").references(() => user.id, { onDelete: "set null" }),
   created_at: timestamp({ withTimezone: true }).defaultNow(),
 });
 export type TravelDeal = typeof travel_deal.$inferSelect;
@@ -2798,8 +2808,41 @@ export const portalMessages = pgTable("portal_messages", {
   agentName: varchar("agent_name", { length: 255 }),
   text: text("text").notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow(),
-});
+}, (table) => ({
+  // The staff Inbox reads a client's thread newest-first and aggregates per client: this serves both.
+  idxClientCreated: index("idx_portal_messages_client_created").on(table.clientId, table.createdAt.desc(), table.id.desc()),
+}));
 export type PortalMessageRow = typeof portalMessages.$inferSelect;
+
+// Staff-side state of ONE customer's portal chat, shown in the staff Inbox as the conversation "portal:<clientId>".
+// The messages themselves stay in portal_messages (both directions); this row only holds what the Inbox adds on top:
+// status (open | done), snooze, assignment, Sales/Admin type and when staff last read it. Rows are created lazily
+// (upsert on first customer message, reply or staff action). A client with portal messages but NO row reads as Done when
+// the last message is the agent's and Open (needs reply, unassigned, unread) when it is the customer's; once a row exists
+// its status rules. org_id is the client's agency, so every Inbox
+// query can be scoped by it.
+export const portalConversationState = pgTable("portal_conversation_state", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  orgId: uuid("org_id").notNull().references(() => organization.id, { onDelete: "cascade" }),
+  clientId: uuid("client_id").notNull().references(() => clientTable.id, { onDelete: "cascade" }),
+  // "open" | "done". A snooze is status "open" with snoozed_until in the future (as in the Inbox).
+  status: varchar("status", { length: 16 }).notNull().default("open"),
+  snoozedUntil: timestamp("snoozed_until", { withTimezone: true }),
+  assignedUserId: text("assigned_user_id").references(() => user.id, { onDelete: "set null" }),
+  assignedAt: timestamp("assigned_at", { withTimezone: true }),
+  // Same values as sendseven_conversation_state.conversation_type: "sales" | "admin" | null.
+  conversationType: text("conversation_type"),
+  // When the last message is read is derived from portal_messages (never stored here); only the staff read time is.
+  staffLastReadAt: timestamp("staff_last_read_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => ({
+  uniqueClient: unique("portal_conversation_state_client_unique").on(table.clientId),
+  idxOrgStatus: index("idx_portal_conversation_state_org_status").on(table.orgId, table.status),
+  idxAssigned: index("idx_portal_conversation_state_assigned").on(table.orgId, table.assignedUserId),
+}));
+export type PortalConversationState = typeof portalConversationState.$inferSelect;
+export type InsertPortalConversationState = typeof portalConversationState.$inferInsert;
 
 export const pushSubscriptions = pgTable("push_subscriptions", {
   id: uuid("id").primaryKey().defaultRandom(),

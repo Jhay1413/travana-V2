@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from "vitest";
 import { EventEmitter } from "node:events";
 import { realtimeController } from "./realtime.controller";
 import { eventBus } from "./event-bus";
-import { MAX_CONNECTIONS_PER_USER } from "./realtime.service";
+import { MAX_CONNECTIONS_PER_USER, realtimeService } from "./realtime.service";
 
 // Light mocks matching the repo's controller-test style (see
 // transaction.controller.test.ts) — req is a real EventEmitter so
@@ -146,5 +146,31 @@ describe("realtimeController.stream — per-user connection cap", () => {
 
     streams.slice(1).forEach(({ req }) => req.emit("close"));
     req6.emit("close");
+  });
+});
+
+describe("realtimeController.stream — per-user notification delivery", () => {
+  it("sends notification.created to the recipient's stream and not to another user in the same org", async () => {
+    const reqB = makeReq({ orgId: "org-notif", user: { authType: "password", userId: "user-b" } });
+    const resB = makeRes();
+    const reqC = makeReq({ orgId: "org-notif", user: { authType: "password", userId: "user-c" } });
+    const resC = makeRes();
+    await realtimeController.stream(reqB as never, resB as never, vi.fn());
+    await realtimeController.stream(reqC as never, resC as never, vi.fn());
+    resB.write.mockClear();
+    resC.write.mockClear();
+
+    realtimeService.publishToUser("user-b", { type: "notification.created", notificationId: "n-1", notificationType: "task_assigned" });
+
+    expect(resB.write).toHaveBeenCalledWith(
+      'event: notification.created\ndata: {"type":"notification.created","notificationId":"n-1","notificationType":"task_assigned"}\n\n',
+    );
+    expect(resC.write).not.toHaveBeenCalled();
+
+    reqB.emit("close");
+    reqC.emit("close");
+    resB.write.mockClear();
+    realtimeService.publishToUser("user-b", { type: "notification.created", notificationId: "n-2", notificationType: "x" });
+    expect(resB.write).not.toHaveBeenCalled();
   });
 });

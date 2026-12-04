@@ -107,3 +107,9 @@ describe("bookingImageService.deleteImage", () => {
     expect(deleteImageByStoredUrl).not.toHaveBeenCalled();
   });
 });
+
+describe("bookingImageService refuses social post uploads", () => {
+  it("addImages drops a social-media/ url (it would otherwise be deletable from the gallery)", async () => {
+    await expect(bookingImageService.addImages("b1", ["/api/v2/files/img?key=social-media%2Forg1%2F1-a.jpg"], SCOPE)).rejects.toMatchObject({ statusCode: 400 });
+  });
+});

@@ -1,5 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { conversationsApi } from "./conversations.api";
+import { inboxConversationsApi } from "./inbox-conversations.api";
+import { applyInvalidationPlan, invalidateConversationData, invalidationPlanFor } from "./conversation-invalidation";
 import { conversationsKeys } from "./use-conversations-queries";
 import type {
   BulkCloseRequest,
@@ -21,7 +23,8 @@ import type {
 function useInvalidateConversations() {
   const qc = useQueryClient();
   return (id?: string) => {
-    qc.invalidateQueries({ queryKey: conversationsKeys.all });
+    // Only the source the conversation belongs to: a portal id refreshes the portal list/counts, anything else SendSeven's.
+    applyInvalidationPlan(qc, { ...invalidationPlanFor(id ? [id] : []), threadIds: [] });
     if (id) qc.invalidateQueries({ queryKey: conversationsKeys.detail(id) });
   };
 }
@@ -37,7 +40,7 @@ export function useCreateConversation() {
 export function useUpdateConversation() {
   const invalidate = useInvalidateConversations();
   return useMutation({
-    mutationFn: ({ id, body }: { id: string; body: ConversationUpdate }) => conversationsApi.update(id, body),
+    mutationFn: ({ id, body }: { id: string; body: ConversationUpdate }) => inboxConversationsApi.update(id, body),
     onSuccess: (conv) => invalidate(conv.id),
   });
 }
@@ -45,7 +48,7 @@ export function useUpdateConversation() {
 export function useAssignConversation() {
   const invalidate = useInvalidateConversations();
   return useMutation({
-    mutationFn: ({ id, userId }: { id: string; userId: string }) => conversationsApi.assign(id, userId),
+    mutationFn: ({ id, userId }: { id: string; userId: string }) => inboxConversationsApi.assign(id, userId),
     onSuccess: (conv) => invalidate(conv.id),
   });
 }
@@ -53,7 +56,7 @@ export function useAssignConversation() {
 export function useCloseConversation() {
   const invalidate = useInvalidateConversations();
   return useMutation({
-    mutationFn: ({ id, body }: { id: string; body?: CloseConversationRequest }) => conversationsApi.close(id, body),
+    mutationFn: ({ id, body }: { id: string; body?: CloseConversationRequest }) => inboxConversationsApi.close(id, body),
     onSuccess: (conv) => invalidate(conv.id),
   });
 }
@@ -61,7 +64,7 @@ export function useCloseConversation() {
 export function useReopenConversation() {
   const invalidate = useInvalidateConversations();
   return useMutation({
-    mutationFn: (id: string) => conversationsApi.reopen(id),
+    mutationFn: (id: string) => inboxConversationsApi.reopen(id),
     onSuccess: (conv) => invalidate(conv.id),
   });
 }
@@ -69,7 +72,7 @@ export function useReopenConversation() {
 export function useSnoozeConversation() {
   const invalidate = useInvalidateConversations();
   return useMutation({
-    mutationFn: ({ id, body }: { id: string; body: SnoozeConversationRequest }) => conversationsApi.snooze(id, body),
+    mutationFn: ({ id, body }: { id: string; body: SnoozeConversationRequest }) => inboxConversationsApi.snooze(id, body),
     onSuccess: (conv) => invalidate(conv.id),
   });
 }
@@ -77,7 +80,7 @@ export function useSnoozeConversation() {
 export function useUnsnoozeConversation() {
   const invalidate = useInvalidateConversations();
   return useMutation({
-    mutationFn: (id: string) => conversationsApi.unsnooze(id),
+    mutationFn: (id: string) => inboxConversationsApi.unsnooze(id),
     onSuccess: (conv) => invalidate(conv.id),
   });
 }
@@ -159,9 +162,9 @@ export function useSearchSimilarConversations() {
 export function useMarkConversationRead() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (id: string) => conversationsApi.update(id, { needs_reply: false }),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: conversationsKeys.all });
+    mutationFn: (id: string) => inboxConversationsApi.markRead(id),
+    onSuccess: (_data, id) => {
+      invalidateConversationData(qc, [id]);
     },
     onError: () => {
       // Ignore — see comment above.

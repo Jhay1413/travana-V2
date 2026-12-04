@@ -134,7 +134,8 @@ export default function PortalLoginPage() {
         localStorage.setItem("portal_email", email);
 
         // Offer Face ID set-up only right after a PIN sign-in, and only when the server could actually check.
-        if (offerRegistrationAfterPin({ hasBiometric: result.hasBiometric, biometricCheckFailed: !!result.biometricCheckFailed, credentialsApi: "credentials" in navigator })) {
+        // Not while the PIN is still to be chosen: the server refuses set-up for that session, and the change-PIN screen comes first.
+        if (!result.mustChangePin && offerRegistrationAfterPin({ hasBiometric: result.hasBiometric, biometricCheckFailed: !!result.biometricCheckFailed, credentialsApi: "credentials" in navigator })) {
           try {
             await registerPortalBiometric();
           } catch {}
@@ -292,7 +293,7 @@ export default function PortalLoginPage() {
 
           <div className="mt-11 flex flex-col items-center gap-4 border-t border-border pt-7 text-center">
             {branding.iconUrl && <img src={branding.iconUrl} alt="" className="block h-auto w-8" />}
-            <p className="max-w-[280px] text-sm leading-[1.7] text-muted-foreground">First time here? Use the link in the welcome email from your travel agent to set your PIN.</p>
+            <p className="max-w-[280px] text-sm leading-[1.7] text-muted-foreground">First time here? Sign in with your email and the last 4 digits of your mobile number. You'll then be asked to choose a new PIN.</p>
           </div>
         </section>
       </main>

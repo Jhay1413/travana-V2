@@ -27,6 +27,11 @@ export const taskApi = {
     return data;
   },
 
+  getById: async (id: string): Promise<TaskNew> => {
+    const { data } = await axiosClient.get<TaskNew>(`/api/v2/tasks/${encodeURIComponent(id)}`);
+    return data;
+  },
+
   getForClient: async (clientId: string): Promise<TaskNew[]> => {
     const { data } = await axiosClient.get<TaskNew[]>(`/api/v2/tasks/for-client/${encodeURIComponent(clientId)}`);
     return data;

@@ -95,15 +95,14 @@ test.describe("public quote link", () => {
     await expect(visitor.getByTestId("button-portal-menu")).toHaveCount(0);
     await expect(visitor.getByRole("navigation")).toHaveCount(0);
 
-    // One amber "I'm interested" (price block, navy bar and closing section) leading to the portal sign-in for this quote.
-    const next = encodeURIComponent(`/portal/quote/${w.active.token}`);
+    // One amber "I'm interested" (price block, navy bar and closing section). It records interest on the spot; no sign-in is needed.
     for (const id of ["button-interested", "button-bar-interested", "button-interested-submit"]) {
       await expect(visitor.getByTestId(id)).toHaveText("I'm interested");
-      await expect(visitor.getByTestId(id)).toHaveAttribute("href", `/portal/login?next=${next}`);
+      await expect(visitor.getByTestId(id)).toBeEnabled();
     }
     await expect(visitor.getByTestId("button-not-interested")).toHaveCount(0);
     await expect(visitor.getByTestId("input-interest-note")).toHaveCount(0);
-    await expect(visitor.getByTestId("quote-interest")).toContainText("You'll be asked to sign in");
+    await expect(visitor.getByTestId("quote-interest")).toContainText("No sign-in needed");
     // The agent block, and a journey with the flights and the hotel the quote has.
     await expect(visitor.getByTestId("text-agent-name")).toBeVisible();
     await expect(visitor.getByTestId("quote-journey")).toBeVisible();

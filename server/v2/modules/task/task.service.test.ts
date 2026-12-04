@@ -17,12 +17,13 @@ vi.mock("./task.repository", () => ({
     findEntityBranchId: vi.fn(),
     entityInScope: vi.fn(),
     findByIdInOrg: vi.fn(),
+    findDealLinkTarget: vi.fn(),
   },
   entityLink: (entityType: string, entityId: string) => `/${entityType}s/${entityId}`,
 }));
 
-vi.mock("../notification/notification.repository", () => ({
-  notificationRepository: {
+vi.mock("../notification/notification.service", () => ({
+  notificationService: {
     create: vi.fn(),
   },
 }));
@@ -35,11 +36,11 @@ vi.mock("../branch-member/branch-member.repository", () => ({
 vi.mock("../user/user.repository", () => ({ userRepository: { findAll: vi.fn() } }));
 
 import { userRepository } from "../user/user.repository";
-import { taskService } from "./task.service";
+import { taskService, taskNotificationLink } from "./task.service";
 import { branchRepository } from "../branch/branch.repository";
 import { branchMemberRepository } from "../branch-member/branch-member.repository";
 import { taskRepository } from "./task.repository";
-import { notificationRepository } from "../notification/notification.repository";
+import { notificationService } from "../notification/notification.service";
 import type { Scope } from "../../utils/scope";
 
 const SCOPE: Scope = {
@@ -58,6 +59,7 @@ beforeEach(() => {
   vi.mocked(taskRepository.findEntityBranchId).mockResolvedValue(null);
   vi.mocked(branchMemberRepository.findActiveContextByUserIdInOrg).mockResolvedValue(undefined as never);
   vi.mocked(taskRepository.entityInScope).mockResolvedValue(true);
+  vi.mocked(taskRepository.findDealLinkTarget).mockResolvedValue(null);
 });
 
 describe("taskService.create entity scope", () => {
@@ -136,7 +138,7 @@ describe("taskService.create", () => {
 
     await taskService.create({ userId: "u2", title: "Do the thing" } as never, SCOPE);
 
-    expect(notificationRepository.create).toHaveBeenCalledWith(
+    expect(notificationService.create).toHaveBeenCalledWith(
       expect.objectContaining({ userId: "u2", type: "task_assigned" })
     );
   });
@@ -152,10 +154,10 @@ describe("taskService.create", () => {
 
     await taskService.create({ userId: "u1", title: "Do the thing" } as never, SCOPE);
 
-    expect(notificationRepository.create).not.toHaveBeenCalled();
+    expect(notificationService.create).not.toHaveBeenCalled();
   });
 
-  it("notifies even on self-assignment when the task is attached to an enquiry", async () => {
+  it("does not notify on self-assignment even when the task is attached to an enquiry", async () => {
     vi.mocked(taskRepository.create).mockResolvedValue({
       id: "task1",
       userId: "u1",
@@ -166,12 +168,10 @@ describe("taskService.create", () => {
 
     await taskService.create({ userId: "u1", title: "Follow up", entityType: "enquiry", entityId: "e1" } as never, SCOPE);
 
-    expect(notificationRepository.create).toHaveBeenCalledWith(
-      expect.objectContaining({ userId: "u1", type: "task_assigned" })
-    );
+    expect(notificationService.create).not.toHaveBeenCalled();
   });
 
-  it("notifies even on self-assignment when the task is attached to a quote", async () => {
+  it("does not notify on self-assignment even when the task is attached to a quote", async () => {
     vi.mocked(taskRepository.create).mockResolvedValue({
       id: "task1",
       userId: "u1",
@@ -182,9 +182,7 @@ describe("taskService.create", () => {
 
     await taskService.create({ userId: "u1", title: "Follow up", entityType: "quote", entityId: "q1" } as never, SCOPE);
 
-    expect(notificationRepository.create).toHaveBeenCalledWith(
-      expect.objectContaining({ userId: "u1", type: "task_assigned" })
-    );
+    expect(notificationService.create).not.toHaveBeenCalled();
   });
 
   it("passes the description through to the repository and returns it unchanged", async () => {
@@ -235,7 +233,7 @@ describe("taskService.update", () => {
     await taskService.update("task1", { title: "New title" } as never, SCOPE);
 
     expect(taskRepository.findById).not.toHaveBeenCalled();
-    expect(notificationRepository.create).not.toHaveBeenCalled();
+    expect(notificationService.create).not.toHaveBeenCalled();
   });
 
   it("notifies the new assignee on reassignment to a different user", async () => {
@@ -250,9 +248,18 @@ describe("taskService.update", () => {
 
     await taskService.update("task1", { userId: "u3" } as never, SCOPE);
 
-    expect(notificationRepository.create).toHaveBeenCalledWith(
+    expect(notificationService.create).toHaveBeenCalledWith(
       expect.objectContaining({ userId: "u3", type: "task_assigned" })
     );
+  });
+
+  it("does not notify when reassigning the task to yourself", async () => {
+    vi.mocked(taskRepository.findById).mockResolvedValue({ id: "task1", userId: "u2" } as never);
+    vi.mocked(taskRepository.update).mockResolvedValue({ id: "task1", userId: "u1", title: "T", entityType: "quote", entityId: "q1" } as never);
+
+    await taskService.update("task1", { userId: "u1" } as never, SCOPE);
+
+    expect(notificationService.create).not.toHaveBeenCalled();
   });
 
   it("does not notify when reassigning to the same person already assigned", async () => {
@@ -267,7 +274,7 @@ describe("taskService.update", () => {
 
     await taskService.update("task1", { userId: "u2" } as never, SCOPE);
 
-    expect(notificationRepository.create).not.toHaveBeenCalled();
+    expect(notificationService.create).not.toHaveBeenCalled();
   });
 
   it("does not notify when unassigning a task", async () => {
@@ -282,7 +289,7 @@ describe("taskService.update", () => {
 
     await taskService.update("task1", { userId: null } as never, SCOPE);
 
-    expect(notificationRepository.create).not.toHaveBeenCalled();
+    expect(notificationService.create).not.toHaveBeenCalled();
   });
 
   it("passes an updated description through to the repository and returns it unchanged", async () => {
@@ -331,7 +338,7 @@ describe("taskService.update assignee roster", () => {
     vi.mocked(taskRepository.update).mockResolvedValue({ id: "task1", userId: "u1", entityType: "client", entityId: "c1" } as never);
     await taskService.update("task1", { userId: "u1" } as never, SCOPE);
     expect(userRepository.findAll).not.toHaveBeenCalled();
-    expect(notificationRepository.create).not.toHaveBeenCalled();
+    expect(notificationService.create).not.toHaveBeenCalled();
   });
 
   it("does not re-check an unchanged assignee", async () => {
@@ -506,5 +513,58 @@ describe("taskService - soft-deleted client is read-only", () => {
     await expect(taskService.create({ entityType: "client", entityId: "c1", userId: "u1", title: "T" } as never, ADMIN)).rejects.toMatchObject({ statusCode: 404 });
     expect(taskRepository.entityInScope).toHaveBeenCalledWith("client", "c1", ADMIN, { forWrite: true });
     expect(taskRepository.create).not.toHaveBeenCalled();
+  });
+});
+
+describe("taskNotificationLink", () => {
+  it("links a quote task to the deal on the client page", async () => {
+    vi.mocked(taskRepository.findDealLinkTarget).mockResolvedValue({ kind: "quote", clientId: "c1" });
+    expect(await taskNotificationLink({ entityType: "quote", entityId: "q1" })).toBe("/clients/c1?holiday=quote:q1");
+  });
+
+  it("uses the real kind for a booking task stored as entity_type quote", async () => {
+    vi.mocked(taskRepository.findDealLinkTarget).mockResolvedValue({ kind: "booking", clientId: "c1" });
+    expect(await taskNotificationLink({ entityType: "quote", entityId: "b1" })).toBe("/clients/c1?holiday=booking:b1");
+    expect(taskRepository.findDealLinkTarget).toHaveBeenCalledWith("quote", "b1");
+  });
+
+  it("links an enquiry task to the enquiry on the client page", async () => {
+    vi.mocked(taskRepository.findDealLinkTarget).mockResolvedValue({ kind: "enquiry", clientId: "c2" });
+    expect(await taskNotificationLink({ entityType: "enquiry", entityId: "e1" })).toBe("/clients/c2?holiday=enquiry:e1");
+  });
+
+  it("falls back to the old-style path of the real kind when the deal has no client", async () => {
+    vi.mocked(taskRepository.findDealLinkTarget).mockResolvedValue({ kind: "booking", clientId: null });
+    expect(await taskNotificationLink({ entityType: "quote", entityId: "b1" })).toBe("/bookings/b1");
+  });
+
+  it("falls back to the old-style path when the entity cannot be resolved", async () => {
+    expect(await taskNotificationLink({ entityType: "quote", entityId: "gone" })).toBe("/quotes/gone");
+  });
+
+  it("keeps a client task pointing at the client page", async () => {
+    expect(await taskNotificationLink({ entityType: "client", entityId: "c1" })).toBe("/clients/c1");
+  });
+
+  it("stores the deep link on the task_assigned notification", async () => {
+    vi.mocked(taskRepository.findDealLinkTarget).mockResolvedValue({ kind: "quote", clientId: "c1" });
+    vi.mocked(taskRepository.create).mockResolvedValue({ id: "t1", userId: "u2", title: "T", entityType: "quote", entityId: "q1" } as never);
+    await taskService.create({ userId: "u2", title: "T", entityType: "quote", entityId: "q1" } as never, SCOPE);
+    expect(notificationService.create).toHaveBeenCalledWith(
+      expect.objectContaining({ type: "task_assigned", link: "/clients/c1?holiday=quote:q1" })
+    );
+  });
+});
+
+describe("taskService.getById", () => {
+  it("returns the task from the caller's write scope", async () => {
+    vi.mocked(taskRepository.findById).mockResolvedValue({ id: "t1", description: "keep me" } as never);
+    await expect(taskService.getById("t1", SCOPE)).resolves.toMatchObject({ id: "t1", description: "keep me" });
+    expect(taskRepository.findById).toHaveBeenCalledWith("t1", SCOPE);
+  });
+
+  it("is a 404 when the task is missing or out of scope", async () => {
+    vi.mocked(taskRepository.findById).mockResolvedValue(undefined);
+    await expect(taskService.getById("t9", SCOPE)).rejects.toMatchObject({ statusCode: 404 });
   });
 });

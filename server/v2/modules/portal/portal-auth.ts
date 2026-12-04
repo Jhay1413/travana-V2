@@ -49,12 +49,19 @@ export const STAFF_LINK_TTL_HOURS = 48;
 export const MAGIC_LINK_TTL_MS = STAFF_LINK_TTL_HOURS * 60 * 60 * 1000;
 
 /** How a portal session was obtained. Face ID enrolment needs a fresh `pin` one. */
-export type PortalAuthMethod = 'pin' | 'magic-link' | 'face-id';
+export type PortalAuthMethod = 'pin' | 'default-pin' | 'magic-link' | 'face-id';
+
+/**
+ * Machine-readable code of the 403 every portal route (bar the change-PIN screen's own) answers while the
+ * client row still has `must_change_pin` set. The portal client gate keys on it.
+ */
+export const PIN_CHANGE_REQUIRED_CODE = 'PIN_CHANGE_REQUIRED';
+export const PIN_CHANGE_REQUIRED_MESSAGE = 'Please choose your own PIN before you continue.';
 
 export interface PortalTokenPayload {
   clientId: string;
   email: string;
-  /** How this session was obtained. Absent on tokens issued before the claim existed. */
+  /** How this session was obtained ('default-pin' = typed the first-time default PIN). Absent on tokens issued before the claim existed. */
   method?: PortalAuthMethod;
   /** Issued-at (seconds), set by jsonwebtoken. */
   iat?: number;

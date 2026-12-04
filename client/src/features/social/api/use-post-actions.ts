@@ -7,7 +7,7 @@ import { useSetFeatured, useSetPortalVisibility } from "@/features/quote/api/use
 import type { EnrichedQuote } from "@/features/quote/types";
 import { errorMessage } from "../lib/error-message";
 import { derivePostStatus } from "../lib/post-status";
-import { useUnschedulePost } from "./use-social-post-mutations";
+import { useDeleteGeneralPost, useUnschedulePost } from "./use-social-post-mutations";
 
 /** Card-level actions (portal, featured, move to drafts, delete) with their toasts. */
 export function usePostActions() {
@@ -17,6 +17,7 @@ export function usePostActions() {
   const setFeatured = useSetFeatured();
   const unschedule = useUnschedulePost();
   const deleteQuote = useDeleteQuote();
+  const deleteGeneral = useDeleteGeneralPost();
   const [busyQuoteId, setBusyQuoteId] = useState<string | null>(null);
 
   const togglePortal = useCallback(
@@ -82,5 +83,37 @@ export function usePostActions() {
     [unschedule, deleteQuote, queryClient, toast],
   );
 
-  return { togglePortal, toggleFeatured, moveToDrafts, deletePost, busyQuoteId };
+  /** A general post has no quote: it goes back to drafts by id. */
+  const moveGeneralToDrafts = useCallback(
+    async (postId: string): Promise<void> => {
+      setBusyQuoteId(postId);
+      try {
+        await unschedule.mutateAsync(postId);
+        toast({ title: "Moved back to drafts" });
+      } catch (err) {
+        toast({ title: "Could not move to drafts", description: errorMessage(err, "Try again."), variant: "destructive" });
+      } finally {
+        setBusyQuoteId(null);
+      }
+    },
+    [unschedule, toast],
+  );
+
+  /** Deletes a general draft; the server refuses a post that is still on OnlySocials. */
+  const deleteGeneralPost = useCallback(
+    async (postId: string): Promise<void> => {
+      setBusyQuoteId(postId);
+      try {
+        await deleteGeneral.mutateAsync(postId);
+        toast({ title: "Post deleted" });
+      } catch (err) {
+        toast({ title: "Could not delete post", description: errorMessage(err, "Try again."), variant: "destructive" });
+      } finally {
+        setBusyQuoteId(null);
+      }
+    },
+    [deleteGeneral, toast],
+  );
+
+  return { togglePortal, toggleFeatured, moveToDrafts, deletePost, moveGeneralToDrafts, deleteGeneralPost, busyQuoteId };
 }

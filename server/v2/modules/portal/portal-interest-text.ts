@@ -49,8 +49,33 @@ export function dealIdFromInterestText(text: string): string | null {
   if (from < 0) return null;
   const marker = trailingMarker(text, from);
   if (marker) return marker.id;
+  // The two older wordings end with the bare id: only ever a strict UUID, never an arbitrary non-space tail.
   const bare = text.slice(from);
-  return bare.length > 0 && !/\s/.test(bare) ? bare : null;
+  return UUID_SHAPE.test(bare) ? bare : null;
+}
+
+/**
+ * The deal id of a message ONLY when its text has exactly the shape `recordInterest` writes: the "❤️ Interested in deal: "
+ * prefix, a label with no brackets or line breaks (describeDeal never produces any), one space, then "[deal:<uuid>]" as
+ * the very last thing; or either older wording ("<prefix><uuid>" and nothing else). Anything looser (a customer's own
+ * sentence that merely contains a marker) is not a deal message. Used where the id becomes a link for staff.
+ *
+ * Residual: a customer who types this exact shape still passes. That cannot be closed without a flag column on
+ * portal_messages saying "written by the interest flow".
+ */
+export function interestDealIdFromMessage(text: string): string | null {
+  const from = interestBodyStart(text);
+  if (from < 0) return null;
+  const marker = trailingMarker(text, from);
+  if (!marker) {
+    const bare = text.slice(from);
+    return UUID_SHAPE.test(bare) ? bare : null;
+  }
+  // Exactly "<prefix><label> [deal:<uuid>]": the label is everything before " [deal:".
+  if (!text.startsWith(DEAL_INTEREST_PREFIX) || text.charAt(marker.start - 1) !== ' ') return null;
+  const label = text.slice(from, marker.start - 1);
+  if (!label || label !== label.trim() || /[\[\]\r\n]/.test(label)) return null;
+  return marker.id;
 }
 
 export interface InterestDealInfo {

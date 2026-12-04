@@ -3,6 +3,8 @@ import { chatService } from "./chat.service";
 import { successResponse } from "../../utils/response";
 import { asyncHandler } from "../../utils/async-handler";
 import { getUserId } from "../../utils/get-user-id";
+import { getScope } from "../../utils/scope";
+import type { ChatViewer } from "./chat.types";
 import sanitizeHtml from "sanitize-html";
 import path from "path";
 import fs from "fs";
@@ -18,35 +20,41 @@ const sanitizeOptions: sanitizeHtml.IOptions = {
   allowedSchemes: ["http", "https", "mailto"],
 };
 
+/** The caller as Live Chat needs them: id, agency and full role union (null when not signed in). */
+function viewerOf(req: Request): ChatViewer | null {
+  const scope = getScope(req);
+  return scope.userId ? { userId: scope.userId, orgId: scope.orgId, roles: scope.orgRoles } : null;
+}
+
 export const chatController = {
   getConversations: asyncHandler(async (req: Request, res: Response) => {
-    const userId = getUserId(req);
-    if (!userId) return res.status(401).json({ success: false, message: "Unauthorized" });
-    const conversations = await chatService.getConversations(userId);
+    const viewer = viewerOf(req);
+    if (!viewer) return res.status(401).json({ success: false, message: "Unauthorized" });
+    const conversations = await chatService.getConversations(viewer);
     return successResponse(res, conversations, "Conversations retrieved");
   }),
 
   getMessages: asyncHandler(async (req: Request, res: Response) => {
-    const userId = getUserId(req);
-    if (!userId) return res.status(401).json({ success: false, message: "Unauthorized" });
+    const viewer = viewerOf(req);
+    if (!viewer) return res.status(401).json({ success: false, message: "Unauthorized" });
     const { conversationId } = req.params as Record<string, string>;
-    const messages = await chatService.getMessages(conversationId, userId);
+    const messages = await chatService.getMessages(conversationId, viewer);
     return successResponse(res, messages, "Messages retrieved");
   }),
 
   sendMessage: asyncHandler(async (req: Request, res: Response) => {
-    const userId = getUserId(req);
-    if (!userId) return res.status(401).json({ success: false, message: "Unauthorized" });
+    const viewer = viewerOf(req);
+    if (!viewer) return res.status(401).json({ success: false, message: "Unauthorized" });
     const { conversationId } = req.params as Record<string, string>;
     const rawContent = req.body.content || "";
     const content = sanitizeHtml(rawContent, sanitizeOptions);
-    const message = await chatService.sendMessage(conversationId, userId, content);
+    const message = await chatService.sendMessage(conversationId, viewer, content);
     return successResponse(res, message, "Message sent", 201);
   }),
 
   sendMessageWithFile: asyncHandler(async (req: Request, res: Response) => {
-    const userId = getUserId(req);
-    if (!userId) return res.status(401).json({ success: false, message: "Unauthorized" });
+    const viewer = viewerOf(req);
+    if (!viewer) return res.status(401).json({ success: false, message: "Unauthorized" });
     const { conversationId } = req.params as Record<string, string>;
     const rawContent = req.body.content || "";
     const content = sanitizeHtml(rawContent, sanitizeOptions);
@@ -65,7 +73,7 @@ export const chatController = {
         fileSize: file.size,
       };
     }
-    const message = await chatService.sendMessage(conversationId, userId, content, fileData);
+    const message = await chatService.sendMessage(conversationId, viewer, content, fileData);
     return successResponse(res, message, "Message sent", 201);
   }),
 
@@ -103,10 +111,10 @@ export const chatController = {
   }),
 
   markRead: asyncHandler(async (req: Request, res: Response) => {
-    const userId = getUserId(req);
-    if (!userId) return res.status(401).json({ success: false, message: "Unauthorized" });
+    const viewer = viewerOf(req);
+    if (!viewer) return res.status(401).json({ success: false, message: "Unauthorized" });
     const { conversationId } = req.params as Record<string, string>;
-    await chatService.markRead(conversationId, userId);
+    await chatService.markRead(conversationId, viewer);
     return successResponse(res, null, "Marked as read");
   }),
 };

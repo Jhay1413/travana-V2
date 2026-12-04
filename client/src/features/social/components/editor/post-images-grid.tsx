@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { GripHorizontal, ImagePlus } from "lucide-react";
 import { Spinner } from "@/components/ui/spinner";
 import { PostOrderStrip } from "./post-order-strip";
+import type { UploadProgress } from "@/features/social/api/upload-general-images";
 import type { ImageItem, UrlImage } from "./editor.types";
 
 interface PostImagesGridProps {
@@ -11,6 +12,8 @@ interface PostImagesGridProps {
   imageOrder: ImageItem[];
   loadingUrlImages: boolean;
   selectedUrlCount: number;
+  /** Ticked images being formatted in the background right now (0 = nothing to show). */
+  formattingCount?: number;
   onToggleUrl: (url: string) => void;
   onMove: (sortKey: string, direction: -1 | 1) => void;
   onInsert: (fromKey: string, toKey: string) => void;
@@ -19,6 +22,10 @@ interface PostImagesGridProps {
   onRemove: (sortKey: string) => void;
   onUrlSize: (url: string, w: number, h: number) => void;
   onLocalSize: (localId: string, w: number, h: number) => void;
+  /** A general post: images only, uploaded and kept straight away (no "will upload on save" note). */
+  generalPost?: boolean;
+  /** Upload in flight (general posts); null when idle. */
+  uploadProgress?: UploadProgress | null;
 }
 
 /** Upload drop zone plus one set of small tiles for every quote/uploaded image: select, deselect and reorder. */
@@ -28,6 +35,7 @@ export function PostImagesGrid({
   imageOrder,
   loadingUrlImages,
   selectedUrlCount,
+  formattingCount = 0,
   onToggleUrl,
   onMove,
   onInsert,
@@ -36,6 +44,8 @@ export function PostImagesGrid({
   onRemove,
   onUrlSize,
   onLocalSize,
+  generalPost = false,
+  uploadProgress = null,
 }: PostImagesGridProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [isDraggingOver, setIsDraggingOver] = useState(false);
@@ -68,7 +78,7 @@ export function PostImagesGrid({
         <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-600">
           <ImagePlus className="h-3.5 w-3.5" />
           Upload images
-          {pendingFileCount > 0 && (
+          {!generalPost && pendingFileCount > 0 && (
             <span className="ml-1 text-[11px] font-normal text-amber-600">
               ({pendingFileCount} new - will upload on save)
             </span>
@@ -88,7 +98,7 @@ export function PostImagesGrid({
             ref={fileInputRef}
             type="file"
             multiple
-            accept="image/jpeg,image/png,image/gif,image/webp,video/mp4"
+            accept={generalPost ? "image/jpeg,image/png,image/gif,image/webp" : "image/jpeg,image/png,image/gif,image/webp,video/mp4"}
             className="hidden"
             onChange={handleFileInputChange}
           />
@@ -97,6 +107,12 @@ export function PostImagesGrid({
             <p className="text-[11px] text-slate-400">Click or drop images here</p>
           </div>
         </div>
+        {uploadProgress && (
+          <p className="flex items-center gap-1.5 text-[11px] text-slate-500" role="status" data-testid="text-uploading-photos">
+            <Spinner className="h-3 w-3" />
+            Uploading {Math.min(uploadProgress.done + 1, uploadProgress.total)} of {uploadProgress.total}…
+          </p>
+        )}
       </div>
 
       {(imageOrder.length > 0 || urlImages.length > 0) && (
@@ -106,12 +122,18 @@ export function PostImagesGrid({
             Images
             <span className="ml-auto text-[11px] font-normal text-slate-400">
               {imageOrder.length} in the post
-              {urlImages.length > 0 && ` · ${selectedUrlCount} of ${urlImages.length} quote images`}
+              {urlImages.length > 0 && ` · ${selectedUrlCount} of ${urlImages.length} ${generalPost ? "photos" : "quote images"}`}
             </span>
           </div>
           <p className="text-[11px] text-slate-500">
-            Click a faded image to add it. Drag an image onto another to change the order, or use the arrows. Number 1 posts first.
+            Faded images are not in the post: click one to add it. Drag an image onto another to change the order, or use the arrows. Number 1 posts first.
           </p>
+          {formattingCount > 0 && (
+            <p className="flex items-center gap-1.5 text-[11px] text-slate-500" data-testid="text-formatting-background">
+              <Spinner className="h-3 w-3" />
+              Formatting {formattingCount} image{formattingCount === 1 ? "" : "s"} in the background. You can keep editing.
+            </p>
+          )}
           <PostOrderStrip
             imageOrder={imageOrder}
             unselected={urlImages.filter((img) => !img.selected)}

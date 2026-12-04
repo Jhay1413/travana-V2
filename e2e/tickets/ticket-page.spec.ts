@@ -357,16 +357,18 @@ test.describe("client page ticket due time", () => {
     await page.goto(`/clients/${client.id}`);
     await page.getByTestId("client-index-create").click();
     await page.getByTestId("client-index-create-ticket").click();
-    const drawer = page.getByTestId("create-ticket-drawer");
+    const drawer = page.getByTestId("create-ticket-dialog");
     await expect(drawer).toBeVisible();
-    await drawer.locator("#ticket-subject").fill(ticketSubject("Client due"));
-    await chooseOption(page, drawer.locator("#ticket-user"), "Bea Agentb");
+    // The client page opens the same new-ticket form as the Tickets centre, with this client already linked.
+    await expect(drawer.getByTestId("ticket-linked-client")).toContainText(client.surename);
+    await drawer.getByTestId("input-subject").fill(ticketSubject("Client due"));
+    await chooseOption(page, drawer.getByTestId("select-user"), "Bea Agentb");
     const dueDay = addDaysToKey(londonDayKey(new Date()), 6);
-    // Same default as the Tickets centre dialog: no due date, so the time box is disabled until a day is chosen.
-    await expect(drawer.getByTestId("ticket-due-time")).toBeDisabled();
-    await pickDate(page, drawer.getByTestId("ticket-due-date"), dueDay);
-    await chooseOption(page, drawer.getByTestId("ticket-due-time"), "14:45");
-    await drawer.getByTestId("drawer-footer").getByRole("button", { name: "Create Ticket" }).click();
+    // No due date by default, so the time box is disabled until a day is chosen.
+    await expect(drawer.getByTestId("input-due-date-time")).toBeDisabled();
+    await pickDate(page, drawer.getByTestId("input-due-date-date"), dueDay);
+    await chooseOption(page, drawer.getByTestId("input-due-date-time"), "14:45");
+    await drawer.getByTestId("button-create-ticket").click();
     await expect(drawer).toBeHidden();
 
     await expect.poll(async () => (await queryRows(`select 1 from tickets where client_id = $1`, [client.id])).length).toBe(1);

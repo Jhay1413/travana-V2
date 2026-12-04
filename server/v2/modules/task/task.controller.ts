@@ -30,6 +30,11 @@ export const taskController = {
     return successResponse(res, tasks);
   }),
 
+  getById: asyncHandler(async (req: Request, res: Response) => {
+    const task = await taskService.getById(req.params.id as string, getScope(req));
+    return successResponse(res, task);
+  }),
+
   listByClient: asyncHandler(async (req: Request, res: Response) => {
     const { clientId } = forClientParamsSchema.parse(req.params);
     const tasks = await taskService.listByClient(clientId, getScope(req));

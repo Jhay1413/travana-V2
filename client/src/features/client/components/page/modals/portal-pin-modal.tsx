@@ -52,7 +52,7 @@ export function PortalPinModal({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-[440px] rounded-2xl" data-testid="dialog-portal-pin">
+      <DialogContent className="max-h-[90vh] max-w-[440px] overflow-y-auto rounded-2xl"data-testid="dialog-portal-pin">
         <DialogHeader>
           <DialogTitle>{hasPin ? "Change portal PIN" : "Set portal PIN"}</DialogTitle>
           <DialogDescription>The client types this four-digit PIN to open their portal.</DialogDescription>
@@ -97,8 +97,8 @@ export function PortalPinModal({
               </p>
             )}
           </div>
-          <DialogFooter className="gap-2 sm:justify-between">
-            <div className="flex gap-2">
+          <DialogFooter className="gap-2 sm:flex-wrap sm:justify-between sm:space-x-0">
+            <div className="flex flex-wrap gap-2">
               <Button type="button" variant="outline" onClick={() => {
                   setDraft(randomPin());
                   setVisible(true);
@@ -111,7 +111,7 @@ export function PortalPinModal({
                 </Button>
               )}
             </div>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
                 Cancel
               </Button>

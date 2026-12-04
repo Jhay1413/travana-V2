@@ -40,6 +40,8 @@ export interface DealCardProps {
   onRestore: (t: Transaction) => void;
   onAddQuote: (t: Transaction) => void;
   onAddTask: (t: Transaction) => void;
+  /** Opens the deal's next task for editing. */
+  onEditTask?: (t: Transaction) => void;
 }
 
 /** The per-card callbacks a column or list hands down to every card. */
@@ -60,6 +62,7 @@ export function DealCard({
   onRestore,
   onAddQuote,
   onAddTask,
+  onEditTask,
 }: DealCardProps) {
   const [, setLocation] = useLocation();
   const { pinnedKeys, togglePin, isLoaded: pinsLoaded } = useDealPin();
@@ -127,16 +130,22 @@ export function DealCard({
 
       <div className="flex items-start gap-2.5">
         <div className="min-w-0 flex-1">
-          <div className="flex items-start gap-1.5">
-            <h4
-              className="line-clamp-2 min-w-0 text-[14.5px] font-semibold leading-[1.35]"
-              data-testid={`pipeline-title-${t.id}`}
-            >
-              {getTransactionTitle(t)}
-            </h4>
-            {duplicateCount > 0 && (stage === "Quoted" || stage === "In Play") && <DealCardQuotes transaction={t} count={duplicateCount} />}
+          <h4
+            className="line-clamp-2 min-w-0 text-[14.5px] font-semibold leading-[1.35]"
+            title={getTransactionTitle(t)}
+            data-testid={`pipeline-title-${t.id}`}
+          >
+            {getTransactionTitle(t)}
+          </h4>
+          {/* The "+N" pill sits at the end of the meta text, not in the title row: the hover toolbar floats over the top-right corner and used to cover it. */}
+          <div className="mt-0.5 flex items-center gap-1.5 text-[12px] text-social-muted">
+            <span className="min-w-0 truncate">{buildDealMeta(t, stage)}</span>
+            {duplicateCount > 0 && (stage === "Quoted" || stage === "In Play") && (
+              <span className="shrink-0">
+                <DealCardQuotes transaction={t} count={duplicateCount} />
+              </span>
+            )}
           </div>
-          <div className="mt-0.5 truncate text-[12px] text-social-muted">{buildDealMeta(t, stage)}</div>
         </div>
         {pinTarget && pinned && (
           <PinToggleButton
@@ -168,7 +177,7 @@ export function DealCard({
 
       {!isLost && <DealCardMoney transaction={t} onAddQuote={() => onAddQuote(t)} />}
       {stage === "Booked" && <DealCardRefs transaction={t} />}
-      {!isLost && stage !== "Booked" && <DealCardTask transaction={t} onAddTask={() => onAddTask(t)} />}
+      {!isLost && stage !== "Booked" && <DealCardTask transaction={t} onAddTask={() => onAddTask(t)} onEditTask={onEditTask ? () => onEditTask(t) : undefined} />}
       {stage === "Future" && (
         <p className="text-[12px] text-social-muted">
           Returns: <span className="font-medium text-foreground">{t.enquiry?.future_deal_date || t.quotes?.[0]?.future_deal_date || "—"}</span>

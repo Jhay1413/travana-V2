@@ -5,20 +5,19 @@ import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { useCurrentUser, useUsers } from "@/hooks/queries";
 import { useUpdateEnquiry, useDeleteEnquiry } from "@/hooks/mutations";
 import { useRole } from "@/hooks/use-role";
 import { useToast } from "@/hooks/use-toast";
 import { ConvertEnquiryQuoteDialog } from "@/features/quote/components/convert-enquiry-quote-dialog";
 import { AddTaskModal } from "@/components/shared/add-task-modal";
-import { CreateTicketDialog } from "@/features/client/components/modals/CreateTicketDialog";
+import { CreateTicketDialog } from "@/features/tickets";
 import { EnquiryFormDialog, type EnquirySubmitData } from "@/features/enquiry";
 import { useFavorites } from "@/features/favorite/api/use-favorite-queries";
 import { useToggleFavorite } from "@/features/favorite/api/use-favorite-mutations";
 import { enquiryApi } from "@/features/enquiry/api/enquiry.api";
 import type { Favorite } from "@/features/favorite/api/favorite.api";
 import type { EnquiryTable } from "@/features/quote/types";
-import { useClientTicketCreate, useControllableOpen } from "@/features/client/components/hooks";
+import { useControllableOpen } from "@/features/client/components/hooks";
 import { HEADER_ELLIPSIS_BUTTON_CLASS } from "@/features/client/components/holiday-header-classes";
 import { skipFocusReturnWhenFormOpens } from "@/components/shared/form-shell";
 
@@ -72,8 +71,6 @@ export function EnquiryActionsMenu({
   const { role } = useRole();
   const isAdmin = role === "Admin";
   const { toast } = useToast();
-  const { data: currentUser } = useCurrentUser();
-  const { data: usersData } = useUsers();
   const { data: userFavorites } = useFavorites();
   const toggleFavoriteMutation = useToggleFavorite();
   const updateEnquiryMutation = useUpdateEnquiry();
@@ -83,14 +80,7 @@ export function EnquiryActionsMenu({
   const [showEditWizard, setShowEditWizard] = useControllableOpen(editOpen, onEditOpenChange);
   const [showConvertModal, setShowConvertModal] = useControllableOpen(convertOpen, onConvertOpenChange);
   const [showAddTaskDialog, setShowAddTaskDialog] = useState(false);
-  const ticketCreate = useClientTicketCreate(clientId, currentUser?.id, {
-    transactionId: enquiry.transaction_id ?? null,
-  }, () => onTicketOpenChange?.(false));
-  const showTicketDialog = ticketOpen ?? ticketCreate.showTicketDialog;
-  const setShowTicketDialog = (next: boolean) => {
-    ticketCreate.setShowTicketDialog(next);
-    onTicketOpenChange?.(next);
-  };
+  const [showTicketDialog, setShowTicketDialog] = useControllableOpen(ticketOpen, onTicketOpenChange);
   const hidden = (item: EnquiryMenuItem) => hideItems?.includes(item) ?? false;
 
   const isEnquiryPinned = useMemo(
@@ -273,22 +263,10 @@ export function EnquiryActionsMenu({
       />
 
       <CreateTicketDialog
-        presentation="drawer"
         open={showTicketDialog}
         onOpenChange={setShowTicketDialog}
-        clientName={clientName || enquiry.title || "this client"}
-        ticketForm={ticketCreate.ticketForm}
-        setTicketForm={ticketCreate.setTicketForm}
-        ticketPendingFiles={ticketCreate.ticketPendingFiles}
-        ticketFileInputRef={ticketCreate.ticketFileInputRef}
-        isUploading={ticketCreate.isTicketUploading}
-        isPending={ticketCreate.createTicketMutation.isPending}
-        users={usersData ?? []}
-        onFileSelect={ticketCreate.handleTicketFileSelect}
-        removePendingFile={ticketCreate.removeTicketPendingFile}
-        formatFileSize={ticketCreate.formatTicketFileSize}
-        onConfirm={ticketCreate.handleCreateTicket}
-        onReset={ticketCreate.resetTicketForm}
+        initialClientId={clientId}
+        initialTransactionId={enquiry.transaction_id ?? undefined}
       />
     </>
   );

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildCountsLine, isValidDateRange, buildGridQueryArgs, DEFAULT_GRID_FILTERS, matchesStatusFilter, parseGridFilters, serverSocialStatus, statusChipCount, serialiseGridFilters, whenToQuery } from "./grid-filters";
+import { buildCountsLine, buildGeneralBoardQuery, isValidDateRange, buildGridQueryArgs, DEFAULT_GRID_FILTERS, matchesStatusFilter, parseGridFilters, serverSocialStatus, statusChipCount, serialiseGridFilters, whenToQuery } from "./grid-filters";
 
 describe("parseGridFilters", () => {
   it("returns defaults for an empty search", () => {
@@ -153,5 +153,27 @@ describe("drafts and not-generated are separate chips", () => {
   it("keeps ?status=not_generated as its own chip", () => {
     expect(parseGridFilters("?status=not_generated").status).toBe("not_generated");
     expect(parseGridFilters("?status=draft").status).toBe("draft");
+  });
+});
+
+describe("buildGeneralBoardQuery", () => {
+  const now = new Date(2026, 11, 4, 12, 0, 0);
+  const base = DEFAULT_GRID_FILTERS;
+  it("follows the status chip and the search box", () => {
+    expect(buildGeneralBoardQuery({ ...base, status: "draft", q: "sale" }, [], 12, now)).toEqual({ enabled: true, filter: { limit: 12, status: "draft", search: "sale" } });
+    expect(buildGeneralBoardQuery(base, [], 12, now)).toEqual({ enabled: true, filter: { limit: 12 } });
+  });
+  it("shows none under the not generated chip", () => {
+    expect(buildGeneralBoardQuery({ ...base, status: "not_generated" }, [], 12, now).enabled).toBe(false);
+  });
+  it("is switched off by portal, featured and tag filters (a general post is not a deal)", () => {
+    expect(buildGeneralBoardQuery({ ...base, tag: "portal" }, [], 12, now).enabled).toBe(false);
+    expect(buildGeneralBoardQuery({ ...base, tag: "featured" }, [], 12, now).enabled).toBe(false);
+    expect(buildGeneralBoardQuery(base, ["spain"], 12, now).enabled).toBe(false);
+  });
+  it("bounds the schedule time when a when filter is active", () => {
+    const q = buildGeneralBoardQuery({ ...base, when: "today" }, [], 12, now);
+    expect(q.filter.from).toBeDefined();
+    expect(q.filter.to).toBeDefined();
   });
 });

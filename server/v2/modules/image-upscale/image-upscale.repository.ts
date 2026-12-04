@@ -85,15 +85,19 @@ export const imageUpscaleRepository = {
       .limit(limit);
   },
 
-  /** An in-flight job for the same quote image (avoids upscaling one image twice). */
-  async findActiveDuplicate(quoteId: string, originalUrl: string, orgId: string): Promise<ImageUpscaleJob | null> {
+  /**
+   * An in-flight job for the same quote image (avoids upscaling one image twice). With a null quote (a general
+   * post) it matches quote-less jobs of the org by original url instead. The partial unique index cannot guard
+   * quote-less rows (NULLs are distinct), so that case is a best-effort check, not a DB guarantee.
+   */
+  async findActiveDuplicate(quoteId: string | null, originalUrl: string, orgId: string): Promise<ImageUpscaleJob | null> {
     const [row] = await db
       .select()
       .from(imageUpscaleJob)
       .where(
         and(
           eq(imageUpscaleJob.orgId, orgId),
-          eq(imageUpscaleJob.quoteId, quoteId),
+          quoteId ? eq(imageUpscaleJob.quoteId, quoteId) : isNull(imageUpscaleJob.quoteId),
           eq(imageUpscaleJob.originalUrl, originalUrl),
           inArray(imageUpscaleJob.status, [...ACTIVE_STATUSES]),
         ),
@@ -104,14 +108,14 @@ export const imageUpscaleRepository = {
   },
 
   /** Newest finished, not-reverted upscale of this quote image (its result_url is the sharper copy). */
-  async findLatestDoneByOriginal(quoteId: string, originalUrl: string, orgId: string): Promise<ImageUpscaleJob | null> {
+  async findLatestDoneByOriginal(quoteId: string | null, originalUrl: string, orgId: string): Promise<ImageUpscaleJob | null> {
     const [row] = await db
       .select()
       .from(imageUpscaleJob)
       .where(
         and(
           eq(imageUpscaleJob.orgId, orgId),
-          eq(imageUpscaleJob.quoteId, quoteId),
+          quoteId ? eq(imageUpscaleJob.quoteId, quoteId) : isNull(imageUpscaleJob.quoteId),
           eq(imageUpscaleJob.originalUrl, originalUrl),
           eq(imageUpscaleJob.status, "done"),
           isNotNull(imageUpscaleJob.resultUrl),

@@ -26,5 +26,7 @@ const updateBody = z
 
 export const updateTaskSchema = z.object({ body: updateBody });
 
+export const taskIdSchema = z.object({ params: z.object({ id: z.string().min(1) }) });
+
 export const forClientParamsSchema = z.object({ clientId: z.string().uuid("Invalid client id") });
 export const listForClientSchema = z.object({ params: forClientParamsSchema });

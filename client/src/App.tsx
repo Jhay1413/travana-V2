@@ -54,8 +54,7 @@ const ClientsPage = lazy(() => import("@/pages/clients"));
 const ClientsListPage = lazy(() => import("@/pages/clients-list"));
 const ClientDuplicatesPage = lazy(() => import("@/pages/client-duplicates"));
 const ClientPage = lazy(() => import("@/pages/client"));
-const QuotePage = lazy(() => import("@/pages/quote"));
-const EnquiryPage = lazy(() => import("@/pages/enquiry"));
+const DealRedirectPage = lazy(() => import("@/pages/deal-redirect"));
 const TicketsPage = lazy(() => import("@/pages/tickets"));
 const TicketDetailPage = lazy(() => import("@/pages/tickets/ticket"));
 const AdminImportPage = lazy(() => import("@/pages/admin-import"));
@@ -63,7 +62,6 @@ const AdminLookupPage = lazy(() => import("@/pages/admin-lookup"));
 const SettingsLookupPage = lazy(() => import("@/pages/settings-lookup"));
 const ToolsPage = lazy(() => import("@/pages/tools"));
 const ImageUpscalePage = lazy(() => import("@/pages/image-upscale"));
-const BookingPage = lazy(() => import("@/pages/booking-standalone"));
 const BookingsPage = lazy(() => import("@/pages/bookings"));
 const ReportsPage = lazy(() => import("@/pages/reports"));
 const PipelinePage = lazy(() => import("@/pages/pipeline"));
@@ -114,6 +112,16 @@ const ALL_ROLES: OrgRole[] = [
   "referral_agent",
 ];
 import { INBOX_SOCIAL_ROLES, MY_TARGETS_ROLES, SOCIAL_ROLES } from "@/config/homeworker-access";
+
+/** The retired standalone quote / booking / enquiry URLs; each redirects to the client page layout. */
+function legacyDealRoute(kind: "quote" | "booking" | "enquiry", idParam: string) {
+  return function LegacyDealRoute(params: Record<string, string | undefined>) {
+    return <DealRedirectPage kind={kind} dealId={params[idParam] ?? ""} clientId={params.clientId} />;
+  };
+}
+const LegacyQuoteRoute = legacyDealRoute("quote", "quoteId");
+const LegacyBookingRoute = legacyDealRoute("booking", "quoteId");
+const LegacyEnquiryRoute = legacyDealRoute("enquiry", "enquiryId");
 
 const STAFF_ROLES: OrgRole[] = ["platform_admin", "org_admin", "branch_manager", "agent", "homeworker"];
 // Client pages (client list/details + deal drill-downs) are also open to
@@ -244,12 +252,12 @@ function AuthenticatedRouter() {
         <RoleRoute path="/clients" allow={CLIENT_VIEW_ROLES} component={ClientsListPage} />
         <RoleRoute path="/clients/all" allow={CLIENT_VIEW_ROLES} component={ClientsPage} />
         <RoleRoute path="/clients/:clientId" allow={CLIENT_VIEW_ROLES} component={ClientPage} />
-        <RoleRoute path="/clients/:clientId/quotes/:quoteId" allow={CLIENT_VIEW_ROLES} component={QuotePage} />
-        <RoleRoute path="/quotes/:quoteId" allow={CLIENT_VIEW_ROLES} component={QuotePage} />
-        <RoleRoute path="/clients/:clientId/bookings/:quoteId" allow={CLIENT_VIEW_ROLES} component={BookingPage} />
-        <RoleRoute path="/bookings/:quoteId" allow={CLIENT_VIEW_ROLES} component={BookingPage} />
-        <RoleRoute path="/clients/:clientId/enquiries/:enquiryId" allow={CLIENT_VIEW_ROLES} component={EnquiryPage} />
-        <RoleRoute path="/enquiries/:enquiryId" allow={CLIENT_VIEW_ROLES} component={EnquiryPage} />
+        <RoleRoute path="/clients/:clientId/quotes/:quoteId" allow={CLIENT_VIEW_ROLES} component={LegacyQuoteRoute} />
+        <RoleRoute path="/quotes/:quoteId" allow={CLIENT_VIEW_ROLES} component={LegacyQuoteRoute} />
+        <RoleRoute path="/clients/:clientId/bookings/:quoteId" allow={CLIENT_VIEW_ROLES} component={LegacyBookingRoute} />
+        <RoleRoute path="/bookings/:quoteId" allow={CLIENT_VIEW_ROLES} component={LegacyBookingRoute} />
+        <RoleRoute path="/clients/:clientId/enquiries/:enquiryId" allow={CLIENT_VIEW_ROLES} component={LegacyEnquiryRoute} />
+        <RoleRoute path="/enquiries/:enquiryId" allow={CLIENT_VIEW_ROLES} component={LegacyEnquiryRoute} />
         <RoleRoute path="/pipeline" allow={STAFF_ROLES} component={PipelinePage} />
         <RoleRoute path="/opportunities" allow={STAFF_ROLES} component={OpportunitiesPage} />
         <RoleRoute path="/my-profile" allow={STAFF_ROLES} component={MyProfilePage} />

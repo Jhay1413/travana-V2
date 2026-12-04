@@ -4,7 +4,7 @@ import { noResponseLog } from '../../middlewares/no-response-log';
 import { validate } from '../../middlewares/validation.middleware';
 import { portalBrandingController } from './portal-branding.controller';
 import { portalBrandingBySlugValidator } from './portal-branding.validator';
-import { portalAuth } from './portal.middleware';
+import { portalAuthAllowingPinChange } from './portal.middleware';
 
 export const portalBrandingRouter = Router();
 portalBrandingRouter.use(noResponseLog);
@@ -18,5 +18,5 @@ const publicBrandingLimiter = createRateLimiter({
   },
 });
 
-portalBrandingRouter.get('/branding', portalAuth, portalBrandingController.forSession);
+portalBrandingRouter.get('/branding', portalAuthAllowingPinChange, portalBrandingController.forSession);
 portalBrandingRouter.get('/branding/:slug', publicBrandingLimiter, validate(portalBrandingBySlugValidator), portalBrandingController.forSlug);

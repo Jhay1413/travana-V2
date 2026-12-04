@@ -40,10 +40,12 @@ interface DealDrawerProps {
   onAddQuote: () => void;
   /** Called after a task is created so the board can refresh its next-task line. */
   onTaskCreated?: () => void;
+  /** Opens the deal's next task for editing (the board hosts the edit dialog). */
+  onEditTask?: () => void;
 }
 
 /** Right-hand quick view of a deal: summary, customer, money, operator, tasks and notes. */
-export function DealDrawer({ transaction: t, stage, clientName, onClose, onMarkLost, onAddQuote, onTaskCreated }: DealDrawerProps) {
+export function DealDrawer({ transaction: t, stage, clientName, onClose, onMarkLost, onAddQuote, onTaskCreated, onEditTask }: DealDrawerProps) {
   const [, setLocation] = useLocation();
   const [addTaskOpen, setAddTaskOpen] = useState(false);
   const { data: currentUser } = useCurrentUser();
@@ -113,6 +115,7 @@ export function DealDrawer({ transaction: t, stage, clientName, onClose, onMarkL
             onOpenQuote={openFull}
             quoteLabel={naturalStage === "Enquiry" ? "View deal" : "View quote"}
             onAddTask={taskEntity.id ? () => setAddTaskOpen(true) : undefined}
+            onEditTask={t.next_task?.id ? onEditTask : undefined}
             testId="drawer-next-task"
           />
 

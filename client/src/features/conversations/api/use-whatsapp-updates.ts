@@ -49,6 +49,7 @@ export function useUpdateTemplate(enabled = true) {
 function useRefreshAfterSend() {
   const qc = useQueryClient();
   return (conversationId: string) => {
+    // WhatsApp only, so SendSeven's data (never the portal's).
     void qc.invalidateQueries({ queryKey: messagesKeys.list(conversationId) });
     void qc.invalidateQueries({ queryKey: conversationsKeys.all });
   };

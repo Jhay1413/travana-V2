@@ -50,6 +50,9 @@ export interface SsMessage {
   delivered_at?: string | null;
   read_at?: string | null;
   error_message?: string | null;
+  /** Portal messages only: the deal an "I'm interested" message is about. */
+  deal_id?: string | null;
+  sender_name?: string | null;
   [key: string]: unknown;
 }
 

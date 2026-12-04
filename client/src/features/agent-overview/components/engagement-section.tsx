@@ -76,6 +76,11 @@ export function EngagementSection() {
                   {row.clientViewCount} {row.clientViewCount === 1 ? "view" : "views"} · {timeAgo(row.lastViewedAt)}
                 </span>
               </HomePill>
+              {row.booked && (
+                <span data-testid={`engagement-booked-${row.quoteId}`}>
+                  <HomePill className="bg-stage-booked-bg text-stage-booked-fg">Booked</HomePill>
+                </span>
+              )}
             </RowButton>
           );
         })

@@ -20,6 +20,20 @@ export async function portalAuth(req: Request, _res: Response, next: NextFunctio
 }
 
 /**
+ * Like `portalAuth` but also lets a session through that still has to choose its PIN. ONLY for the
+ * change-PIN screen's own calls (profile read, agency theme, change-PIN); everything else uses `portalAuth`.
+ */
+export async function portalAuthAllowingPinChange(req: Request, _res: Response, next: NextFunction): Promise<void> {
+  try {
+    const payload = await portalAuthService.verifySession(req.headers.authorization, { allowMustChangePin: true });
+    (req as PortalRequest).portalClient = payload;
+    next();
+  } catch (err) {
+    next(err);
+  }
+}
+
+/**
  * Error formatter for the portal routers. The customer portal client reads
  * `{ error: string }` (not the staff `{ success, message }` envelope), so portal
  * errors keep that contract while still flowing through AppError.

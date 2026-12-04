@@ -22,7 +22,7 @@ test.describe("client page fixes", () => {
 
     // No country chosen first: the destination brings it.
     await expect(drawer.getByRole("combobox").filter({ hasText: "Select country" })).toBeVisible();
-    await chooseSearchable(page, drawer.getByRole("combobox").filter({ hasText: "Search destinations" }), "Majorca");
+    await chooseSearchable(page, drawer.getByRole("combobox").filter({ hasText: "Search destinations" }), "Majorca", { search: "Majorca" });
     await expect(drawer.getByRole("combobox").filter({ hasText: "Spain" })).toBeVisible();
     await expect(drawer.getByRole("combobox").filter({ hasText: "Select country" })).toHaveCount(0);
   });

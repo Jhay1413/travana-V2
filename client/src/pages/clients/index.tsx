@@ -23,7 +23,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useNeonClients } from "@/hooks/queries";
-import { ClientFormDrawer } from "@/features/client/components/modals/ClientFormDrawer";
+import { AddClientModal } from "@/features/client";
 import { useClientCreateForm } from "@/features/client/components/hooks";
 import { isClientReadOnly } from "@/features/client";
 
@@ -581,15 +581,11 @@ export default function ClientsPage() {
 
       <CsvImportDialog open={showImport} onClose={() => setShowImport(false)} />
 
-      <ClientFormDrawer
-        mode="add"
-        presentation="drawer"
+      <AddClientModal
         open={createForm.showNewClient}
         onOpenChange={createForm.setShowNewClient}
         form={createForm.form}
         setForm={createForm.setForm}
-        showAddressSection={createForm.showAddressSection}
-        setShowAddressSection={createForm.setShowAddressSection}
         postcodeSearch={createForm.postcodeSearch}
         setPostcodeSearch={createForm.setPostcodeSearch}
         postcodeLoading={createForm.postcodeLoading}

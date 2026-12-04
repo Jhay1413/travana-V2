@@ -1,7 +1,7 @@
 import type { Transaction } from "@/features/quote/types";
 import type { SortBy } from "@/features/opportunities";
 import { resolveDealTarget, type DealTarget, type DealTargetType } from "@/features/transaction";
-import type { PinnableDealType } from "@/hooks/use-deal-pin";
+import { clientlessDealPath } from "@/lib/deal-links";
 import type { LiveTab } from "./live-value";
 
 export type { LiveTab } from "./live-value";
@@ -92,14 +92,8 @@ export function resolveTabTarget(t: Transaction, tab: LiveTab): DealTarget | nul
   return resolveDealTarget(t, TAB_FOCUS[tab]);
 }
 
-const STANDALONE_DEAL_PATH: Record<PinnableDealType, string> = {
-  enquiry: "/enquiries",
-  booking: "/bookings",
-  quote: "/quotes",
-};
-
 // Client-linked deals open in the client dashboard's detail view (via the
-// ?holiday= deep link); only client-less deals fall back to the standalone pages.
+// ?holiday= deep link); client-less deals go through clientlessDealPath (quotes -> social quote view).
 // Note: lib/deal-links.ts's `dealDeepLinkHref` implements the same mapping for
 // entityType/entityId task rows — keep the two in sync if this logic changes.
 export function dealHref(t: Transaction, tab: LiveTab): string {
@@ -107,5 +101,5 @@ export function dealHref(t: Transaction, tab: LiveTab): string {
   if (!target) return "/pipeline";
   return t.client_id
     ? `/clients/${t.client_id}?holiday=${target.type}:${target.id}`
-    : `${STANDALONE_DEAL_PATH[target.type]}/${target.id}`;
+    : clientlessDealPath(target.type, target.id);
 }

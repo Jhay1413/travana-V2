@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { useLocation } from "wouter";
 import { Users } from "lucide-react";
 import { useSetPrimaryQuote } from "@/hooks/mutations";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useToast } from "@/hooks/use-toast";
 import type { Transaction } from "@/features/quote/types";
 
@@ -11,30 +12,35 @@ export function DealCardQuotes({ transaction: t, count }: { transaction: Transac
   const { toast } = useToast();
   const setPrimaryQuote = useSetPrimaryQuote();
   const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLSpanElement>(null);
   const variants = t.quote_variants || [];
 
-  useEffect(() => {
-    const handler = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
-    };
-    if (open) document.addEventListener("mousedown", handler);
-    return () => document.removeEventListener("mousedown", handler);
-  }, [open]);
-
   return (
-    <span className="relative inline-block align-middle" ref={ref}>
-      <button
-        type="button"
-        className="inline-flex items-center gap-[3px] rounded-full bg-stage-quoted-bg px-[7px] py-px text-[11px] font-semibold text-stage-quoted-fg"
-        onClick={(e) => { e.stopPropagation(); setOpen((v) => !v); }}
-        title={`${count} duplicate quote${count > 1 ? "s" : ""}`}
-        data-testid={`button-duplicate-quotes-${t.id}`}
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          className="inline-flex items-center gap-[3px] rounded-full bg-stage-quoted-bg px-[7px] py-px align-middle text-[11px] font-semibold text-stage-quoted-fg"
+          onClick={(e) => e.stopPropagation()}
+          onPointerDown={(e) => e.stopPropagation()}
+          title={`${count} duplicate quote${count > 1 ? "s" : ""}`}
+          data-testid={`button-duplicate-quotes-${t.id}`}
+        >
+          <Users className="h-[11px] w-[11px]" strokeWidth={2.2} />+{count}
+        </button>
+      </PopoverTrigger>
+      {/* Portalled to the body so the column's overflow / stacking context can't clip or cover it; it flips/shifts at the viewport edge. */}
+      <PopoverContent
+        align="start"
+        sideOffset={4}
+        collisionPadding={8}
+        avoidCollisions
+        hideWhenDetached
+        className="z-[200] w-max min-w-60 max-w-[min(24rem,calc(100vw-16px))] rounded-xl border-social-border p-1 shadow-lg"
+        onClick={(e) => e.stopPropagation()}
+        onPointerDown={(e) => e.stopPropagation()}
+        onMouseDown={(e) => e.stopPropagation()}
+        data-testid={`popover-duplicate-quotes-${t.id}`}
       >
-        <Users className="h-[11px] w-[11px]" strokeWidth={2.2} />+{count}
-      </button>
-      {open && (
-        <div className="absolute left-0 top-full z-50 mt-1 w-60 rounded-xl border border-social-border bg-popover p-1 shadow-lg">
           {variants.map((q) => {
             const isPrimary = q.isQuoteCopy === false;
             return (
@@ -48,7 +54,7 @@ export function DealCardQuotes({ transaction: t, count }: { transaction: Transac
                     if (t.client_id) setLocation(`/clients/${t.client_id}?holiday=quote:${q.id}`);
                   }}
                 >
-                  <span className="truncate text-xs text-foreground/80">{q.title || "Untitled quote"}</span>
+                  <span className="line-clamp-2 break-words text-xs text-foreground/80" title={q.title || "Untitled quote"}>{q.title || "Untitled quote"}</span>
                   {isPrimary && (
                     <span className="ml-auto shrink-0 rounded-full bg-stage-quoted-bg px-1.5 py-0.5 text-[9px] font-semibold text-stage-quoted-fg">Primary</span>
                   )}
@@ -56,7 +62,7 @@ export function DealCardQuotes({ transaction: t, count }: { transaction: Transac
                 {!isPrimary && (
                   <button
                     type="button"
-                    className="shrink-0 rounded-md px-1.5 py-0.5 text-[9px] font-medium text-muted-foreground opacity-0 transition-colors hover:text-social-orange-text group-hover/qv:opacity-100"
+                    className="shrink-0 rounded-md px-1.5 py-0.5 text-[9px] font-medium text-muted-foreground transition-colors hover:text-social-orange-text sr-only group-hover/qv:not-sr-only group-focus-within/qv:not-sr-only focus:not-sr-only"
                     title="Set as main"
                     onClick={(e) => {
                       e.stopPropagation();
@@ -73,8 +79,7 @@ export function DealCardQuotes({ transaction: t, count }: { transaction: Transac
               </div>
             );
           })}
-        </div>
-      )}
-    </span>
+      </PopoverContent>
+    </Popover>
   );
 }

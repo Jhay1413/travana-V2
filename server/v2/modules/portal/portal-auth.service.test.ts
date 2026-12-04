@@ -3,19 +3,20 @@ import bcrypt from "bcryptjs";
 
 vi.mock("./portal.repository", () => ({
   portalRepository: {
-    isClientActive: vi.fn(),
+    findSessionState: vi.fn(),
     findLoginCandidates: vi.fn(),
+    hasStoredPinForEmail: vi.fn(),
     findActiveOrgIdBySlug: vi.fn(),
     findWebauthnCredentialIdsForClient: vi.fn(),
     findClientProfile: vi.fn(),
   },
 }));
 vi.mock("./portal-login-token.repository", () => ({ portalLoginTokenRepository: { redeem: vi.fn() } }));
-vi.mock("../neon-client/neon-client.repository", () => ({ neonClientRepository: { setPortalPin: vi.fn() } }));
+vi.mock("../neon-client/neon-client.repository", () => ({ neonClientRepository: { setPortalPin: vi.fn(), markMustChangePinIfNoPin: vi.fn() } }));
 
 import { portalAuthService, portalPinLockout, INVALID_CREDENTIALS_MESSAGE, PIN_LOCKED_MESSAGE, PIN_DAILY_BUDGET_MESSAGE, LOGIN_COMPARE_COUNT } from "./portal-auth.service";
 import { PIN_DAILY_MAX_FAILURES, PIN_DAILY_WINDOW_MS } from "./portal-pin-lockout";
-import type { PortalAuthMethod } from "./portal-auth";
+import { PIN_CHANGE_REQUIRED_CODE, type PortalAuthMethod } from "./portal-auth";
 import { portalRepository } from "./portal.repository";
 import { portalLoginTokenRepository } from "./portal-login-token.repository";
 import { neonClientRepository } from "../neon-client/neon-client.repository";
@@ -45,6 +46,8 @@ beforeEach(() => {
   vi.clearAllMocks();
   portalPinLockout.clearAll();
   repo.findWebauthnCredentialIdsForClient.mockResolvedValue([]);
+  repo.hasStoredPinForEmail.mockResolvedValue(false);
+  vi.mocked(neonClientRepository.markMustChangePinIfNoPin).mockResolvedValue(true);
 });
 
 describe("login", () => {
@@ -283,21 +286,46 @@ describe("verifySession", () => {
   });
 
   it("rejects a soft-deleted client's existing session immediately", async () => {
-    repo.isClientActive.mockResolvedValue(false);
+    repo.findSessionState.mockResolvedValue(undefined);
     const token = signPortalToken({ clientId: "gone", email: "" });
     const err = await failure(portalAuthService.verifySession(`Bearer ${token}`));
     expect([err.statusCode, err.message]).toEqual([401, "Account not available"]);
   });
 
   it("returns the payload for a live client", async () => {
-    repo.isClientActive.mockResolvedValue(true);
+    repo.findSessionState.mockResolvedValue({ mustChangePin: false });
     const token = signPortalToken({ clientId: "c1", email: "a@b.com" });
     await expect(portalAuthService.verifySession(`Bearer ${token}`)).resolves.toMatchObject({ clientId: "c1" });
   });
 
+  describe("must-change gate (server-enforced)", () => {
+    const bearer = (method: PortalAuthMethod) => `Bearer ${signPortalToken({ clientId: "c1", email: "a@b.com", method })}`;
+
+    it.each(["pin", "default-pin", "magic-link", "face-id"] as const)("refuses a %s session with 403 PIN_CHANGE_REQUIRED while the row has must-change", async (method) => {
+      repo.findSessionState.mockResolvedValue({ mustChangePin: true });
+      const err = await failure(portalAuthService.verifySession(bearer(method)));
+      expect([err.statusCode, err.code]).toEqual([403, PIN_CHANGE_REQUIRED_CODE]);
+    });
+
+    it("lets the change-PIN screen's routes through (allowMustChangePin)", async () => {
+      repo.findSessionState.mockResolvedValue({ mustChangePin: true });
+      await expect(portalAuthService.verifySession(bearer("default-pin"), { allowMustChangePin: true })).resolves.toMatchObject({ clientId: "c1" });
+    });
+
+    it("is normal again once the row flag is cleared (no token change needed)", async () => {
+      repo.findSessionState.mockResolvedValue({ mustChangePin: false });
+      await expect(portalAuthService.verifySession(bearer("default-pin"))).resolves.toMatchObject({ clientId: "c1" });
+    });
+
+    it("still answers 401 for a deleted client before the gate", async () => {
+      repo.findSessionState.mockResolvedValue(undefined);
+      expect((await failure(portalAuthService.verifySession(bearer("pin"), { allowMustChangePin: true }))).statusCode).toBe(401);
+    });
+  });
+
   it("answers 500 when the liveness check itself fails", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
-    repo.isClientActive.mockRejectedValue(new Error("db down"));
+    repo.findSessionState.mockRejectedValue(new Error("db down"));
     const token = signPortalToken({ clientId: "c1", email: "" });
     expect((await failure(portalAuthService.verifySession(`Bearer ${token}`))).statusCode).toBe(500);
   });
@@ -345,6 +373,17 @@ describe("session method claim", () => {
 
   it("change-pin after a magic link reissues a fresh pin-method session", async () => {
     const r = await portalAuthService.changePin(session("magic-link"), "9876");
+    expect(verifyPortalToken(r.token!)).toMatchObject({ clientId: "c1", method: "pin" });
+  });
+
+  it("a default-PIN sign-in is not a pin-method session (Face ID set-up needs a real PIN sign-in)", async () => {
+    repo.findLoginCandidates.mockResolvedValue([candidate({ id: "c1", portalPin: null, phoneNumber: "07123456789" })]);
+    const r = await portalAuthService.login({ email: "sam@example.com", pin: "6789" });
+    expect(verifyPortalToken(r.token)?.method).toBe("default-pin");
+  });
+
+  it("change-pin after a default-PIN sign-in reissues a normal pin-method session", async () => {
+    const r = await portalAuthService.changePin(session("default-pin"), "9876");
     expect(verifyPortalToken(r.token!)).toMatchObject({ clientId: "c1", method: "pin" });
   });
 
@@ -498,5 +537,180 @@ describe("changePin", () => {
     expect(id).toBe("c1");
     expect(await bcrypt.compare("9876", stored as string)).toBe(true);
     expect(opts).toEqual({ mustChange: false });
+  });
+});
+
+describe("first-time default PIN (no PIN on record)", () => {
+  const noPin = (id: string, over: Partial<LoginCandidate> = {}) =>
+    candidate({ id, portalPin: null, phoneNumber: "07123 456789", ...over });
+  const setPin = () => vi.mocked(neonClientRepository.setPortalPin);
+
+  it("signs in with the phone's last 4, reports must-change and persists the flag", async () => {
+    repo.findLoginCandidates.mockResolvedValue([noPin("c1")]);
+    const r = await portalAuthService.login({ email: "sam@example.com", pin: "6789" });
+    expect(r).toMatchObject({ clientId: "c1", mustChangePin: true });
+    expect(vi.mocked(neonClientRepository.markMustChangePinIfNoPin)).toHaveBeenCalledWith("c1");
+    expect(setPin()).not.toHaveBeenCalled(); // never writes the hash column
+    expect(verifyPortalToken(r.token)?.method).toBe("default-pin");
+  });
+
+  it("fails with the generic 401 (and counts toward the lockout) when a PIN was set a moment ago (flag update touched no row)", async () => {
+    vi.mocked(neonClientRepository.markMustChangePinIfNoPin).mockResolvedValue(false);
+    repo.findLoginCandidates.mockResolvedValue([noPin("c1")]);
+    const e = await failure(portalAuthService.login({ email: "sam@example.com", pin: "6789" }));
+    expect([e.statusCode, e.message]).toEqual([401, INVALID_CREDENTIALS_MESSAGE]);
+    expect(setPin()).not.toHaveBeenCalled();
+  });
+
+  it("works for +44 and 0044 phone forms", async () => {
+    for (const phone of ["+44 7123 456789", "0044 7123 456789"]) {
+      repo.findLoginCandidates.mockResolvedValue([noPin("c1", { phoneNumber: phone })]);
+      await expect(portalAuthService.login({ email: "sam@example.com", pin: "6789" })).resolves.toMatchObject({ mustChangePin: true });
+    }
+  });
+
+  it("falls back to 1234 when there is no usable phone", async () => {
+    for (const phone of [null, "", "12"]) {
+      repo.findLoginCandidates.mockResolvedValue([noPin("c1", { phoneNumber: phone })]);
+      await expect(portalAuthService.login({ email: "sam@example.com", pin: "1234" })).resolves.toMatchObject({ mustChangePin: true });
+    }
+  });
+
+  it("does not accept 1234 when the phone gives a different default", async () => {
+    repo.findLoginCandidates.mockResolvedValue([noPin("c1")]);
+    expect((await failure(portalAuthService.login({ email: "sam@example.com", pin: "1234" }))).statusCode).toBe(401);
+    expect(setPin()).not.toHaveBeenCalled();
+  });
+
+  it("a magic-link row (no PIN, must-change already set) accepts the default without rewriting the row", async () => {
+    repo.findLoginCandidates.mockResolvedValue([noPin("c1", { mustChangePin: true })]);
+    await expect(portalAuthService.login({ email: "sam@example.com", pin: "6789" })).resolves.toMatchObject({ mustChangePin: true });
+    expect(setPin()).not.toHaveBeenCalled();
+  });
+
+  it("a wrong PIN gives the generic 401 and is counted by the lockout (5 wrong then locked, even the right default)", async () => {
+    repo.findLoginCandidates.mockResolvedValue([noPin("c1")]);
+    for (let i = 0; i < 5; i++) {
+      const e = await failure(portalAuthService.login({ email: "sam@example.com", pin: "0000" }));
+      expect([e.statusCode, e.message]).toEqual([401, INVALID_CREDENTIALS_MESSAGE]);
+    }
+    const locked = await failure(portalAuthService.login({ email: "sam@example.com", pin: "6789" }));
+    expect([locked.statusCode, locked.message]).toEqual([429, PIN_LOCKED_MESSAGE]);
+  });
+
+  it("a client with a stored PIN cannot sign in with their phone last 4", async () => {
+    repo.findLoginCandidates.mockResolvedValue([candidate({ id: "c1", phoneNumber: "07123456789" })]);
+    const e = await failure(portalAuthService.login({ email: "sam@example.com", pin: "6789" }));
+    expect(e.statusCode).toBe(401);
+    expect(setPin()).not.toHaveBeenCalled();
+  });
+
+  it("a stored-PIN candidate takes precedence over a PIN-less one in another agency", async () => {
+    repo.findLoginCandidates.mockResolvedValue([
+      candidate({ id: "a1", orgId: "org-a", portalPin: hash("6789") }),
+      noPin("b1", { orgId: "org-b" }),
+    ]);
+    const r = await portalAuthService.login({ email: "sam@example.com", pin: "6789" });
+    expect(r).toMatchObject({ clientId: "a1", mustChangePin: false });
+    expect(setPin()).not.toHaveBeenCalled();
+  });
+
+  it("picks the candidate whose default matches across agencies when none of them has a stored PIN", async () => {
+    repo.findLoginCandidates.mockResolvedValue([
+      noPin("b1", { orgId: "org-b", phoneNumber: "07000000001" }),
+      noPin("c1", { orgId: "org-c", phoneNumber: "07999999999" }),
+    ]);
+    const r = await portalAuthService.login({ email: "sam@example.com", pin: "9999" });
+    expect(r).toMatchObject({ clientId: "c1", mustChangePin: true });
+  });
+
+  it("fail-closed: if ANY candidate has a stored PIN, the default does not sign in a PIN-less copy at another agency", async () => {
+    repo.findLoginCandidates.mockResolvedValue([
+      candidate({ id: "a1", orgId: "org-a", portalPin: hash("1111") }),
+      noPin("b1", { orgId: "org-b", phoneNumber: "07000000001" }),
+      noPin("c1", { orgId: "org-c", phoneNumber: "07999999999" }),
+    ]);
+    const spy = vi.spyOn(bcrypt, "compare");
+    spy.mockClear();
+    const e = await failure(portalAuthService.login({ email: "sam@example.com", pin: "9999" }));
+    expect([e.statusCode, e.message]).toEqual([401, INVALID_CREDENTIALS_MESSAGE]);
+    expect(spy.mock.calls.length).toBe(LOGIN_COMPARE_COUNT); // timing unchanged
+    spy.mockRestore();
+    expect(vi.mocked(neonClientRepository.markMustChangePinIfNoPin)).not.toHaveBeenCalled();
+    // the failure counted toward the lockout
+    for (let i = 0; i < 4; i++) await failure(portalAuthService.login({ email: "sam@example.com", pin: "9999" }));
+    expect((await failure(portalAuthService.login({ email: "sam@example.com", pin: "9999" }))).statusCode).toBe(429);
+  });
+
+  describe("org-scoped sign-in with a stored PIN at another agency", () => {
+    beforeEach(() => {
+      repo.findActiveOrgIdBySlug.mockResolvedValue("org-b");
+      // The scoped query only returns B's PIN-less copy.
+      repo.findLoginCandidates.mockResolvedValue([noPin("b1", { orgId: "org-b" })]);
+    });
+
+    it("refuses the default at B when A has a stored PIN, with the same 401, same compare count, and counts toward the lockout", async () => {
+      repo.hasStoredPinForEmail.mockResolvedValue(true);
+      const spy = vi.spyOn(bcrypt, "compare");
+      spy.mockClear();
+      const e = await failure(portalAuthService.login({ email: "sam@example.com", pin: "6789", orgSlug: "agency-b" }));
+      expect([e.statusCode, e.message]).toEqual([401, INVALID_CREDENTIALS_MESSAGE]);
+      expect(spy.mock.calls.length).toBe(LOGIN_COMPARE_COUNT);
+      spy.mockRestore();
+      expect(vi.mocked(neonClientRepository.markMustChangePinIfNoPin)).not.toHaveBeenCalled();
+      for (let i = 0; i < 4; i++) await failure(portalAuthService.login({ email: "sam@example.com", pin: "6789", orgSlug: "agency-b" }));
+      expect((await failure(portalAuthService.login({ email: "sam@example.com", pin: "6789", orgSlug: "agency-b" }))).statusCode).toBe(429);
+    });
+
+    it("allows the default at B when no record anywhere has a stored PIN", async () => {
+      repo.hasStoredPinForEmail.mockResolvedValue(false);
+      const r = await portalAuthService.login({ email: "sam@example.com", pin: "6789", orgSlug: "agency-b" });
+      expect(r).toMatchObject({ clientId: "b1", mustChangePin: true });
+    });
+
+    it("looks up with the trimmed email on every attempt, even with no candidates or a non-default PIN", async () => {
+      await portalAuthService.login({ email: "  Sam@Example.com ", pin: "6789", orgSlug: "agency-b" });
+      expect(repo.hasStoredPinForEmail).toHaveBeenLastCalledWith("Sam@Example.com");
+      repo.hasStoredPinForEmail.mockClear();
+      repo.findLoginCandidates.mockResolvedValue([]);
+      await failure(portalAuthService.login({ email: "nobody@example.com", pin: "0000", orgSlug: "agency-b" }));
+      expect(repo.hasStoredPinForEmail).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it("unscoped: a stored PIN reported by the lookup also refuses the default", async () => {
+    repo.hasStoredPinForEmail.mockResolvedValue(true);
+    repo.findLoginCandidates.mockResolvedValue([noPin("b1", { orgId: "org-b" })]);
+    expect((await failure(portalAuthService.login({ email: "sam@example.com", pin: "6789" }))).statusCode).toBe(401);
+  });
+
+  it("still costs LOGIN_COMPARE_COUNT bcrypt compares", async () => {
+    const spy = vi.spyOn(bcrypt, "compare");
+    spy.mockClear();
+    repo.findLoginCandidates.mockResolvedValue([noPin("c1")]);
+    await portalAuthService.login({ email: "sam@example.com", pin: "6789" });
+    expect(spy.mock.calls.length).toBe(LOGIN_COMPARE_COUNT);
+    spy.mockRestore();
+  });
+
+  it("the legacy hashed 1234 with must-change is still refused", async () => {
+    repo.findLoginCandidates.mockResolvedValue([candidate({ id: "c1", portalPin: hash("1234"), mustChangePin: true, phoneNumber: null })]);
+    expect((await failure(portalAuthService.login({ email: "sam@example.com", pin: "1234" }))).statusCode).toBe(401);
+  });
+});
+
+describe("changePin refuses guessable new PINs", () => {
+  it("refuses the client's own phone last 4", async () => {
+    repo.findClientProfile.mockResolvedValue({ firstName: "Sam", lastName: "S", email: "sam@example.com", phone: "+44 7123 456789", avatarUrl: null, mustChangePin: true });
+    const err = await failure(portalAuthService.changePin(session("pin"), "6789"));
+    expect(err.statusCode).toBe(400);
+    expect(neonClientRepository.setPortalPin).not.toHaveBeenCalled();
+  });
+
+  it("still refuses 1234 and accepts another PIN", async () => {
+    repo.findClientProfile.mockResolvedValue({ firstName: "Sam", lastName: "S", email: "sam@example.com", phone: "07123456789", avatarUrl: null, mustChangePin: true });
+    expect((await failure(portalAuthService.changePin(session("pin"), "1234"))).statusCode).toBe(400);
+    await portalAuthService.changePin(session("pin"), "9876");
+    expect(neonClientRepository.setPortalPin).toHaveBeenCalledTimes(1);
   });
 });

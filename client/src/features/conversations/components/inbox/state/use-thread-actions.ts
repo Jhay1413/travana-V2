@@ -12,13 +12,19 @@ import {
   useUpdateConversation,
 } from "../../../api/use-conversations-mutations";
 import { conversationsKeys } from "../../../api/use-conversations-queries";
-import { useCreateInternalNote, useMessages, useSendMessage } from "../../../api/use-messages";
+import { invalidateConversationData } from "../../../api/conversation-invalidation";
+import { inboxConversationsApi } from "../../../api/inbox-conversations.api";
+import { useCreateInternalNote, useSendMessage } from "../../../api/use-messages";
+import { useThreadMessages } from "../../../api/use-thread-messages";
+import { isPortalConversationId } from "../../../lib/portal-conversation-id";
+import { sortThreadMessages } from "../../../lib/sort-thread-messages";
 import { useSendWhatsappUpdate } from "../../../api/use-whatsapp-updates";
 import type { ConversationMessage } from "../../../types";
 import type { PendingAttachment } from "../composer";
 import { firstNameFor } from "../enquiry";
 import { describeUpdateError, isUpdateTemplateMissing, snoozeUntil, type SnoozePresetId } from "../lib";
 import type { InboxState } from "./use-inbox-state";
+import { nextRowIdAfter } from "./snooze-override";
 
 export interface ComposerAttachments {
   ids: string[];
@@ -34,7 +40,7 @@ function errorText(err: unknown): string {
 const YEAR_HOURS = 24 * 365;
 
 export function useThreadActions(state: InboxState) {
-  const { selected, selectedId, overlay, setOverlay, clearOptimistic, settleSnoozeOverride, markSeen, conversations } = state;
+  const { selected, selectedId, setSelectedId, rows, overlay, setOverlay, clearOptimistic, settleSnoozeOverride, markSeen, conversations, forcedUnread } = state;
   const { toast } = useToast();
   const qc = useQueryClient();
   const snoozeMutation = useSnoozeConversation();
@@ -53,7 +59,9 @@ export function useThreadActions(state: InboxState) {
   // its unread dot.
   useEffect(() => {
     if (!selectedId) return;
-    const wasUnread = selected?.unread ?? false;
+    // A portal chat the agent marked unread is unread on the server but shown read here (seenAt), so the local
+    // "marked unread" flag counts too: opening it again must mark it read again.
+    const wasUnread = (selected?.unread ?? false) || (isPortalConversationId(selectedId) && forcedUnread.has(selectedId));
     markSeen(selectedId);
     if (wasUnread) {
       markReadMutation.mutate(selectedId);
@@ -63,7 +71,9 @@ export function useThreadActions(state: InboxState) {
 
   // Real thread for the selected conversation (the list only carries the
   // last_message). Falls back to that seed while the messages query loads.
-  const { data: messagesData, isLoading: messagesLoading } = useMessages(selectedId);
+  // Routed by id: a portal thread reads the portal endpoint (with load-older), anything else reads SendSeven.
+  const thread = useThreadMessages(selectedId);
+  const { items: messageItems, isLoading: messagesLoading } = thread;
   const sendMessage = useSendMessage(selectedId ?? undefined);
   const createNote = useCreateInternalNote(selectedId ?? undefined);
   const sendWhatsappUpdate = useSendWhatsappUpdate();
@@ -74,11 +84,11 @@ export function useThreadActions(state: InboxState) {
   );
 
   const threadMessages = useMemo(() => {
-    const base = messagesData ? messagesData.items.map(toUiMessage) : (selected?.messages ?? []);
+    const base = messageItems ? messageItems.map(toUiMessage) : (selected?.messages ?? []);
     const baseIds = new Set(base.map((m) => m.id));
     const merged = [...base, ...optimistic.filter((m) => !baseIds.has(m.id))];
-    return merged.sort((a, b) => new Date(a.sentAt).getTime() - new Date(b.sentAt).getTime());
-  }, [messagesData, selected, optimistic]);
+    return sortThreadMessages(merged, { tieBreakById: isPortalConversationId(selectedId) });
+  }, [messageItems, selected, optimistic, selectedId]);
 
   const addOptimistic = (convId: string, msg: ConversationMessage) =>
     setOverlay((prev) => {
@@ -102,6 +112,13 @@ export function useThreadActions(state: InboxState) {
     mode: "reply" | "note" | "update",
     attachments?: ComposerAttachments,
   ): Promise<void> => {
+    // Notes and WhatsApp updates are SendSeven features; the composer hides them for a portal chat, and this keeps
+    // them from ever reaching a SendSeven endpoint with a portal id.
+    if (isPortalConversationId(convId) && mode !== "reply") {
+      const refusal = new Error("Only replies are available in a portal conversation.");
+      sendFailed(refusal);
+      throw refusal;
+    }
     const hasFiles = (attachments?.ids.length ?? 0) > 0;
     // Optimistic bubble for instant feedback; the attachments themselves only
     // appear once the refetch lands (we hold ids, not the rendered media), so
@@ -179,7 +196,9 @@ export function useThreadActions(state: InboxState) {
   // Snoozes use `reopen_on_message: true` so a customer reply pulls the thread
   // straight back into Open: the provider clears the snooze on the first
   // genuine inbound message when this flag is set.
-  const snoozeUntilDate = (convId: string, until: Date) => {
+  // Resolves true when the server accepted the snooze, false when it failed
+  // (the optimistic move is reverted by settle.onError).
+  const snoozeUntilDate = (convId: string, until: Date): Promise<boolean> => {
     // Optimistically mark it snoozed so it leaves the Open list immediately.
     setOverlay((prev) => {
       const cur = prev[convId] ?? { extraMessages: [] };
@@ -188,12 +207,24 @@ export function useThreadActions(state: InboxState) {
     // mutateAsync, not mutate(vars, callbacks): TanStack only fires per-call
     // callbacks for the latest call, which would skip settling earlier rows.
     const settle = settleSnoozeOverride(convId);
-    void snoozeMutation
+    return snoozeMutation
       .mutateAsync({ id: convId, body: { snoozed_until: until.toISOString(), reopen_on_message: true } })
-      .then(settle.onSuccess, settle.onError);
+      .then(
+        () => {
+          settle.onSuccess();
+          return true;
+        },
+        (err: unknown) => {
+          settle.onError();
+          toast({ title: "Could not update conversation", description: errorText(err), variant: "destructive" });
+          return false;
+        },
+      );
   };
 
-  const snoozeFor = (convId: string, presetId: SnoozePresetId) => snoozeUntilDate(convId, snoozeUntil(presetId, new Date()));
+  const snoozeFor = (convId: string, presetId: SnoozePresetId) => {
+    void snoozeUntilDate(convId, snoozeUntil(presetId, new Date()));
+  };
 
   const unsnooze = (convId: string) => {
     setOverlay((prev) => {
@@ -217,10 +248,16 @@ export function useThreadActions(state: InboxState) {
       hour: "2-digit",
       minute: "2-digit",
     });
-    // Note first, while the conversation is still the selection: the snooze
-    // optimistically drops it out of the Open list, which moves the selection.
-    void handleSend(convId, `Close conversation from: ${closedAt}`, "note").catch(() => undefined);
-    snoozeUntilDate(convId, new Date(Date.now() + YEAR_HOURS * 60 * 60 * 1000));
+    // Move the selection to the row that followed it (not the top row) before
+    // the row leaves the list.
+    if (selectedId === convId) setSelectedId(nextRowIdAfter(rows.map((r) => r.id), convId));
+    // The note goes only after the snooze succeeded: no false audit trail on a
+    // failed close, and its optimistic message/invalidations can't race the
+    // optimistic hide (the override is held until the server list agrees).
+    // A portal chat has no internal notes (the server marks a year-long snooze as Done itself), so it gets no stamp.
+    void snoozeUntilDate(convId, new Date(Date.now() + YEAR_HOURS * 60 * 60 * 1000)).then((ok) => {
+      if (ok && !isPortalConversationId(convId)) void handleSend(convId, `Close conversation from: ${closedAt}`, "note").catch(() => undefined);
+    });
   };
 
   // A truly closed conversation is reopened server-side; a done/snoozed one is
@@ -257,9 +294,23 @@ export function useThreadActions(state: InboxState) {
     }
   };
 
+  // "Mark as unread": local for every conversation (the row lights up at once); a portal chat also persists it.
+  const markUnread = (convId: string) => {
+    state.markUnread(convId);
+    if (!isPortalConversationId(convId)) return;
+    inboxConversationsApi.markUnread(convId).then(
+      () => invalidateConversationData(qc, [convId]),
+      (err: unknown) => toast({ title: "Could not mark as unread", description: errorText(err), variant: "destructive" }),
+    );
+  };
+
   return {
     threadMessages,
     messagesLoading,
+    hasOlderMessages: thread.hasOlder,
+    loadOlderMessages: thread.loadOlder,
+    isLoadingOlderMessages: thread.isLoadingOlder,
+    markUnread,
     isSending: sendMessage.isPending || createNote.isPending || sendWhatsappUpdate.isPending,
     sendReply,
     sendUpdate,

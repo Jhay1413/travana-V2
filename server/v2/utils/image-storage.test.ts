@@ -11,6 +11,7 @@ import {
   isPublicImageKey,
   s3KeyFromStoredUrl,
   isAcceptableImageUrl,
+  isAcceptableSocialImageUrl,
   normalizeAcceptableImageUrls,
   partitionAcceptableImageUrls,
   UNUSABLE_IMAGE_LABEL,
@@ -21,7 +22,7 @@ describe("public image key allow-list", () => {
   it("lists exactly the prefixes the app stores public images under", () => {
     expect([...DEAL_IMAGE_KEY_PREFIXES]).toEqual(["quote-images/", "booking-images/", "hub-images/", "social-upscale/", "image-upscale/"]);
     expect([...PUBLIC_IMAGE_KEY_PREFIXES]).toEqual([
-      "quote-images/", "booking-images/", "hub-images/", "social-upscale/", "image-upscale/",
+      "quote-images/", "booking-images/", "hub-images/", "social-upscale/", "image-upscale/", "social-media/",
       "tour-operator-logos/", "training-assets/", "training-thumbnails/", "training-videos/",
     ]);
   });
@@ -116,5 +117,33 @@ describe("partitionAcceptableImageUrls", () => {
 
   it("is empty for a non-array", () => {
     expect(partitionAcceptableImageUrls(undefined)).toEqual({ accepted: [], dropped: [] });
+  });
+});
+
+describe("social-media/ uploads stay out of galleries and the delete helper", () => {
+  const social = buildImageProxyUrl("social-media/org1/1-a.jpg");
+
+  it("is servable and public, but not a deal gallery prefix", () => {
+    expect(isPublicImageKey("social-media/org1/1-a.jpg")).toBe(true);
+    expect(DEAL_IMAGE_KEY_PREFIXES).not.toContain("social-media/");
+    expect(dealImageKeyFromStoredUrl(social)).toBeNull();
+  });
+
+  it("a quote or booking gallery refuses the url (isAcceptableImageUrl / normalizeAcceptableImageUrls / partition)", () => {
+    expect(isAcceptableImageUrl(social)).toBe(false);
+    expect(() => normalizeAcceptableImageUrls([social])).toThrow();
+    expect(partitionAcceptableImageUrls([social])).toEqual({ accepted: [], dropped: [social] });
+  });
+
+  it("the social-post path accepts it, and still refuses private keys", () => {
+    expect(isAcceptableSocialImageUrl(social)).toBe(true);
+    expect(isAcceptableSocialImageUrl("https://cdn.test/a.jpg")).toBe(true);
+    expect(isAcceptableSocialImageUrl(buildImageProxyUrl("client-files/1.pdf"))).toBe(false);
+  });
+
+  it("deleteImageByStoredUrl never deletes one with the default allow-list", async () => {
+    send.mockReset();
+    await deleteImageByStoredUrl(social);
+    expect(send).not.toHaveBeenCalled();
   });
 });

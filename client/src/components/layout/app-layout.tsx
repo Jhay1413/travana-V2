@@ -12,6 +12,7 @@ import { ConversationsRealtimeProvider } from "@/features/conversations/componen
 // Deep import for the same reason: applies upscale.job.updated pushes (from the
 // shared SSE stream) to the job caches so a finished upscale shows up from any page.
 import { useUpscaleRealtime } from "@/features/image-upscale/api/use-upscale-realtime";
+import { useNotificationsRealtime } from "@/features/notifications/api/use-notifications-realtime";
 
 function PageLoader() {
   return (
@@ -23,6 +24,7 @@ function PageLoader() {
 
 export function AppLayout({ children }: { children: ReactNode }) {
   useUpscaleRealtime();
+  useNotificationsRealtime();
   return (
     <ConversationsRealtimeProvider>
       {/* Dark-navy shell: full-height rail on the left (logo at its top), and

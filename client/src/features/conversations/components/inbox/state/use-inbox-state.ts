@@ -5,16 +5,21 @@ import { useRole } from "@/hooks/use-role";
 import { useCurrentUser, useUsers } from "@/hooks/queries";
 import { toUiConversation } from "../../../map";
 import {
-  conversationsKeys,
   unreadBadgeCount,
-  useConversationBadgeCounts,
   useConversations,
 } from "../../../api/use-conversations-queries";
+import { invalidateConversationData } from "../../../api/conversation-invalidation";
+import { useInboxBadgeCounts } from "../../../api/use-inbox-badge-counts";
+import { usePortalConversations } from "../../../api/use-portal-conversations";
 import { useInboxes } from "../../../api/use-inboxes";
 import type { Conversation, ConversationMessage, ConversationTag } from "../../../types";
 import {
   EMPTY_FILTERS,
   channelCounts,
+  mergeConversationLists,
+  needsReplyChipCount,
+  portalListQuery,
+  portalPageForChip,
   readSortPreference,
   rowStatus,
   serverParamsFor,
@@ -26,11 +31,15 @@ import {
 import { useInboxDrafts } from "./use-inbox-drafts";
 import { useInboxDeepLink } from "./use-inbox-deep-link";
 import { deriveRows, isDone, mergeById, tabToQuery, type InboxListTab } from "./derive-rows";
+import { releasableSnoozeOverrides, withoutSnoozeOverride } from "./snooze-override";
 
 // Client-side overlay for the interactions the messages/send endpoints don't
 // cover yet (list-only scope): locally-sent replies and open/close toggles.
 // Keyed by conversation id; merged onto the server data below.
-export type Overlay = Record<string, { extraMessages: ConversationMessage[]; snoozed?: boolean }>;
+export type Overlay = Record<
+  string,
+  { extraMessages: ConversationMessage[]; snoozed?: boolean; snoozeSettled?: boolean }
+>;
 
 const SEARCH_DEBOUNCE_MS = 250;
 const NOW_TICK_MS = 60_000;
@@ -153,7 +162,7 @@ export function useInboxState() {
   const doneSnoozedQuery = useConversations({ status: "snoozed", ...listQuery }, { enabled: onDoneTab });
   const mainData = mainQuery.data;
   const extraData = doneSnoozedQuery.data;
-  const data = useMemo(() => {
+  const sendSevenData = useMemo(() => {
     if (!mainData || !onDoneTab || !extraData) return mainData;
     return {
       items: mergeById(mainData.items, extraData.items),
@@ -164,16 +173,46 @@ export function useInboxState() {
       },
     };
   }, [mainData, extraData, onDoneTab]);
-  const isLoading = mainQuery.isLoading || (onDoneTab && doneSnoozedQuery.isLoading);
-  const isFetching = mainQuery.isFetching || (onDoneTab && doneSnoozedQuery.isFetching);
-  const isError = mainQuery.isError || (onDoneTab && doneSnoozedQuery.isError);
+
+  // Customer-portal chats: their own paginated query with the same tab/assignee/search, merged into the same list by
+  // latest activity (see mergeConversationLists). A null scope (custom SendSeven inbox, tag filter, channel filter
+  // without Portal) makes no request. The portal list works with no SendSeven at all.
+  const portalScope = portalListQuery({
+    tab,
+    inboxId,
+    filters,
+    chip,
+    assignedTo: serverParams.assignedTo,
+    search: debouncedSearch || undefined,
+    page,
+    pageSize,
+  });
+  const portalQuery = usePortalConversations(portalScope);
+  const portalData = portalScope ? portalQuery.data : undefined;
+  const portalMerged = useMemo(() => portalPageForChip(portalData, chip, page), [portalData, chip, page]);
+  const data = useMemo(() => mergeConversationLists(sendSevenData, portalMerged), [sendSevenData, portalMerged]);
+  const portalActive = portalScope !== null;
+
+  const sendSevenFailed = mainQuery.isError || (onDoneTab && doneSnoozedQuery.isError);
+  const isLoading = mainQuery.isLoading || (onDoneTab && doneSnoozedQuery.isLoading) || (portalActive && portalQuery.isLoading);
+  const isFetching = mainQuery.isFetching || (onDoneTab && doneSnoozedQuery.isFetching) || (portalActive && portalQuery.isFetching);
+  // A SendSeven failure (or no SendSeven) only blocks the list when there is no portal list to show instead; a failed
+  // portal request just leaves the SendSeven rows.
+  const isError = sendSevenFailed && !portalMerged;
   const refetchMain = mainQuery.refetch;
   const refetchDone = doneSnoozedQuery.refetch;
+  const refetchPortal = portalQuery.refetch;
   const refetch = useCallback(
-    () => Promise.all([refetchMain(), onDoneTab ? refetchDone() : Promise.resolve()]),
-    [refetchMain, refetchDone, onDoneTab],
+    () =>
+      Promise.all([
+        refetchMain(),
+        onDoneTab ? refetchDone() : Promise.resolve(),
+        portalActive ? refetchPortal() : Promise.resolve(),
+      ]),
+    [refetchMain, refetchDone, refetchPortal, onDoneTab, portalActive],
   );
-  const { data: badges } = useConversationBadgeCounts();
+  // SendSeven's counts plus the portal's: shared with the sidebar badge.
+  const { data: badges, portalData: portalBadges } = useInboxBadgeCounts();
   // Count of open conversations: same rule as the sidebar nav badge, see
   // unreadBadgeCount (the name is legacy; it now reflects `open_count`).
   const openCount = unreadBadgeCount(badges);
@@ -186,8 +225,9 @@ export function useInboxState() {
   }, [tab, inboxId, debouncedSearch, serverParams.assignedTo, serverParams.needsReply, pageSize]);
 
   // Server items → UI model, then merge the local overlay.
+  const serverConversations = useMemo(() => (data?.items ?? []).map(toUiConversation), [data]);
   const conversations = useMemo(() => {
-    const base = (data?.items ?? []).map(toUiConversation);
+    const base = serverConversations;
     return base.map((c) => {
       const o = overlay[c.id];
       const merged = o
@@ -210,7 +250,7 @@ export function useInboxState() {
       const unread = merged.unread && (!seen || Date.parse(merged.lastActivityAt) > Date.parse(seen));
       return { ...merged, unread };
     });
-  }, [data, overlay, seenAt]);
+  }, [serverConversations, overlay, seenAt]);
 
   const rows = useMemo(
     () => deriveRows(conversations, { tab, filters, chip, sort, forcedUnread, now, selectedId }),
@@ -304,23 +344,32 @@ export function useInboxState() {
   // in place would keep overriding every future refetch, e.g. hiding from Open
   // a conversation the provider already reopened because the client replied
   // (reopen_on_message), until a full page reload wiped the state.
-  const clearSnoozeOverride = (convId: string) =>
-    setOverlay((prev) => {
-      const cur = prev[convId];
-      if (!cur || cur.snoozed === undefined) return prev;
-      return { ...prev, [convId]: { extraMessages: cur.extraMessages } };
-    });
+  const clearSnoozeOverride = (convId: string) => setOverlay((prev) => withoutSnoozeOverride(prev, convId));
 
-  // Await the refetch before clearing so the row doesn't flash back into the
-  // old tab in the gap between mutation success and fresh list data. On error,
+  // The override is held until the server list agrees (see
+  // releasableSnoozeOverrides), never merely because an invalidate promise
+  // resolved: a newer invalidate cancels the in-flight fetch, so awaiting one
+  // released the override while the cache still held the old Open list and the
+  // row flashed back. On success we only flag the request as settled and kick a
+  // refetch; the effect below releases once fresh data confirms. On error,
   // clear immediately: that reverts the optimistic move.
   const settleSnoozeOverride = (convId: string) => ({
-    onSuccess: async () => {
-      await qc.invalidateQueries({ queryKey: conversationsKeys.all });
-      clearSnoozeOverride(convId);
+    onSuccess: () => {
+      setOverlay((prev) => {
+        const cur = prev[convId];
+        if (!cur || cur.snoozed === undefined) return prev;
+        return { ...prev, [convId]: { ...cur, snoozeSettled: true } };
+      });
+      invalidateConversationData(qc, [convId]);
     },
     onError: () => clearSnoozeOverride(convId),
   });
+
+  useEffect(() => {
+    const ids = releasableSnoozeOverrides(overlay, serverConversations);
+    if (ids.length === 0) return;
+    setOverlay((prev) => ids.reduce((acc, id) => withoutSnoozeOverride(acc, id), prev));
+  }, [overlay, serverConversations]);
 
   // Counts. Unread is the server's unanswered total; needs-reply and "mine"
   // can only be counted on the loaded page. "Mine" compares display names
@@ -328,10 +377,13 @@ export function useInboxState() {
   const myName = staff.find((s) => s.id === currentUser?.id)?.name ?? currentUser?.name ?? "";
   const chipCounts = {
     unread: badges?.total_unanswered ?? 0,
-    needsReply: rows.filter((c) => {
-      const kind = rowStatus(c, now).kind;
-      return kind === "needs_reply" || kind === "overdue";
-    }).length,
+    // SendSeven rows: counted on the loaded page, as before. Portal chats: the portal's own total_unanswered, so the
+    // chip count is not limited to the portal rows that happen to be loaded.
+    needsReply: needsReplyChipCount(
+      rows.filter((c) => c.channel !== "portal"),
+      portalActive ? portalBadges?.total_unanswered : 0,
+      now,
+    ),
     mine: myName ? rows.filter((c) => c.assignee === myName).length : 0,
   };
   // The server's snoozed count includes "Mark done" year-long snoozes. We can

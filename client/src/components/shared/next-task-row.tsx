@@ -1,4 +1,4 @@
-import { CalendarDays, ExternalLink, TriangleAlert } from "lucide-react";
+import { CalendarDays, ExternalLink, Pencil, TriangleAlert } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { formatDueDateTime, isDueToday } from "@/lib/task-due-format";
 import { AMBER_LINK } from "@/components/shared/link-styles";
@@ -10,6 +10,8 @@ export interface NextTaskRowProps {
   dueDate: string | null;
   size?: "card" | "drawer";
   onAddTask?: () => void;
+  /** Shows a small pencil on a task row that opens the task for editing. */
+  onEditTask?: () => void;
   /** Shows a right-aligned link on a task row that runs this (e.g. opens the quote / deal). */
   onOpenQuote?: () => void;
   /** Label for the link (default "View quote"). */
@@ -20,7 +22,7 @@ export interface NextTaskRowProps {
 }
 
 /** "Next task" box: the task with a "Today" pill, or a dashed "No task scheduled" prompt. */
-export function NextTaskRow({ title, dueDate, size = "card", onAddTask, onOpenQuote, quoteLabel = "View quote", testId, priority }: NextTaskRowProps) {
+export function NextTaskRow({ title, dueDate, size = "card", onAddTask, onEditTask, onOpenQuote, quoteLabel = "View quote", testId, priority }: NextTaskRowProps) {
   const drawer = size === "drawer";
   const hasTask = title !== null || dueDate !== null;
 
@@ -43,6 +45,18 @@ export function NextTaskRow({ title, dueDate, size = "card", onAddTask, onOpenQu
         <TaskPriorityPill priority={priority} testId={testId ? `${testId}-priority` : undefined} />
         {isDueToday(dueDate) && (
           <span className="whitespace-nowrap rounded-full bg-ticket-amber-bg px-2 py-px text-[11px] font-semibold text-ticket-amber-fg">Today</span>
+        )}
+        {onEditTask && (
+          <button
+            type="button"
+            aria-label="Edit task"
+            title="Edit task"
+            className="grid h-6 w-6 shrink-0 place-items-center rounded-md text-social-muted hover:bg-black/5 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            onClick={(e) => { e.stopPropagation(); onEditTask(); }}
+            data-testid={testId ? `${testId}-edit` : undefined}
+          >
+            <Pencil className="h-3.5 w-3.5" strokeWidth={2} />
+          </button>
         )}
         {onOpenQuote && (
           <button

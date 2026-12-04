@@ -20,6 +20,8 @@ interface PostCardMenuProps {
   status: SocialPostStatus;
   postSchedule: string | null | undefined;
   busy: boolean;
+  /** False hides Delete (a general post that is on OnlySocials has to be moved back to drafts first). Defaults to true. */
+  canDelete?: boolean;
   onEdit: () => void;
   onSchedule: () => void;
   onMoveToDrafts: () => void;
@@ -29,7 +31,7 @@ interface PostCardMenuProps {
 type Confirm = "drafts" | "delete" | null;
 
 /** Overflow menu on a card: edit, schedule, move back to drafts, delete. */
-export function PostCardMenu({ quoteId, status, postSchedule, busy, onEdit, onSchedule, onMoveToDrafts, onDelete }: PostCardMenuProps) {
+export function PostCardMenu({ quoteId, status, postSchedule, busy, canDelete = true, onEdit, onSchedule, onMoveToDrafts, onDelete }: PostCardMenuProps) {
   const [confirm, setConfirm] = useState<Confirm>(null);
   const hasPost = status !== "not_generated";
 
@@ -60,11 +62,13 @@ export function PostCardMenu({ quoteId, status, postSchedule, busy, onEdit, onSc
               Move back to drafts
             </DropdownMenuItem>
           )}
-          {hasPost && <DropdownMenuSeparator />}
-          <DropdownMenuItem onSelect={() => setConfirm("delete")} className="text-red-600 focus:text-red-600">
-            <Trash2 className="mr-2 h-4 w-4" />
-            Delete
-          </DropdownMenuItem>
+          {hasPost && canDelete && <DropdownMenuSeparator />}
+          {canDelete && (
+            <DropdownMenuItem onSelect={() => setConfirm("delete")} className="text-red-600 focus:text-red-600">
+              <Trash2 className="mr-2 h-4 w-4" />
+              Delete
+            </DropdownMenuItem>
+          )}
         </DropdownMenuContent>
       </DropdownMenu>
 

@@ -260,9 +260,10 @@ export const ticketRepository = {
     //
     // "mine" fetches the same candidate set findByAssignedTo uses (assigned to
     // me OR raised by me) — the client then applies the shared isMyTicket()
-    // predicate (features/tickets/lib/ticket-filters.ts) to match the sidebar
-    // badge's definition exactly, rather than this query re-deriving a
-    // second, divergent notion of "mine" in SQL.
+    // predicate (features/tickets/lib/ticket-filters.ts: assigned to me only)
+    // to match the sidebar badge's definition exactly, rather than this query
+    // re-deriving a second, divergent notion of "mine" in SQL. "raised" is
+    // every ticket I created, whoever it is assigned to (or nobody).
     //
     // "all" adds nothing further (the service only allows it for admin-tier
     // roles, for whom the boundary above is already org/branch-wide with no

@@ -1,9 +1,8 @@
 import { useState } from "react";
 import { Plus } from "lucide-react";
 import { AddTaskModal } from "@/components/shared/add-task-modal";
-import { useCurrentUser, useUsers } from "@/hooks/queries";
-import { CreateTicketDialog } from "@/features/client/components/modals/CreateTicketDialog";
-import { useClientTicketCreate } from "@/features/client/components/hooks";
+import { useCurrentUser } from "@/hooks/queries";
+import { CreateTicketDialog } from "@/features/tickets";
 
 const LINK_BUTTON =
   "inline-flex items-center gap-1 rounded-[10px] px-1.5 py-1 text-[13px] font-semibold text-status-posted-fg hover:bg-status-posted-bg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary";
@@ -40,33 +39,14 @@ export function RaiseTicketAction({
   clientName: string;
   transactionId: string | null | undefined;
 }) {
-  const { data: currentUser } = useCurrentUser();
-  const { data: users = [] } = useUsers();
-  const ticketCreate = useClientTicketCreate(clientId, currentUser?.id, { transactionId: transactionId ?? null });
+  const [open, setOpen] = useState(false);
   return (
     <>
-      <button type="button" className={LINK_BUTTON} onClick={() => ticketCreate.setShowTicketDialog(true)} data-testid="button-activity-raise-ticket">
+      <button type="button" className={LINK_BUTTON} onClick={() => setOpen(true)} data-testid="button-activity-raise-ticket">
         <Plus className="size-3.5" aria-hidden />
         Raise a ticket
       </button>
-      <CreateTicketDialog
-        presentation="drawer"
-        open={ticketCreate.showTicketDialog}
-        onOpenChange={ticketCreate.setShowTicketDialog}
-        clientName={clientName || "this client"}
-        ticketForm={ticketCreate.ticketForm}
-        setTicketForm={ticketCreate.setTicketForm}
-        ticketPendingFiles={ticketCreate.ticketPendingFiles}
-        ticketFileInputRef={ticketCreate.ticketFileInputRef}
-        isUploading={ticketCreate.isTicketUploading}
-        isPending={ticketCreate.createTicketMutation.isPending}
-        users={users}
-        onFileSelect={ticketCreate.handleTicketFileSelect}
-        removePendingFile={ticketCreate.removeTicketPendingFile}
-        formatFileSize={ticketCreate.formatTicketFileSize}
-        onConfirm={ticketCreate.handleCreateTicket}
-        onReset={ticketCreate.resetTicketForm}
-      />
+      <CreateTicketDialog open={open} onOpenChange={setOpen} initialClientId={clientId} initialTransactionId={transactionId ?? undefined} />
     </>
   );
 }

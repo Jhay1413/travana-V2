@@ -58,7 +58,7 @@ export function PipelineMobile({
     <div className="flex min-h-0 flex-1 flex-col gap-3" data-testid="pipeline-mobile">
       <div className="flex items-center gap-2.5">
         <h1 className="flex-1 text-[22px] font-semibold" data-testid="pipeline-title">Pipeline</h1>
-        {!embedded && <CreateMenu trigger="blue" testId="button-new-deal" />}
+        {!embedded && <CreateMenu trigger="blue" afterCreate="navigate" testId="button-new-deal" />}
       </div>
       <label className="flex h-10 w-full items-center gap-2 rounded-[10px] border border-social-border bg-card px-3 text-[13px]">
         <Search className="h-4 w-4 shrink-0 text-[#8A94A6]" />

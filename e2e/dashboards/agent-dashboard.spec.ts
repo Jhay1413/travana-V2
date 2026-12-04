@@ -16,7 +16,7 @@ import { addDaysToKey, londonDayKey } from "../../client/src/lib/london-day";
 import { apiCreateClient, dataOf, signIn } from "../helpers/deals";
 import { expect, test } from "../helpers/fixtures";
 import { pinLondonHelpers } from "../helpers/london";
-import { boardWorld, column, enquiryDeal, openBoard, quoteDeal } from "../helpers/pipeline";
+import { boardWorld, bookedDeal, column, enquiryDeal, openBoard, quoteDeal } from "../helpers/pipeline";
 import { queryRows } from "../helpers/seed";
 import { apiCreateTicket, seedBooking, seedUpsell, ticketSubject, workWorld } from "../helpers/work";
 
@@ -210,6 +210,30 @@ test.describe("pipeline money matches /pipeline", () => {
     await expect(column(page, "Quoted").getByTestId(`pipeline-card-${q1.transactionId}`)).toContainText("Cost £2,980");
     await expect(column(page, "Quoted").getByTestId(`pipeline-card-${q1.transactionId}`)).toContainText("Profit £244");
     await expect(column(page, "In Play").getByTestId(`pipeline-card-${q2.transactionId}`)).toContainText("Profit £90");
+  });
+});
+test.describe("quote engagement Booked tag", () => {
+  test("a viewed quote whose deal has a booking carries a Booked tag beside its views pill; a viewed quote without a booking does not", async ({ page }) => {
+    const w = await workWorld(page);
+    await signIn(page, w.agent.email);
+    const world = { agency: w.agency, userId: w.agent.id, clientId: "", clientSurname: "" };
+    const mkClient = async () => (await apiCreateClient(page.request)).id;
+    const booked = await bookedDeal(page.request, { ...world, clientId: await mkClient() }, { title: "Viewed and booked" });
+    const open = await quoteDeal(page.request, { ...world, clientId: await mkClient() }, { title: "Viewed, not booked" });
+
+    const viewedAt = new Date(ukStartOfDay(new Date()).getTime() + 5 * MIN);
+    for (const quoteId of [booked.entityId, open.entityId]) {
+      await queryRows(`insert into quote_views (id, quote_id, viewed_at, viewer_name) values ($1, $2, $3::timestamptz, 'Client')`, [randomUUID(), quoteId, viewedAt.toISOString()]);
+    }
+
+    await openAgentDashboard(page);
+    await page.getByTestId("engagement-filter-all").click();
+    for (const deal of [booked, open]) {
+      await expect(page.getByTestId(`engagement-row-${deal.entityId}`)).toBeVisible();
+      await expect(page.getByTestId(`engagement-count-${deal.entityId}`)).toContainText("1 view");
+    }
+    await expect(page.getByTestId(`engagement-booked-${booked.entityId}`)).toHaveText("Booked");
+    await expect(page.getByTestId(`engagement-booked-${open.entityId}`)).toHaveCount(0);
   });
 });
 

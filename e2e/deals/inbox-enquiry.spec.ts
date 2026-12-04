@@ -3,7 +3,7 @@ import { apiCreateClient, signIn } from "../helpers/deals";
 import { expect, expectToast, test } from "../helpers/fixtures";
 import { INBOX_CONVERSATION_ID, PACKAGE_INTENT, stubInbox, type StubbedIntent } from "../helpers/inbox";
 import { queryRows, REF, seedDealsAgency } from "../helpers/seed";
-import { chooseSearchable, expectChip } from "../helpers/ui";
+import { chooseSearchable, dismissNotificationsPanel, expectChip } from "../helpers/ui";
 
 /**
  * The inbox "Create enquiry from this chat" pop-up (InboxEnquiryDialog). The inbox data and the AI call are stubbed in
@@ -73,6 +73,7 @@ test.describe("inbox: create enquiry from this chat", () => {
     await expect(quote.getByTestId("input-drawer-title")).toHaveValue(PACKAGE_INTENT.enquiryTitle);
     await expect(quote.getByLabel("Travel Date")).toContainText("10/07/2027");
     await expect(quote.getByLabel("Adults", { exact: true })).toHaveValue("2");
+    await dismissNotificationsPanel(page); // a live notification may have opened the panel over the form
     await chooseSearchable(page, quote.getByRole("combobox").filter({ hasText: /Select operator|E2E /i }), REF.operator);
     await quote.getByTestId("drawer-costing-price").fill("2500");
     await quote.getByTestId("form-drawer-submit").click();
@@ -81,7 +82,7 @@ test.describe("inbox: create enquiry from this chat", () => {
     await expect
       .poll(async () => (await queryRows<{ status: string }>(`select status from enquiry_table where id = $1`, [enq.id]))[0]?.status)
       .toBe("Converted");
-    await expect(page).toHaveURL(new RegExp(`/clients/${clientId}/quotes/`));
+    await expect(page).toHaveURL(new RegExp(`/clients/${clientId}[?]holiday=quote:`));
   });
 
   test("when the AI is unavailable the pop-up still opens empty so the agent can fill it by hand", async ({ page }) => {

@@ -25,9 +25,12 @@ export function PortalPinGate({ children }: { children: ReactNode }) {
   const [confirm, setConfirm] = useState("");
   const [error, setError] = useState("");
 
-  // No session, or profile not yet loaded → let the underlying routes handle it
-  // (login page, their own loading states). Only gate once we know the flag.
-  if (!hasToken || isLoading || !user?.mustChangePin) {
+  // With a session, hold the routes back until the profile (and so the flag) is known: the server refuses
+  // every other portal call with 403 PIN_CHANGE_REQUIRED while the PIN is unset, so nothing may fire first.
+  if (hasToken && isLoading) return null;
+
+  // No session (login page), or a session that does not have to choose a PIN → the underlying routes.
+  if (!hasToken || !user?.mustChangePin) {
     return <>{children}</>;
   }
 
@@ -38,7 +41,7 @@ export function PortalPinGate({ children }: { children: ReactNode }) {
     if (pin === "1234") return setError("Please choose a PIN other than 1234.");
     if (pin !== confirm) return setError("The PINs don't match.");
     try {
-      // The mutation stores the reissued token the server returns after a magic-link sign-in.
+      // The mutation stores the reissued token the server returns after a magic-link or default-PIN sign-in.
       await changePin.mutateAsync({ newPin: pin });
       // They have just chosen a PIN: a pending ?change-pin=1 (from a reset link) must not ask again.
       const rest = withoutParams(window.location.search, ["change-pin"]);

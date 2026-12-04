@@ -1004,6 +1004,12 @@ describe("newQuoteService.getRecentClientEngagement", () => {
     vi.mocked(newQuoteRepository.findRecentClientEngagement).mockResolvedValue([] as never);
   });
 
+  it("returns the repository rows untouched, including the booked flag", async () => {
+    const rows = [{ quoteId: "q1", booked: true }, { quoteId: "q2", booked: false }];
+    vi.mocked(newQuoteRepository.findRecentClientEngagement).mockResolvedValue(rows as never);
+    await expect(newQuoteService.getRecentClientEngagement(scopeFor("agent"), 10)).resolves.toEqual(rows);
+  });
+
   it("without params: agents are limited to themselves, managers/admins stay org-wide (unchanged)", async () => {
     await newQuoteService.getRecentClientEngagement(scopeFor("agent"), 10);
     expect(newQuoteRepository.findRecentClientEngagement).toHaveBeenLastCalledWith({

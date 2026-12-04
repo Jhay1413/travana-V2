@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 
 // A real drizzle instance over a fake pool: nothing connects, every statement the
 // repository builds is captured as text + params so the SQL itself can be asserted.
-const captured = vi.hoisted(() => ({ queries: [] as Array<{ text: string; values: unknown[] }> }));
+const captured = vi.hoisted(() => ({ queries: [] as Array<{ text: string; values: unknown[] }>, rows: [] as unknown[][][] }));
 
 vi.mock("../../config/database", async () => {
   const { drizzle } = await import("drizzle-orm/node-postgres");
@@ -11,7 +11,7 @@ vi.mock("../../config/database", async () => {
       const text = typeof q === "string" ? q : q.text;
       const vals = typeof q === "string" ? (values ?? []) : (q.values ?? values ?? []);
       captured.queries.push({ text, values: vals });
-      return { rows: [], rowCount: 0, fields: [] };
+      return { rows: captured.rows.shift() ?? [], rowCount: 0, fields: [] };
     },
   };
   return { db: drizzle(fakePool as never) };
@@ -23,6 +23,25 @@ const last = () => captured.queries[captured.queries.length - 1];
 
 beforeEach(() => {
   captured.queries.length = 0;
+  captured.rows.length = 0;
+});
+
+describe("findClientPortalMessages", () => {
+  it("reads the NEWEST messages (newest first, capped) and hands them back oldest first, so a long chat keeps showing new ones", async () => {
+    // Drizzle reads rows as arrays in table-column order: id, client_id, sender, agent_id, agent_name, text, created_at.
+    captured.rows.push([
+      ["m3", "c1", "agent", null, null, "third", "2026-01-03T10:00:00.000Z"],
+      ["m2", "c1", "client", null, null, "second", "2026-01-02T10:00:00.000Z"],
+      ["m1", "c1", "client", null, null, "first", "2026-01-01T10:00:00.000Z"],
+    ]);
+    const out = await portalRepository.findClientPortalMessages("c1", 100);
+    const { text, values } = last();
+    expect(text).toMatch(/order by "portal_messages"\."created_at" desc/);
+    expect(text).not.toMatch(/"created_at" asc/);
+    expect(text).toContain("limit $");
+    expect(values).toEqual(expect.arrayContaining(["c1", 100]));
+    expect(out.map((m) => m.text)).toEqual(["first", "second", "third"]);
+  });
 });
 
 describe("findClientBookings", () => {
@@ -37,8 +56,12 @@ describe("findClientBookings", () => {
 
 describe("dealIdFromInterestText", () => {
   it("reads the deal id from both wordings and from nothing else", () => {
-    expect(dealIdFromInterestText("❤️ Interested in deal: abc-123")).toBe("abc-123");
-    expect(dealIdFromInterestText("Interested in deal: abc-123")).toBe("abc-123");
+    const id = "11111111-1111-4111-8111-111111111111";
+    expect(dealIdFromInterestText(`❤️ Interested in deal: ${id}`)).toBe(id);
+    expect(dealIdFromInterestText(`Interested in deal: ${id}`)).toBe(id);
+    // A bare tail that is not a strict UUID is never a deal id (a customer could type anything there).
+    expect(dealIdFromInterestText("❤️ Interested in deal: abc-123")).toBeNull();
+    expect(dealIdFromInterestText("Interested in deal: not-a-uuid")).toBeNull();
     expect(dealIdFromInterestText("Hello, interested in deal: abc")).toBeNull();
     expect(dealIdFromInterestText("📋 Quote Request:\n• Destination: X")).toBeNull();
   });

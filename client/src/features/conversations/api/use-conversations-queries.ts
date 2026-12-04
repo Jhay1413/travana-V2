@@ -1,5 +1,7 @@
 import { useQuery, keepPreviousData } from "@tanstack/react-query";
 import { conversationsApi, type ListConversationsQuery, type SsBadgeCounts } from "./conversations.api";
+import { isPortalConversationId } from "../lib/portal-conversation-id";
+import { inboxConversationsApi } from "./inbox-conversations.api";
 
 export const conversationsKeys = {
   all: ["conversations"] as const,
@@ -32,7 +34,8 @@ export function useConversations(query: ListConversationsQuery = {}, options?: {
 export function useConversation(id: string | null, enabled = true) {
   return useQuery({
     queryKey: conversationsKeys.detail(id ?? ""),
-    queryFn: () => conversationsApi.getById(id as string),
+    // Routed by id (portal or SendSeven) in the one seam; never call conversationsApi.getById with an Inbox id directly.
+    queryFn: () => inboxConversationsApi.getById(id as string),
     enabled: !!id && enabled,
   });
 }
@@ -138,7 +141,8 @@ export function useConversationAiState(id: string | null, enabled = true) {
   return useQuery({
     queryKey: conversationsKeys.aiState(id ?? ""),
     queryFn: () => conversationsApi.aiState(id as string),
-    enabled: !!id && enabled,
+    // Luna's auto-reply is a SendSeven-conversation feature: a portal chat has none, and must not be asked about.
+    enabled: !!id && enabled && !isPortalConversationId(id),
     staleTime: 30_000,
   });
 }

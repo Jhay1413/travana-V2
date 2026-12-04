@@ -31,6 +31,7 @@ import taskRoutes from '../modules/task/task.routes';
 import tagRoutes from '../modules/tag/tag.routes';
 import chatRoutes from '../modules/chat/chat.routes';
 import conversationsRoutes from '../modules/conversations/conversations.routes';
+import portalInboxRoutes from '../modules/portal-inbox/portal-inbox.routes';
 import messagesRoutes from '../modules/messages/messages.routes';
 import conversationIntegrationRoutes from '../modules/conversation-integration/conversation-integration.routes';
 import { sendSevenContext } from '../modules/conversation-integration/conversation-integration.middleware';
@@ -133,6 +134,8 @@ router.use('/tags',               ...auth, tagRoutes);
 router.use('/chat',               ...auth, chatRoutes);
 router.use('/conversation-integration', isAuthenticated, requirePlatformAdmin, conversationIntegrationRoutes);
 router.use('/conversations',      ...auth, noHomeworker, sendSevenContext, conversationsRoutes);
+// Customer portal chats shown in the Inbox as "portal:<clientId>": same staff as the Inbox, but no SendSeven context.
+router.use('/portal-conversations', ...auth, noHomeworker, portalInboxRoutes);
 router.use('/messages',           ...auth, noHomeworker, sendSevenContext, messagesRoutes);
 router.use('/channels',           ...auth, noHomeworker, sendSevenContext, channelsRoutes);
 router.use('/whatsapp-templates', ...auth, noHomeworker, sendSevenContext, whatsappTemplatesRoutes);

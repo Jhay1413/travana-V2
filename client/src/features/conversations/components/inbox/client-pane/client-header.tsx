@@ -6,6 +6,7 @@ import { useUnlinkContact } from "../../../api/use-contact-link";
 import type { Conversation } from "../../../types";
 import type { NeonClient } from "@/features/client";
 import { whatsAppLink } from "../../../lib/whatsapp-link";
+import { conversationFeatures } from "../lib";
 import { badgeTone } from "./badge-tone";
 import { ChannelAvatar, CopyButton, TagPill } from "../shared";
 
@@ -26,6 +27,8 @@ interface ClientHeaderProps {
 export function ClientHeader({ conversation, client, onCreateEnquiry, creatingEnquiry = false }:ClientHeaderProps) {
   const { toast } = useToast();
   const unlinkContact = useUnlinkContact(conversation.contact.id);
+  // A portal chat already knows its client: no unlink, and no "create enquiry from this chat".
+  const features = conversationFeatures(conversation);
   const name = clientDisplayName(client);
   const since = memberSince(client.createdAt);
   const tags = conversation.tags ?? [];
@@ -108,15 +111,17 @@ export function ClientHeader({ conversation, client, onCreateEnquiry, creatingEn
             <CopyButton value={client.phoneNumber} label="Copy phone number" />
           </div>
         )}
-        <button
-          type="button"
-          onClick={onCreateEnquiry}
-          disabled={creatingEnquiry}
-          className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-[10px] bg-social-orange text-[14px] font-semibold text-[#1F2937] hover:bg-social-orange-text disabled:opacity-60"
-        >
-          {creatingEnquiry ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
-          {creatingEnquiry ? "Drafting…" : "Create enquiry"}
-        </button>
+        {features.createEnquiryFromChat && (
+          <button
+            type="button"
+            onClick={onCreateEnquiry}
+            disabled={creatingEnquiry}
+            className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-[10px] bg-social-orange text-[14px] font-semibold text-[#1F2937] hover:bg-social-orange-text disabled:opacity-60"
+          >
+            {creatingEnquiry ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
+            {creatingEnquiry ? "Drafting…" : "Create enquiry"}
+          </button>
+        )}
         <Link
           href={`/clients/${client.id}`}
           className="inline-flex h-11 w-full items-center justify-center gap-1.5 rounded-[10px] border border-social-border bg-card text-[14px] font-semibold"
@@ -124,19 +129,21 @@ export function ClientHeader({ conversation, client, onCreateEnquiry, creatingEn
           Open client page
           <ExternalLink className="h-3.5 w-3.5 text-social-muted" />
         </Link>
-        <div className="flex justify-end">
-          <button
-            type="button"
-            onClick={unlink}
-            disabled={unlinkContact.isPending}
-            title="Unlink this client"
-            className="inline-flex items-center gap-1 text-[11px] text-social-muted transition hover:text-red-600 disabled:opacity-50"
-            data-testid="client-unlink"
-          >
-            {unlinkContact.isPending && <Loader2 className="h-3 w-3 animate-spin" />}
-            Unlink
-          </button>
-        </div>
+        {features.contactLink && (
+          <div className="flex justify-end">
+            <button
+              type="button"
+              onClick={unlink}
+              disabled={unlinkContact.isPending}
+              title="Unlink this client"
+              className="inline-flex items-center gap-1 text-[11px] text-social-muted transition hover:text-red-600 disabled:opacity-50"
+              data-testid="client-unlink"
+            >
+              {unlinkContact.isPending && <Loader2 className="h-3 w-3 animate-spin" />}
+              Unlink
+            </button>
+          </div>
+        )}
       </div>
     </>
   );

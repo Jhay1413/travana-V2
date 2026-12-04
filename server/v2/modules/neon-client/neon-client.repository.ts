@@ -160,6 +160,19 @@ export const neonClientRepository = {
       .where(eq(clientTable.id, id));
   },
 
+  /**
+   * Flags a PIN-less client as having to choose a PIN. Writes only the flag, and only while no PIN exists,
+   * so it can never overwrite a PIN set a moment earlier. False when a PIN now exists (nothing updated).
+   */
+  async markMustChangePinIfNoPin(id: string): Promise<boolean> {
+    const rows = await db
+      .update(clientTable)
+      .set({ mustChangePin: true })
+      .where(and(eq(clientTable.id, id), isNull(clientTable.portalPin)))
+      .returning({ id: clientTable.id });
+    return rows.length > 0;
+  },
+
   async findAll(scope?: Scope): Promise<NeonClient[]> {
     const conds = [...buildClientScopeConds(scope), activeOnly];
     return await db.select().from(clientTable)

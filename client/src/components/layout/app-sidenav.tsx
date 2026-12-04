@@ -18,7 +18,8 @@ import { useTicketsByUser, countMyActiveTickets } from "@/features/tickets";
 // barrel re-exports ConversationsInbox, and since the sidebar lives in the main
 // bundle (not a lazy route) that pulled the whole inbox in with it — +221KB on
 // the entry chunk, measured. Keep this deep import.
-import { useConversationBadgeCounts, unreadBadgeCount } from "@/features/conversations/api/use-conversations-queries";
+import { unreadBadgeCount } from "@/features/conversations/api/use-conversations-queries";
+import { useInboxBadgeCounts } from "@/features/conversations/api/use-inbox-badge-counts";
 import * as SheetPrimitive from "@radix-ui/react-dialog";
 import { Sheet, SheetPortal, SheetTrigger } from "@/components/ui/sheet";
 
@@ -405,7 +406,8 @@ function SidenavInner({
   // can never disagree.
   // Homeworkers are denied the inbox server-side, so skip the badge poll.
   const isHomeworker = roles.includes("homeworker");
-  const { data: conversationBadges } = useConversationBadgeCounts(undefined, { enabled: roles.length > 0 && !isHomeworker && !isReferralAgent });
+  // SendSeven's counts plus the portal chats' (useInboxBadgeCounts), the same numbers the Inbox header shows.
+  const { data: conversationBadges } = useInboxBadgeCounts({ enabled: roles.length > 0 && !isHomeworker && !isReferralAgent });
   const conversationCount = unreadBadgeCount(conversationBadges);
 
   const badgeCounts = useMemo<Partial<Record<NavBadgeKey, number>>>(

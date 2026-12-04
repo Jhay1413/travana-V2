@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   repo: {
     findLatestDoneByOriginal: vi.fn(),
     findDoneByResultUrl: vi.fn(),
+    findById: vi.fn(),
   },
 }));
 
@@ -27,7 +28,7 @@ vi.mock("./image-upscale.pipeline", () => ({
   readDimensions: mocks.readDimensions,
 }));
 
-import { autoUpscaleService, AUTO_UPSCALE_BUDGET_MS } from "./auto-upscale.service";
+import { autoUpscaleService, AUTO_UPSCALE_BUDGET_MS, AUTO_UPSCALE_POLL_MS } from "./auto-upscale.service";
 
 const QUOTE_ID = "11111111-1111-4111-8111-111111111111";
 const scope = { orgId: "org-1", userId: "user-1" };
@@ -116,6 +117,26 @@ describe("autoUpscaleService.prepareImagesForPost", () => {
     expect(out.skipped).toEqual([]);
   });
 
+  it("formats a general post url with no quote: no previous-job lookup, job created with a null quote", async () => {
+    mocks.fetchSource.mockResolvedValue(source(1000));
+
+    const out = await autoUpscaleService.prepareImagesForPost({ quoteId: null, imageUrls: [SMALL], files: [], scope });
+
+    expect(mocks.repo.findLatestDoneByOriginal).toHaveBeenCalledWith(null, SMALL, "org-1");
+    expect(mocks.createInlineJob).toHaveBeenCalledWith(expect.objectContaining({ quoteId: null, originalUrl: SMALL }));
+    expect(out.imageUrls).toEqual([RESULT]);
+  });
+
+  it("reuses a finished quote-less job instead of paying for another upscale", async () => {
+    mocks.repo.findLatestDoneByOriginal.mockResolvedValue(makeJob({ quoteId: null }));
+
+    const out = await autoUpscaleService.prepareImagesForPost({ quoteId: null, imageUrls: [SMALL], files: [], scope });
+
+    expect(out.imageUrls).toEqual([RESULT]);
+    expect(mocks.createInlineJob).not.toHaveBeenCalled();
+    expect(mocks.fetchSource).not.toHaveBeenCalled();
+  });
+
   it("crops a large image without upscaling and records upscaled:false", async () => {
     mocks.fetchSource.mockResolvedValue(source(4000, 1_000_000, 2667));
     mocks.runJobInline.mockResolvedValue(makeJob({ scale: 1, sourceWidth: 4000, sourceHeight: 2667 }));
@@ -175,6 +196,49 @@ describe("autoUpscaleService.prepareImagesForPost", () => {
     expect(out.imageUrls).toEqual([SMALL]);
     expect(out.skipped[0]).toMatchObject({ originalUrl: SMALL, reason: "cap_reached" });
     expect(mocks.runJobInline).not.toHaveBeenCalled();
+  });
+
+  describe("an image another request is already formatting (editor pre-format)", () => {
+    afterEach(() => vi.useRealTimers());
+
+    it("waits for the active job and posts its formatted copy, not the original", async () => {
+      vi.useFakeTimers();
+      mocks.fetchSource.mockResolvedValue(source(1000));
+      mocks.createInlineJob.mockResolvedValue({ kind: "duplicate", job: makeJob({ id: "pre", status: "processing", resultUrl: null }) });
+      mocks.repo.findById
+        .mockResolvedValueOnce(makeJob({ id: "pre", status: "queued", resultUrl: null }))
+        .mockResolvedValueOnce(makeJob({ id: "pre", status: "processing", resultUrl: null }))
+        .mockResolvedValueOnce(makeJob({ id: "pre", status: "done" }));
+      const pending = run([SMALL]);
+      await vi.advanceTimersByTimeAsync(AUTO_UPSCALE_POLL_MS * 3);
+      const out = await pending;
+      expect(out.imageUrls).toEqual([RESULT]);
+      expect(out.upscaled).toHaveLength(1);
+      expect(out.skipped).toEqual([]);
+      expect(mocks.repo.findById).toHaveBeenCalledWith("pre", "org-1");
+      expect(mocks.runJobInline).not.toHaveBeenCalled();
+    });
+
+    it("keeps the original and reports failed when the awaited job fails", async () => {
+      mocks.fetchSource.mockResolvedValue(source(1000));
+      mocks.createInlineJob.mockResolvedValue({ kind: "duplicate", job: makeJob({ id: "pre", status: "queued", resultUrl: null }) });
+      mocks.repo.findById.mockResolvedValue(makeJob({ id: "pre", status: "failed", resultUrl: null, error: "provider down" }));
+      const out = await run([SMALL]);
+      expect(out.imageUrls).toEqual([SMALL]);
+      expect(out.skipped).toEqual([{ originalUrl: SMALL, reason: "failed", message: "provider down" }]);
+    });
+
+    it("keeps the original and reports timeout when the job is still running at the deadline", async () => {
+      vi.useFakeTimers();
+      mocks.fetchSource.mockResolvedValue(source(1000));
+      mocks.createInlineJob.mockResolvedValue({ kind: "duplicate", job: makeJob({ id: "pre", status: "queued", resultUrl: null }) });
+      mocks.repo.findById.mockResolvedValue(makeJob({ id: "pre", status: "processing", resultUrl: null }));
+      const pending = run([SMALL]);
+      await vi.advanceTimersByTimeAsync(AUTO_UPSCALE_BUDGET_MS + AUTO_UPSCALE_POLL_MS);
+      const out = await pending;
+      expect(out.imageUrls).toEqual([SMALL]);
+      expect(out.skipped[0]).toMatchObject({ originalUrl: SMALL, reason: "timeout" });
+    });
   });
 
   it("formats an unknown-size image too", async () => {

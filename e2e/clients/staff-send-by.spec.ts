@@ -27,6 +27,8 @@ test.beforeEach(async () => {
   await fakeProviders.armConnexa();
 });
 test.afterAll(async () => {
+  // Leave the shared fake providers disarmed: a later spec that expects an SMS to fail must not find Connexa armed.
+  await fakeProviders.reset();
   await disconnectAll();
 });
 
@@ -277,6 +279,8 @@ test.describe("portal sign-in link: Send by WhatsApp or SMS", () => {
     await expect(customer).toHaveURL(/\/portal(\?|$|\/(?!login))/);
     await expect(customer).not.toHaveURL(/mt=/);
     // ...and a second tap says what happened and what to do.
+    // The first tap left this device signed in and (the client has no PIN) waiting to choose one; a second device has no session.
+    await customer.evaluate(() => localStorage.clear());
     await customer.goto(link);
     await expect(customer.getByTestId("text-error")).toHaveText("That link has expired or was already used. Ask your agent for a new one, or use Forgotten your PIN?");
     await customer.close();
@@ -303,6 +307,9 @@ test.describe("portal sign-in link: Send by WhatsApp or SMS", () => {
     await customer.addInitScript(() => localStorage.setItem("portal_setup_wizard_done", "1"));
     await customer.goto(`${url.pathname}${url.search}`);
     await expect(customer).not.toHaveURL(/mt=/);
+    await expect(customer.getByText("Choose a 4-digit PIN")).toBeVisible(); // the sign-in finished and stored its session
+    // The first tap left this device signed in and (the client has no PIN) waiting to choose one; a second device has no session.
+    await customer.evaluate(() => localStorage.clear());
     await customer.goto(`${url.pathname}${url.search}`);
     await expect(customer.getByTestId("text-error")).toContainText("That link has expired or was already used");
     await customer.close();

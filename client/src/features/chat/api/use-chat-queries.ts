@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { chatApi } from "./chat.api";
 import type { ChatConversation, ChatMessage } from "@/features/chat/types";
+import { shouldRetryChatQuery } from "@/features/chat/lib/moved-portal-chat";
 
 export const chatKeys = {
   all: ["chat"] as const,
@@ -22,5 +23,7 @@ export function useChatMessages(conversationId: string) {
     queryFn: () => chatApi.getMessages(conversationId),
     enabled: !!conversationId,
     refetchInterval: 3000,
+    // A customer chat that moved to the Inbox answers 409 for good: no retries, the page redirects.
+    retry: shouldRetryChatQuery,
   });
 }

@@ -1,5 +1,6 @@
 import { db } from "../../config/database";
 import { buildPartitionCond, type ScopeOrTrusted } from "../../utils/scope-conditions";
+import type { Scope } from "../../utils/scope";
 import {
   travel_deal,
   quote,
@@ -11,10 +12,62 @@ import {
   organization,
   user,
   branchMembers,
+  branches,
 } from "@shared/schema";
 import type { TravelDeal, InsertTravelDeal } from "@shared/schema";
-import type { OrganizationBranding } from "./social-post.types";
-import { and, asc, desc, eq, isNotNull, sql } from "drizzle-orm";
+import type {
+  GeneralPostFilters,
+  GeneralPostListRow,
+  GeneralPostStatus,
+  GeneralPostStatusCounts,
+  NewGeneralPost,
+  OrganizationBranding,
+} from "./social-post.types";
+import { and, asc, desc, eq, gte, isNotNull, isNull, lte, sql, type SQL } from "drizzle-orm";
+
+/** Derived status of a general post (never stored): same semantics as the free-quote board filter. */
+function buildGeneralStatusCondition(status: GeneralPostStatus): SQL {
+  switch (status) {
+    case "draft":
+      return sql`${travel_deal.onlySocialsId} IS NULL`;
+    case "scheduled":
+      return sql`(${travel_deal.onlySocialsId} IS NOT NULL AND ${travel_deal.postSchedule} >= now())`;
+    case "posted":
+      return sql`(${travel_deal.onlySocialsId} IS NOT NULL AND (${travel_deal.postSchedule} < now() OR ${travel_deal.postSchedule} IS NULL))`;
+  }
+}
+
+/**
+ * Who may see a general post (quote_id IS NULL), on the travel_deal columns themselves. Same rules as free quotes
+ * (buildTransactionScopeConds): trusted caller and platform admin are unrestricted; everyone else is confined to
+ * their agency; agents and branch managers also to their own shop (fail closed with no shop); the shop/homeworker
+ * partition is layered on. Org admins and social media managers are agency-wide.
+ */
+function buildGeneralScopeConds(scope: ScopeOrTrusted): SQL[] {
+  const conds: SQL[] = [isNull(travel_deal.quote_id)];
+  if (scope.orgId === null) return conds;
+  const s = scope as Scope;
+  if (s.orgRole === "platform_admin") return conds;
+  conds.push(eq(travel_deal.org_id, s.orgId));
+  if (s.orgRole === "branch_manager" || s.orgRole === "agent") {
+    conds.push(s.branchId ? eq(travel_deal.branch_id, s.branchId) : sql`false`);
+  }
+  const partition = buildPartitionCond(s, travel_deal.branch_id, travel_deal.created_by);
+  if (partition) conds.push(partition);
+  return conds;
+}
+
+function buildGeneralFilterConds(filters: Pick<GeneralPostFilters, "search" | "from" | "to">): SQL[] {
+  const conds: SQL[] = [];
+  const term = filters.search?.trim().toLowerCase();
+  if (term) {
+    const pattern = `%${term.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+    conds.push(sql`(LOWER(${travel_deal.title}) LIKE ${pattern} OR LOWER(${travel_deal.post}) LIKE ${pattern})`);
+  }
+  if (filters.from) conds.push(gte(travel_deal.postSchedule, new Date(filters.from)));
+  if (filters.to) conds.push(lte(travel_deal.postSchedule, new Date(filters.to)));
+  return conds;
+}
 
 export const socialPostRepository = {
   async create(data: InsertTravelDeal): Promise<TravelDeal> {
@@ -32,6 +85,86 @@ export const socialPostRepository = {
     return result;
   },
 
+  /** A general post: no quote, stamped with its own agency, shop and creator. */
+  async createGeneral(data: NewGeneralPost): Promise<TravelDeal> {
+    const [result] = await db
+      .insert(travel_deal)
+      .values({
+        quote_id: null,
+        title: data.title,
+        post: data.post,
+        org_id: data.orgId,
+        branch_id: data.branchId,
+        created_by: data.createdBy,
+      })
+      .returning();
+    return result;
+  },
+
+  /** The general post with this id when the caller may see it, else null (other agency, other shop, or not a general post). */
+  async findGeneralInScope(id: string, scope: ScopeOrTrusted): Promise<TravelDeal | null> {
+    const [row] = await db
+      .select()
+      .from(travel_deal)
+      .where(and(eq(travel_deal.id, id), ...buildGeneralScopeConds(scope)))
+      .limit(1);
+    return row ?? null;
+  },
+
+  /** One page of general posts the caller may see, newest first, with creator and shop names for the card. */
+  async findGeneralPaginated(filters: GeneralPostFilters, scope: ScopeOrTrusted): Promise<{ rows: GeneralPostListRow[]; total: number }> {
+    const where = and(
+      ...buildGeneralScopeConds(scope),
+      ...buildGeneralFilterConds(filters),
+      filters.status ? buildGeneralStatusCondition(filters.status) : undefined,
+    );
+    const [rows, [count]] = await Promise.all([
+      db
+        .select({
+          id: travel_deal.id,
+          title: travel_deal.title,
+          post: travel_deal.post,
+          post_images: travel_deal.post_images,
+          onlySocialsId: travel_deal.onlySocialsId,
+          postSchedule: travel_deal.postSchedule,
+          only_socials_targets: travel_deal.only_socials_targets,
+          created_at: travel_deal.created_at,
+          created_by: travel_deal.created_by,
+          creator_name: user.name,
+          branch_id: travel_deal.branch_id,
+          branch_name: branches.name,
+        })
+        .from(travel_deal)
+        .leftJoin(user, eq(travel_deal.created_by, user.id))
+        .leftJoin(branches, eq(travel_deal.branch_id, branches.id))
+        .where(where)
+        .orderBy(desc(travel_deal.created_at), desc(travel_deal.id))
+        .limit(filters.limit)
+        .offset(filters.page * filters.limit),
+      db.select({ total: sql<number>`count(*)::int` }).from(travel_deal).where(where),
+    ]);
+    return { rows, total: Number(count?.total ?? 0) };
+  },
+
+  /** Derived-status counts over the same visible set (honours search and date range, not the status filter). */
+  async countGeneralByStatus(filters: Pick<GeneralPostFilters, "search" | "from" | "to">, scope: ScopeOrTrusted): Promise<GeneralPostStatusCounts> {
+    const [row] = await db
+      .select({
+        total: sql<number>`count(*)::int`,
+        draft: sql<number>`(count(*) FILTER (WHERE ${buildGeneralStatusCondition("draft")}))::int`,
+        scheduled: sql<number>`(count(*) FILTER (WHERE ${buildGeneralStatusCondition("scheduled")}))::int`,
+        posted: sql<number>`(count(*) FILTER (WHERE ${buildGeneralStatusCondition("posted")}))::int`,
+      })
+      .from(travel_deal)
+      .where(and(...buildGeneralScopeConds(scope), ...buildGeneralFilterConds(filters)));
+    return {
+      total: Number(row?.total ?? 0),
+      draft: Number(row?.draft ?? 0),
+      scheduled: Number(row?.scheduled ?? 0),
+      posted: Number(row?.posted ?? 0),
+    };
+  },
+
   async findById(id: string): Promise<TravelDeal | undefined> {
     const [result] = await db
       .select()
@@ -44,11 +177,13 @@ export const socialPostRepository = {
   async findByIdWithOrg(id: string) {
     // Scope by the transaction's org rather than the client's — marketing/social
     // deals often have no client, which would otherwise leave the org null.
+    // A general post (no quote) carries its own org and shop on the row itself.
     const [result] = await db
       .select({
         id: travel_deal.id,
         quote_id: travel_deal.quote_id,
-        orgId: transaction.org_id,
+        orgId: sql<string | null>`COALESCE(${travel_deal.org_id}, ${transaction.org_id})`,
+        branchId: sql<string | null>`COALESCE(${travel_deal.branch_id}, ${transaction.branch_id})`,
       })
       .from(travel_deal)
       .leftJoin(quote, eq(travel_deal.quote_id, quote.id))
@@ -173,13 +308,36 @@ export const socialPostRepository = {
     return { name: row.name, settings: (row.settings as Record<string, unknown>) ?? {} };
   },
 
-  async update(id: string, data: Partial<InsertTravelDeal>): Promise<TravelDeal> {
+  /** Undefined when the row no longer exists (e.g. a general post deleted while it was being scheduled). */
+  async update(id: string, data: Partial<InsertTravelDeal>): Promise<TravelDeal | undefined> {
     const [result] = await db
       .update(travel_deal)
       .set(data)
       .where(eq(travel_deal.id, id))
       .returning();
     return result;
+  },
+
+  /**
+   * Removes a general post that is still an unscheduled draft, decided in SQL so a schedule that lands in between
+   * cannot be undone by a stale check. Returns how many rows went (0 = gone, scheduled, or not a general post).
+   */
+  async deleteGeneral(id: string): Promise<number> {
+    const removed = await db
+      .delete(travel_deal)
+      .where(and(eq(travel_deal.id, id), isNull(travel_deal.quote_id), isNull(travel_deal.onlySocialsId)))
+      .returning({ id: travel_deal.id });
+    return removed.length;
+  },
+
+  /** True when this id is a general post (a travel_deal with no quote). */
+  async isGeneralPostId(id: string): Promise<boolean> {
+    const [row] = await db
+      .select({ id: travel_deal.id })
+      .from(travel_deal)
+      .where(and(eq(travel_deal.id, id), isNull(travel_deal.quote_id)))
+      .limit(1);
+    return !!row;
   },
 
   async findAll(): Promise<TravelDeal[]> {
