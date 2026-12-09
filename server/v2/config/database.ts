@@ -1,5 +1,6 @@
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
+import { AsyncLocalStorage } from "node:async_hooks";
 
 // Single shared pool for the whole server (the legacy server/config/database.ts
 // re-exports this one), so v1 and v2 code never open two competing pools.
@@ -60,5 +61,24 @@ export async function warmPool(target = pool.options.max ?? 15, maxAttempts = 60
   );
 }
 
-export const db = drizzle(pool);
+const rootDb = drizzle(pool);
+
+// While withDbTransaction() runs, every `db.xxx` call made inside it (in any repository) goes through that
+// transaction's connection, so a multi-repository write can be one atomic unit without threading a handle.
+const txStore = new AsyncLocalStorage<typeof rootDb>();
+
+export const db: typeof rootDb = new Proxy(rootDb, {
+  get(_target, prop) {
+    const target = txStore.getStore() ?? rootDb;
+    const value = Reflect.get(target, prop, target);
+    return typeof value === "function" ? value.bind(target) : value;
+  },
+});
+
+/** Runs `fn` in ONE database transaction; a throw anywhere rolls everything back. Nested calls join the outer one. */
+export async function withDbTransaction<T>(fn: () => Promise<T>): Promise<T> {
+  if (txStore.getStore()) return fn();
+  return rootDb.transaction((tx) => txStore.run(tx as unknown as typeof rootDb, fn));
+}
+
 export { pool };

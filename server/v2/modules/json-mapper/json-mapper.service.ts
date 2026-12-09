@@ -3,6 +3,7 @@ import { cruiseSettingsRepository } from '../../settings/cruise/cruise.repositor
 import { geoInferenceAiService, type InferredGeo } from './geo-inference.ai.service';
 import { tourOperatorLinkService } from '../tour-operator/tour-operator-link.service';
 import { findSeedCommission } from '@shared/tour-operator-seed';
+import { resolveCountryName, type ResolvedCountry } from './country-catalogue';
 
 interface CruiseItineraryDayInput {
   day?: number | string;
@@ -194,6 +195,54 @@ export const jsonMapperService = {
       return p;
     };
 
+    // ─── Country resolution (catalogue-gated) ────────────────────────────────
+    // A country row is only ever created from a name that came out of
+    // resolveCountryName, always under its canonical spelling. Scraped text such
+    // as "Booking" or "Times Square" is rejected here, never inserted.
+    // Country warnings are deduped: many line items often share one country.
+    const countryWarned = new Set<string>();
+    const warnCountryOnce = (msg: string) => {
+      if (countryWarned.has(msg)) return;
+      countryWarned.add(msg);
+      warnings.push(msg);
+    };
+    const recogniseCountry = (raw?: string | null, isInferred = false): ResolvedCountry | null => {
+      const value = (raw || '').trim();
+      if (!value) return null;
+      const resolved = resolveCountryName(value);
+      if (!resolved) {
+        warnCountryOnce(`"${value.slice(0, 60)}" is not a recognised country — it was ignored. Choose the country manually.${isInferred ? ' (inferred from accommodation)' : ''}`);
+        return null;
+      }
+      if (resolved.via !== 'exact' && resolved.canonical.toLowerCase() !== value.toLowerCase()) {
+        warnCountryOnce(`Country "${value.slice(0, 60)}" read as "${resolved.canonical}"`);
+      }
+      return resolved;
+    };
+
+    // One find-or-create per canonical country per import (concurrent line items
+    // share the Promise, so two new hotels in the same new country create it once).
+    const countryCache = new Map<string, Promise<{ id: string }>>();
+    const resolveCountryRow = (resolved: ResolvedCountry, isInferred: boolean): Promise<{ id: string }> => {
+      const key = resolved.canonical;
+      let p = countryCache.get(key);
+      if (!p) {
+        p = (async () => {
+          const tagText = isInferred ? ' (inferred from accommodation)' : '';
+          const found = await jsonMapperRepository.findCountryByNames(resolved.lookupNames);
+          if (found) {
+            if (isInferred) warnings.push(`Matched existing country: "${key}"${tagText}`);
+            return found;
+          }
+          const created = await jsonMapperRepository.createCountry(key);
+          warnings.push(`Created new country: "${key}"${tagText}`);
+          return created;
+        })();
+        countryCache.set(key, p);
+      }
+      return p;
+    };
+
     // Find-or-create the full country → destination → resort → accommodation chain.
     type Hierarchy = { accommodationId: string; countryId: string; destinationId: string; resortId: string };
     const accomCache = new Map<string, Promise<Hierarchy>>();
@@ -224,13 +273,16 @@ export const jsonMapperService = {
           // never replaced (`a.x || inferred.x`). inferHierarchy never throws;
           // the extra catch keeps that true even if it is ever changed or mocked
           // badly — a failure must leave the import exactly as it was before.
+          // A scraped country that is not a real country is treated as missing
+          // so the AI gap-fill below is asked instead.
+          const scrapedCountry = recogniseCountry(a.country);
           let inferred: InferredGeo | null = null;
-          if (!a.country || !a.destination || !a.resort) {
+          if (!scrapedCountry || !a.destination || !a.resort) {
             try {
               inferred = await geoInferenceAiService.inferHierarchy(
                 {
                   accommodation: accName,
-                  country: a.country,
+                  country: scrapedCountry ? scrapedCountry.canonical : undefined,
                   destination: a.destination,
                   resort: a.resort,
                   arrivalAirportName: a.arrivalAirportName,
@@ -240,13 +292,14 @@ export const jsonMapperService = {
               );
             } catch { inferred = null; }
           }
-          const country = a.country || inferred?.country || '';
+          // An inferred country must pass the same catalogue check.
+          const resolvedCountry = scrapedCountry ?? (inferred?.country ? recogniseCountry(inferred.country, true) : null);
           const destination = a.destination || inferred?.destination || '';
           const resort = a.resort || inferred?.resort || '';
           // Inferred values are guesses that reach a catalog shared by the whole
           // org, so every warning about them says so for the reviewing agent.
           const tag = (isInferred: boolean) => (isInferred ? ' (inferred from accommodation)' : '');
-          const countryInferred = !a.country && !!country;
+          const countryInferred = !scrapedCountry && !!resolvedCountry;
           const destinationInferred = !a.destination && !!destination;
           const resortInferred = !a.resort && !!resort;
 
@@ -254,10 +307,8 @@ export const jsonMapperService = {
           // scraped one (find*ByName) and an existing row always wins. A guess
           // such as "USA" vs "United States" must not spawn a duplicate row
           // when the catalog already has the place.
-          if (country) {
-            let c = await jsonMapperRepository.findCountryByName(country);
-            if (c) { if (countryInferred) warnings.push(`Matched existing country: "${country}"${tag(true)}`); }
-            else { c = await jsonMapperRepository.createCountry(country); warnings.push(`Created new country: "${country}"${tag(countryInferred)}`); }
+          if (resolvedCountry) {
+            const c = await resolveCountryRow(resolvedCountry, countryInferred);
             cId = c.id;
           } else { warnings.push('Cannot create accommodation without country'); }
 
@@ -323,13 +374,17 @@ export const jsonMapperService = {
       destinationId = h.destinationId;
       countryId = h.countryId;
     } else {
-      if (input.country) {
-        const countryRecord = await jsonMapperRepository.findCountryByName(input.country);
+      const lodgeCountry = recogniseCountry(input.country);
+      if (lodgeCountry) {
+        const countryRecord = await jsonMapperRepository.findCountryByNames(lodgeCountry.lookupNames);
         if (countryRecord) countryId = countryRecord.id;
-        else warnings.push(`Country "${input.country}" not found`);
+        else warnings.push(`Country "${lodgeCountry.canonical}" not found`);
       }
       if (input.destination) {
-        const dest = await jsonMapperRepository.findDestinationByName(input.destination, countryId || undefined);
+        let dest = await jsonMapperRepository.findDestinationByName(input.destination, countryId || undefined);
+        // A resolved country that does not own the destination must not hide a
+        // destination that exists elsewhere (the old unscoped behaviour).
+        if (!dest && countryId) dest = await jsonMapperRepository.findDestinationByName(input.destination);
         if (dest) { destinationId = dest.id; if (!countryId && dest.country_id) countryId = dest.country_id; }
         else warnings.push(`Destination "${input.destination}" not found`);
       }

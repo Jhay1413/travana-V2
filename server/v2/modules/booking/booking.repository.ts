@@ -1,4 +1,5 @@
-import { db } from "../../config/database";
+import { db, withDbTransaction } from "../../config/database";
+import { liveBookingCond } from "../../utils/live-booking";
 import {
   booking, booking_flights, booking_accomodation, booking_transfers,
   booking_car_hire, booking_attraction_ticket, booking_lounge_pass,
@@ -138,12 +139,18 @@ export const bookingRepository = {
     return result;
   },
 
+  /** Runs `fn` (which may call any repository) as ONE database transaction; a throw rolls everything back. */
+  async runInTransaction<T>(fn: () => Promise<T>): Promise<T> {
+    return withDbTransaction(fn);
+  },
+
   async countByClientId(clientId: string): Promise<number> {
     const result = await db
       .select({ count: sql<number>`cast(count(*) as int)` })
       .from(booking)
       .innerJoin(transaction, eq(booking.transaction_id, transaction.id))
-      .where(eq(transaction.client_id, clientId));
+      // VIP count: live bookings only (a LOST / inactive booking never counts).
+      .where(and(eq(transaction.client_id, clientId), liveBookingCond()));
     return result[0]?.count || 0;
   },
 
@@ -700,6 +707,16 @@ export const bookingRepository = {
       const [result] = await db.insert(booking_flights).values({ ...converted, booking_id: bookingId, flight_type: flightType }).returning();
       return result;
     }
+  },
+
+  /** Removes the booking's flight row(s) of one direction. */
+  async deleteFlightsByType(bookingId: string, flightType: "outbound" | "inbound"): Promise<void> {
+    await db.delete(booking_flights).where(and(eq(booking_flights.booking_id, bookingId), eq(booking_flights.flight_type, flightType)));
+  },
+
+  /** Removes the primary accommodation row only; extra accommodations stay. */
+  async deletePrimaryAccommodation(bookingId: string): Promise<void> {
+    await db.delete(booking_accomodation).where(and(eq(booking_accomodation.booking_id, bookingId), eq(booking_accomodation.is_primary, true)));
   },
 
   async upsertPrimaryAccommodation(bookingId: string, data: Partial<InsertBookingAccomodation>): Promise<BookingAccomodation> {

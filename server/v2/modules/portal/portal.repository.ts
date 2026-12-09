@@ -1,5 +1,6 @@
 // Intentionally outside the shop/homeworker partition: portal reads are client-facing and token-gated, not staff reads.
 import { db } from '../../config/database';
+import { notTestDealCond } from "../../utils/live-booking";
 import {
   transaction,
   clientTable,
@@ -61,7 +62,7 @@ export const portalDealActiveWhere = (orgId: string) =>
 export const liveBookingWhere = () =>
   and(
     eq(booking.is_active, true),
-    eq(transaction.is_test, false),
+    notTestDealCond(),
     or(isNull(booking.booking_status), sql`${booking.booking_status} <> 'LOST'`),
   );
 

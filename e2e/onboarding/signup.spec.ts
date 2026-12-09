@@ -2,7 +2,7 @@ import { expect, expectToast, fillSignupForm, newSignup, signupViaApi, submitSig
 import { findOrgByOwnerEmail, requireUser } from "../helpers/seed";
 
 test.describe("signup", () => {
-  test("creates the agency and sends the owner to the verify-your-email screen", async ({ page }) => {
+  test("creates the agency and sends the owner to the verify-your-email screen", { tag: "@smoke" }, async ({ page }) => {
     const input = newSignup();
     await page.goto("/signup");
     await expect(page.getByTestId("text-signup-title")).toHaveText("Start your agency");

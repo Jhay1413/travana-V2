@@ -145,3 +145,22 @@ describe("accommodationsPatch", () => {
     expect(accommodationsPatch(form, ["a1"], known, countries).countries).toEqual(["c9", "c1"]);
   });
 });
+
+describe("holidayTypePatch for Hotel Only and Flight Only", () => {
+  const filled: EnquiryForm = {
+    ...DEFAULT_FORM,
+    holidayType: "pt1",
+    holidayTypeName: "Package Holiday",
+    airports: ["ap1"],
+    accommodations: ["a1"],
+    boardBasis: ["b1"],
+    starRating: "4 Star",
+  };
+
+  it("keeps the hidden fields in the form so switching back restores them", () => {
+    for (const name of ["Hotel Only", "Flight Only"]) {
+      const patch = holidayTypePatch(filled, "pt2", name);
+      expect(patch).toEqual({ holidayType: "pt2", holidayTypeName: name });
+    }
+  });
+});

@@ -110,6 +110,11 @@ export const userRepository = {
     return result;
   },
 
+  /** Stamps the "last seen" time. Touches only last_active_at (not updatedAt). */
+  async touchLastActive(id: string, at: Date): Promise<void> {
+    await db.update(user).set({ lastActiveAt: at }).where(eq(user.id, id));
+  },
+
   async create(userData: InsertUser): Promise<User> {
     const [result] = await db.insert(user).values(userData).returning();
     return result;

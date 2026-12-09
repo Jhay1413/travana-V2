@@ -9,9 +9,9 @@ import { departuresApi } from "./departures.api";
 export const departuresKeys = {
   all: ["departures"] as const,
   lists: () => [...departuresKeys.all, "list"] as const,
-  list: (params: DepartureListParams) => [...departuresKeys.lists(), { from: params.from ?? null, to: params.to ?? null }] as const,
+  list: (params: DepartureListParams) => [...departuresKeys.lists(), { from: params.from ?? null, to: params.to ?? null, branchId: params.branchId ?? null, limit: params.limit ?? null }] as const,
   summaries: () => [...departuresKeys.all, "summary"] as const,
-  summary: (days: number) => [...departuresKeys.summaries(), days] as const,
+  summary: (days: number, branchId?: string) => [...departuresKeys.summaries(), days, branchId ?? null] as const,
   setCheck: () => [...departuresKeys.all, "setCheck"] as const,
 };
 
@@ -24,10 +24,10 @@ export function useDepartures(params: DepartureListParams = {}) {
   });
 }
 
-export function useDepartureSummary(days: number) {
+export function useDepartureSummary(days: number, branchId?: string) {
   return useQuery<DepartureSummary>({
-    queryKey: departuresKeys.summary(days),
-    queryFn: () => departuresApi.summary(days),
+    queryKey: departuresKeys.summary(days, branchId),
+    queryFn: () => departuresApi.summary(days, branchId),
     retry: false,
   });
 }
@@ -85,6 +85,7 @@ export function useSetDepartureCheck() {
     onSuccess: (row, vars) => {
       queryClient.setQueriesData<DepartureRow[]>({ queryKey: departuresKeys.lists() }, (rows) => replaceRow(rows, row.bookingId, () => row));
       if (vars.key === "completed" && vars.value) toast({ title: `${vars.clientName} marked completed` });
+      if (row.notice) toast({ title: row.notice });
     },
     onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: departuresKeys.summaries() });

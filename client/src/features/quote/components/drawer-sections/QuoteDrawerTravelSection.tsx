@@ -38,15 +38,20 @@ function returnsLine(travelDate: string | undefined, nights: unknown): string {
 export function QuoteDrawerTravelSection({
   showCruiseStay = false,
   showFlightExtras = true,
+  showNights = true,
+  showTransfer = true,
 }: {
   showCruiseStay?: boolean;
   showFlightExtras?: boolean;
+  /** Flight Only hides nights; they are worked out from the flight dates on save. */
+  showNights?: boolean;
+  showTransfer?: boolean;
 }) {
   const { control } = useFormContext<SharedHolidayFormValues>();
   const passengersChildren = useWatch({ control, name: "passengersChildren" });
   const childCount = Number(passengersChildren) || 0;
   const [travelDate, nightsValue] = useWatch({ control, name: ["travelDate", "nights"] });
-  const returnLine = returnsLine(travelDate, nightsValue);
+  const returnLine = showNights ? returnsLine(travelDate, nightsValue) : "";
 
   return (
     <FormSection id={formSectionDomId("travel")} title="Travel information" icon={<CalendarDays size={16} color="#D97706" aria-hidden="true" />} data-testid="drawer-section-travel">
@@ -64,6 +69,7 @@ export function QuoteDrawerTravelSection({
             </FormItem>
           )}
         />
+        {showNights && (
         <FormField
           control={control}
           name="nights"
@@ -77,6 +83,8 @@ export function QuoteDrawerTravelSection({
             </FormItem>
           )}
         />
+        )}
+        {showTransfer && (
         <FormField
           control={control}
           name="transferType"
@@ -99,6 +107,7 @@ export function QuoteDrawerTravelSection({
             </FormItem>
           )}
         />
+        )}
         {PARTY.map(({ name, label, hint, min, max }) => (
           <FormField
             key={name}

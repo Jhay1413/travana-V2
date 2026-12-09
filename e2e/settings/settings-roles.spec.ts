@@ -11,7 +11,7 @@ function airportBody() {
 }
 
 test.describe("shared settings write access", () => {
-  test("an agent cannot write reference data but can read it", async ({ request }) => {
+  test("an agent cannot write reference data but can read it", { tag: "@smoke" }, async ({ request }) => {
     const agency = await seedAgency();
     const agent = await seedMember({ orgId: agency.orgId, branchId: agency.branchId, orgRole: "agent" });
     await expectLoginOk(request, agent.email);

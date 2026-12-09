@@ -1,18 +1,6 @@
 import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
-/** Rounded square tile with initials (sources, suppliers). */
-export function InitialsTile({ text }: { text: string }) {
-  return (
-    <span
-      className="grid h-10 w-10 shrink-0 place-items-center rounded-[10px] bg-status-draft-bg text-[12px] font-semibold tracking-wide text-social-navy"
-      aria-hidden
-    >
-      {text}
-    </span>
-  );
-}
-
 const BAR_FILL = {
   navy: "bg-social-navy",
   orange: "bg-social-orange",
@@ -53,15 +41,6 @@ export function AdminProgress({
   );
 }
 
-/** Thicker navy track used by the sources and supplier lists. */
-export function RankBar({ pct }: { pct: number }) {
-  return (
-    <div className="h-2 overflow-hidden rounded bg-status-draft-bg" aria-hidden>
-      <div className="h-full rounded bg-social-navy" style={{ width: `${Math.min(100, Math.max(0, pct))}%` }} />
-    </div>
-  );
-}
-
 /** Card header: title (with optional pill), a one-line subtitle and a right-hand control. */
 export function CardHead({
   title,
@@ -96,14 +75,4 @@ export function CardHead({
 export const CARD_BUTTON =
   "inline-flex h-9 items-center justify-center rounded-[10px] border border-social-border bg-card px-4 text-[12px] font-semibold text-foreground transition hover:bg-muted xl:text-[13px]";
 
-/** Muted message inside a card (empty and error states). */
-export function CardNote({ children, testId, tone = "muted" }: { children: ReactNode; testId?: string; tone?: "muted" | "error" }) {
-  return (
-    <div
-      className={cn("py-6 text-center text-[13px]", tone === "error" ? "text-status-failed-fg" : "text-social-muted")}
-      data-testid={testId}
-    >
-      {children}
-    </div>
-  );
-}
+export { CardNote } from "@/components/shared/card-note";

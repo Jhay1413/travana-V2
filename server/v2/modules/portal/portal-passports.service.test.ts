@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../config/database', () => ({ db: {} }));
+vi.mock('../booking-checklist/booking-checklist.service', () => ({ bookingChecklistService: { afterPortalPassportSave: vi.fn().mockResolvedValue(undefined) } }));
 vi.mock('../client-passenger/client-passenger.repository', () => ({ clientPassengerRepository: { findByClient: vi.fn(), findOne: vi.fn() } }));
 vi.mock('../neon-client/neon-client.service', () => ({ neonClientService: {} }));
 vi.mock('../notification/notification.service', () => ({ notificationService: { create: vi.fn(), publishCreated: vi.fn() } }));
@@ -19,6 +20,7 @@ import type { ClientPassengerRow } from '@shared/schema';
 import { AppError } from '../../utils/error-handler';
 import { clientPassengerRepository as staffRepo } from '../client-passenger/client-passenger.repository';
 import { notificationService } from '../notification/notification.service';
+import { bookingChecklistService } from '../booking-checklist/booking-checklist.service';
 import { portalBookingsService } from './portal-bookings.service';
 import { portalPassportsRepository as repo } from './portal-passports.repository';
 import { PASSPORTS_UNAVAILABLE, isNonUkNumber, portalPassportsService as service } from './portal-passports.service';
@@ -242,6 +244,22 @@ describe('savePassport', () => {
   it('other database errors are not disguised', async () => {
     vi.mocked(repo.updatePassenger).mockRejectedValue(new Error('boom'));
     await expect(service.savePassport('c1', 'p1', body)).rejects.not.toBeInstanceOf(AppError);
+  });
+});
+
+describe('the checklist after a save', () => {
+  it('a saved passport asks the checklist to note it and tick Passport info (as the Customer Hub)', async () => {
+    vi.mocked(staffRepo.findOne).mockResolvedValue(row());
+    vi.mocked(repo.updatePassenger).mockResolvedValue(row());
+    vi.mocked(staffRepo.findByClient).mockResolvedValue([row()]);
+    await service.savePassport('c1', 'p1', body);
+    expect(bookingChecklistService.afterPortalPassportSave).toHaveBeenCalledWith('c1', 'p1', 'Tom');
+  });
+
+  it("a refused save (not this customer's passenger) never touches the checklist", async () => {
+    vi.mocked(staffRepo.findOne).mockResolvedValue(null);
+    await expect(service.savePassport('c1', 'p1', body)).rejects.toMatchObject({ statusCode: 404 });
+    expect(bookingChecklistService.afterPortalPassportSave).not.toHaveBeenCalled();
   });
 });
 

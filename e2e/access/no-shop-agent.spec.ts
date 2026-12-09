@@ -12,7 +12,7 @@ import { queryRows, seedBranchlessMember } from "../helpers/seed";
 
 for (const orgRole of ["agent", "branch_manager"] as const) {
   test.describe(`a ${orgRole} with no shop`, () => {
-    test("sees no deals on the board or the client page, and every deal write is refused", async ({ page }) => {
+    test("sees no deals on the board or the client page, and every deal write is refused", { tag: "@smoke" }, async ({ page }) => {
       const o = await shopsWorld(page);
       const nobody = await seedBranchlessMember({ orgId: o.agency.orgId, orgRole });
 

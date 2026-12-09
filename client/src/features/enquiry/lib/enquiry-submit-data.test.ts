@@ -153,3 +153,56 @@ describe("buildEnquirySubmitData: cruise", () => {
     expect(JSON.stringify(d)).not.toContain("MSC");
   });
 });
+
+describe("buildEnquirySubmitData: Hotel Only and Flight Only", () => {
+  const filled: EnquiryForm = {
+    ...base,
+    destinations: ["d1"],
+    resorts: ["r1"],
+    accommodations: ["a1"],
+    boardBasis: ["b1"],
+    airports: ["ap1"],
+    starRating: "4 Star",
+    travelDate: "2026-07-01",
+  };
+
+  it("Hotel Only does not send departure airports", () => {
+    const d = buildEnquirySubmitData({ ...filled, holidayTypeName: "Hotel Only" });
+    expect(keysOf(d)).not.toContain("departureAirports");
+    expect(d.accommodations).toEqual(["a1"]);
+    expect(d.boardBases).toEqual(["b1"]);
+    expect(d.accom_min_star_rating).toBe("4 Star");
+  });
+
+  it("Flight Only does not send accommodation, board basis or star rating", () => {
+    const d = buildEnquirySubmitData({ ...filled, holidayTypeName: "Flight Only" });
+    const keys = keysOf(d);
+    expect(keys).not.toContain("accommodations");
+    expect(keys).not.toContain("boardBases");
+    expect(keys).not.toContain("accom_min_star_rating");
+    expect(d.departureAirports).toEqual(["ap1"]);
+    expect(d.resorts).toEqual(["r1"]);
+  });
+
+  it("Package Holiday still sends everything", () => {
+    const keys = keysOf(buildEnquirySubmitData({ ...filled, holidayTypeName: "Package Holiday" }));
+    expect(keys).toEqual(expect.arrayContaining(["accommodations", "boardBases", "departureAirports", "accom_min_star_rating"]));
+  });
+});
+
+describe("buildEnquirySubmitData: hidden star rating on edit", () => {
+  const form: EnquiryForm = { ...base, holidayTypeName: "Flight Only", starRating: "4 Star", destinations: ["d1"], airports: ["ap1"] };
+
+  it("clears it with null only when the type was changed in this session", () => {
+    expect(buildEnquirySubmitData(form, { initialHolidayTypeName: "Package Holiday" }).accom_min_star_rating).toBeNull();
+  });
+  it("leaves it alone when an existing Flight Only enquiry is reopened", () => {
+    expect(buildEnquirySubmitData(form, { initialHolidayTypeName: "Flight Only" }).accom_min_star_rating).toBeUndefined();
+  });
+  it("just omits it for a new enquiry", () => {
+    expect(buildEnquirySubmitData(form).accom_min_star_rating).toBeUndefined();
+  });
+  it("still sends a visible rating", () => {
+    expect(buildEnquirySubmitData({ ...form, holidayTypeName: "Hotel Only" }, { initialHolidayTypeName: "Package Holiday" }).accom_min_star_rating).toBe("4 Star");
+  });
+});

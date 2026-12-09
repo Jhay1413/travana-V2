@@ -10,7 +10,7 @@ import { tourOperatorLinkService } from "../tour-operator/tour-operator-link.ser
 
 vi.mock("./json-mapper.repository", () => ({
   jsonMapperRepository: {
-    findCountryByName: vi.fn(),
+    findCountryByNames: vi.fn(),
     findDestinationByName: vi.fn(),
     findResortByName: vi.fn(),
     findAccommodationByName: vi.fn(),
@@ -54,7 +54,7 @@ const CALA_NOVA_INPUT = {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  repo.findCountryByName.mockResolvedValue({ id: "country-es" });
+  repo.findCountryByNames.mockResolvedValue({ id: "country-es" });
   repo.findDestinationByName.mockResolvedValue({ id: "dest-gc" });
   repo.findResortByName.mockResolvedValue({ id: "resort-pr" });
   infer.mockResolvedValue(null);
@@ -115,7 +115,7 @@ describe("mapJsonToIds — AI hierarchy inference", () => {
 
   beforeEach(() => {
     repo.findAccommodationByName.mockResolvedValue(null);
-    repo.findCountryByName.mockResolvedValue(null);
+    repo.findCountryByNames.mockResolvedValue(null);
     repo.findDestinationByName.mockResolvedValue(null);
     repo.findResortByName.mockResolvedValue(null);
     repo.createCountry.mockResolvedValue({ id: "c-new" });
@@ -170,13 +170,13 @@ describe("mapJsonToIds — AI hierarchy inference", () => {
 
   it("does not override a scraped country and passes it to the model as fixed context", async () => {
     infer.mockResolvedValue(TORONTO);
-    repo.findCountryByName.mockResolvedValue({ id: "c-us" });
+    repo.findCountryByNames.mockResolvedValue({ id: "c-us" });
 
     const result = await jsonMapperService.mapJsonToIds({ ...CHELSEA, country: "United States" });
 
-    expect(infer).toHaveBeenCalledWith(expect.objectContaining({ country: "United States" }), undefined);
-    expect(repo.findCountryByName).toHaveBeenCalledWith("United States");
-    expect(repo.findCountryByName).not.toHaveBeenCalledWith("Canada");
+    expect(infer).toHaveBeenCalledWith(expect.objectContaining({ country: "USA" }), undefined);
+    expect(repo.findCountryByNames).toHaveBeenCalledWith(expect.arrayContaining(["USA", "United States"]));
+    expect(repo.findCountryByNames).not.toHaveBeenCalledWith(expect.arrayContaining(["Canada"]));
     expect(repo.createCountry).not.toHaveBeenCalled();
     expect(repo.createDestination).toHaveBeenCalledWith("Toronto", "c-us");
     expect(result.countryId).toBe("c-us");
@@ -203,7 +203,7 @@ describe("mapJsonToIds — AI hierarchy inference", () => {
 
   it("matches an AI-named country that already exists instead of duplicating it", async () => {
     infer.mockResolvedValue(TORONTO);
-    repo.findCountryByName.mockResolvedValue({ id: "c-ca" });
+    repo.findCountryByNames.mockResolvedValue({ id: "c-ca" });
     repo.findDestinationByName.mockResolvedValue({ id: "d-to" });
     repo.findResortByName.mockResolvedValue({ id: "r-to" });
 
@@ -227,6 +227,155 @@ describe("mapJsonToIds — AI hierarchy inference", () => {
 
     expect(infer).toHaveBeenCalledTimes(1);
     expect(repo.createCountry).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("mapJsonToIds — country catalogue gate", () => {
+  const HOTEL = { accommodation: "Some Hotel", destination: "Dest", resort: "Resort" };
+
+  beforeEach(() => {
+    repo.findAccommodationByName.mockResolvedValue(null);
+    repo.findCountryByNames.mockResolvedValue(null);
+    repo.findDestinationByName.mockResolvedValue(null);
+    repo.findResortByName.mockResolvedValue(null);
+    repo.createCountry.mockResolvedValue({ id: "c-new" });
+    repo.createDestination.mockResolvedValue({ id: "d-new" });
+    repo.createResort.mockResolvedValue({ id: "r-new" });
+    repo.createAccommodation.mockResolvedValue({ id: "a-new" });
+  });
+
+  it("never creates a junk country; warns and asks the AI instead (without the junk value)", async () => {
+    infer.mockResolvedValue({ country: "Spain", destination: "Dest", resort: "Resort" });
+
+    const result = await jsonMapperService.mapJsonToIds({ ...HOTEL, country: "Booking" });
+
+    expect(infer).toHaveBeenCalledTimes(1);
+    expect(infer.mock.calls[0][0].country).toBeUndefined();
+    expect(repo.createCountry).toHaveBeenCalledTimes(1);
+    expect(repo.createCountry).toHaveBeenCalledWith("Spain");
+    expect(repo.createCountry).not.toHaveBeenCalledWith("Booking");
+    expect(result.warnings).toContain('"Booking" is not a recognised country — it was ignored. Choose the country manually.');
+    expect(result.warnings).toContain('Created new country: "Spain" (inferred from accommodation)');
+  });
+
+  it("truncates a long junk value to 60 chars in the warning", async () => {
+    const long = "United States of America. Room type and occupancy arrangements should be confirmed at booking.";
+    const result = await jsonMapperService.mapJsonToIds({ ...HOTEL, country: long });
+    expect(repo.createCountry).not.toHaveBeenCalled();
+    expect(result.warnings).toContain(`"${long.slice(0, 60)}" is not a recognised country — it was ignored. Choose the country manually.`);
+    expect(result.warnings).toContain("Cannot create accommodation without country");
+    expect(result.accommodationId).toBe("");
+  });
+
+  it("drops an unrecognised AI country with a warning and creates nothing", async () => {
+    infer.mockResolvedValue({ country: "Times Square", destination: "Dest", resort: "Resort" });
+
+    const result = await jsonMapperService.mapJsonToIds(HOTEL);
+
+    expect(repo.createCountry).not.toHaveBeenCalled();
+    expect(repo.createAccommodation).not.toHaveBeenCalled();
+    expect(result.warnings).toContain('"Times Square" is not a recognised country — it was ignored. Choose the country manually. (inferred from accommodation)');
+    expect(result.warnings).toContain("Cannot create accommodation without country");
+  });
+
+  it('matches "United States of America" to an existing "USA" row via lookupNames', async () => {
+    repo.findCountryByNames.mockResolvedValue({ id: "c-usa" });
+
+    const result = await jsonMapperService.mapJsonToIds({ ...HOTEL, country: "United States of America" });
+
+    const names = repo.findCountryByNames.mock.calls[0][0] as string[];
+    expect(names[0]).toBe("USA");
+    expect(names).toContain("United States of America");
+    expect(repo.createCountry).not.toHaveBeenCalled();
+    expect(result.countryId).toBe("c-usa");
+    expect(result.warnings).toContain('Country "United States of America" read as "USA"');
+  });
+
+  it('resolves "Canary Islands" to Spain', async () => {
+    const result = await jsonMapperService.mapJsonToIds({ ...HOTEL, country: "Canary Islands" });
+
+    expect(infer).not.toHaveBeenCalled();
+    expect(repo.createCountry).toHaveBeenCalledWith("Spain");
+    expect(result.warnings).toContain('Country "Canary Islands" read as "Spain"');
+    expect(result.warnings).toContain('Created new country: "Spain"');
+  });
+
+  it("creates a recognised-but-missing country under the canonical name", async () => {
+    await jsonMapperService.mapJsonToIds({ ...HOTEL, country: "  türkiye. " });
+    expect(repo.createCountry).toHaveBeenCalledWith("Turkey");
+  });
+
+  it("creates a shared new country once across concurrent extra accommodations", async () => {
+    const result = await jsonMapperService.mapJsonToIds({
+      extraAccommodations: [
+        { accommodation: "Hotel A", country: "Greece", destination: "D1", resort: "R1" },
+        { accommodation: "Hotel B", country: "greece", destination: "D2", resort: "R2" },
+      ],
+    });
+    expect(repo.createCountry).toHaveBeenCalledTimes(1);
+    expect(repo.findCountryByNames).toHaveBeenCalledTimes(1);
+    expect(result.warnings.filter((w) => w.startsWith("Created new country"))).toEqual(['Created new country: "Greece"']);
+  });
+
+  it("dedupes repeated unrecognised-country warnings across line items", async () => {
+    const result = await jsonMapperService.mapJsonToIds({
+      extraAccommodations: [{ accommodation: "Hotel A", country: "Booking" }, { accommodation: "Hotel B", country: "Booking" }],
+    });
+    expect(result.warnings.filter((w) => w.includes("not a recognised country"))).toHaveLength(1);
+  });
+
+  it("junk scraped country and no AI answer: nothing created, cannot create accommodation", async () => {
+    infer.mockResolvedValue(null);
+    const result = await jsonMapperService.mapJsonToIds({ ...HOTEL, country: "Results" });
+    expect(repo.createCountry).not.toHaveBeenCalled();
+    expect(repo.createAccommodation).not.toHaveBeenCalled();
+    expect(result.warnings).toContain("Cannot create accommodation without country");
+  });
+
+  it("AI answers 'United States' with an existing USA row: matched, inferred tag on warnings", async () => {
+    infer.mockResolvedValue({ country: "United States", destination: "Dest", resort: "Resort" });
+    repo.findCountryByNames.mockResolvedValue({ id: "c-usa" });
+    const result = await jsonMapperService.mapJsonToIds(HOTEL);
+    expect(repo.findCountryByNames.mock.calls[0][0][0]).toBe("USA");
+    expect(repo.createCountry).not.toHaveBeenCalled();
+    expect(result.countryId).toBe("c-usa");
+    expect(result.warnings).toContain('Matched existing country: "USA" (inferred from accommodation)');
+  });
+
+  it("tags the unrecognised-AI-country warning as inferred", async () => {
+    infer.mockResolvedValue({ country: "Times Square", destination: "Dest", resort: "Resort" });
+    const result = await jsonMapperService.mapJsonToIds(HOTEL);
+    expect(result.warnings).toContain('"Times Square" is not a recognised country — it was ignored. Choose the country manually. (inferred from accommodation)');
+  });
+
+  it("passes the canonical country to the AI when the scraped one was recognised", async () => {
+    await jsonMapperService.mapJsonToIds({ accommodation: "Some Hotel", country: "Canary Islands" });
+    expect(infer.mock.calls[0][0].country).toBe("Spain");
+  });
+
+  it("lodge branch retries the destination unscoped when the country-scoped lookup misses", async () => {
+    repo.findCountryByNames.mockResolvedValue({ id: "c-es" });
+    repo.findDestinationByName.mockImplementation(async (_n: string, countryId?: string) => (countryId ? null : { id: "d-other", country_id: "c-pt" }));
+    const result = await jsonMapperService.mapJsonToIds({ isLodgeQuote: true, country: "Spain", destination: "Algarve" });
+    expect(repo.findDestinationByName).toHaveBeenNthCalledWith(1, "Algarve", "c-es");
+    expect(repo.findDestinationByName).toHaveBeenNthCalledWith(2, "Algarve");
+    expect(result.destinationId).toBe("d-other");
+    expect(result.warnings.some((w) => w.includes("Destination"))).toBe(false);
+    expect(repo.createDestination).not.toHaveBeenCalled();
+  });
+
+  it("lodge branch uses the same resolution (alias match, junk ignored, never creates)", async () => {
+    repo.findCountryByNames.mockResolvedValue({ id: "c-uk" });
+    const ok = await jsonMapperService.mapJsonToIds({ isLodgeQuote: true, country: "England" });
+    expect(repo.findCountryByNames.mock.calls[0][0][0]).toBe("United Kingdom");
+    expect(ok.countryId).toBe("c-uk");
+
+    repo.findCountryByNames.mockClear();
+    const junk = await jsonMapperService.mapJsonToIds({ isLodgeQuote: true, country: "Search" });
+    expect(repo.findCountryByNames).not.toHaveBeenCalled();
+    expect(junk.countryId).toBe("");
+    expect(junk.warnings).toContain('"Search" is not a recognised country — it was ignored. Choose the country manually.');
+    expect(repo.createCountry).not.toHaveBeenCalled();
   });
 });
 

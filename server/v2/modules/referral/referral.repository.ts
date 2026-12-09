@@ -1,11 +1,14 @@
 import { db } from "../../config/database";
-import { referral, clientTable, booking, wallet_transaction } from "@shared/schema";
+import { referral, clientTable, booking, wallet_transaction, auditLog } from "@shared/schema";
 import type { InsertReferral, Referral } from "@shared/schema";
-import { eq, and, lte, sql } from "drizzle-orm";
+import { eq, and, lte, sql, desc, inArray } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 
 const referrerClient = alias(clientTable, "referrer_client");
 const referredClient = alias(clientTable, "referred_client");
+
+const REFERRAL_VOID_LOST_ACTION = "referral.void_booking_lost";
+const REFERRAL_RESTORE_LIVE_ACTION = "referral.restore_booking_live";
 
 export const referralRepository = {
   async create(data: InsertReferral): Promise<Referral> {
@@ -130,6 +133,62 @@ export const referralRepository = {
       .where(eq(referral.id, id))
       .returning();
     return result;
+  },
+
+  /**
+   * Voids a PENDING reward because its booking was lost / cancelled and records why. The referral model has no
+   * notes or reason column, so the marker is an audit_log row (entity_type 'referral', action
+   * 'referral.void_booking_lost'); both writes are one transaction. The restore below only revives rewards
+   * whose latest marker is this one.
+   */
+  async voidForLostBooking(referralId: string, transactionId: string): Promise<void> {
+    await db.transaction(async (tx) => {
+      const voided = await tx
+        .update(referral)
+        .set({ referralStatus: "VOIDED", updatedAt: new Date() })
+        .where(and(eq(referral.id, referralId), eq(referral.referralStatus, "PENDING")))
+        .returning({ id: referral.id });
+      if (voided.length === 0) return;
+      await tx.insert(auditLog).values({
+        action: REFERRAL_VOID_LOST_ACTION,
+        entityType: "referral",
+        entityId: referralId,
+        entityData: { transactionId, reason: "booking lost or cancelled" },
+        performedBy: "system",
+      });
+    });
+  },
+
+  /** True when the reward's latest marker says it was voided because its booking was lost, and no wallet transaction exists for it. */
+  async wasVoidedBecauseBookingLost(referralId: string): Promise<boolean> {
+    const [walletRow] = await db.select({ id: wallet_transaction.id }).from(wallet_transaction).where(eq(wallet_transaction.referral_id, referralId)).limit(1);
+    if (walletRow) return false;
+    const [latest] = await db
+      .select({ action: auditLog.action })
+      .from(auditLog)
+      .where(and(eq(auditLog.entityType, "referral"), eq(auditLog.entityId, referralId), inArray(auditLog.action, [REFERRAL_VOID_LOST_ACTION, REFERRAL_RESTORE_LIVE_ACTION])))
+      .orderBy(desc(auditLog.createdAt))
+      .limit(1);
+    return latest?.action === REFERRAL_VOID_LOST_ACTION;
+  },
+
+  /** Re-opens a reward voided because its booking was lost (VOIDED to PENDING, figures refreshed) and records it. */
+  async restoreAfterBookingLive(referralId: string, data: Partial<InsertReferral>): Promise<void> {
+    await db.transaction(async (tx) => {
+      const restored = await tx
+        .update(referral)
+        .set({ ...data, referralStatus: "PENDING", updatedAt: new Date() })
+        .where(and(eq(referral.id, referralId), eq(referral.referralStatus, "VOIDED")))
+        .returning({ id: referral.id });
+      if (restored.length === 0) return;
+      await tx.insert(auditLog).values({
+        action: REFERRAL_RESTORE_LIVE_ACTION,
+        entityType: "referral",
+        entityId: referralId,
+        entityData: { reason: "booking live again" },
+        performedBy: "system",
+      });
+    });
   },
 
   async voidByTransactionId(transactionId: string): Promise<void> {
@@ -318,6 +377,7 @@ export const referralRepository = {
         bookingCommission: bookingAlias.package_commission,
         bookingStatus: bookingAlias.booking_status,
         bookingHaysRef: bookingAlias.hays_ref,
+        bookingIsActive: bookingAlias.is_active,
       })
       .from(referral)
       .leftJoin(referredClient, eq(referral.referredClientId, referredClient.id))
@@ -327,6 +387,10 @@ export const referralRepository = {
 
     const transactionHistory = txRows.map((r) => ({
       ...r,
+      // Paid (or credited to the wallet) and the booking was lost / cancelled afterwards: kept, not clawed back.
+      paidBeforeBookingLost:
+        (r.referralStatus === "PAID" || r.referralStatus === "IN_WALLET") &&
+        (r.bookingStatus === "LOST" || r.bookingIsActive === false),
       isDue:
         r.referralStatus === "PENDING" &&
         r.payoutTriggerDate !== null &&

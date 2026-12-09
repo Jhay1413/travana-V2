@@ -1,31 +1,26 @@
 import { AlertCircle, Loader2 } from "lucide-react";
 import { requestErrorStatus } from "@/lib/request-error";
 import { Card } from "@/components/ui/card";
+import { NoOrganisationCard } from "@/components/shared/no-organisation-card";
 import { AdminSetupChecklist } from "@/features/onboarding";
 import { useOrganizationOverviewStats } from "@/hooks/queries";
+import { useExportTeamSales } from "../api/use-money-first";
 import { useDashboardBranch } from "../state/use-dashboard-branch";
-import { BriefingCard } from "./briefing-card";
-import { CommissionChartCard } from "./commission-chart-card";
-import { CompareCard } from "./compare-card";
-import { DeparturesCard } from "./departures-card";
-import { HeadlineBand } from "./headline-band";
-import { HomeworkersCard } from "./homeworkers-card";
+import { AlertStrip } from "./alert-strip";
+import { BalancesCard } from "./balances-card";
+import { DeparturesNextCard } from "./departures-next-card";
 import { PageHead } from "./page-head";
-import { SalesHealth } from "./sales-health";
-import { SourcesCard } from "./sources-card";
-import { SupplierLeagueCard } from "./supplier-league-card";
-import { TeamPerformanceCard } from "./team-performance-card";
-
-// 12-column grid from 1101px up; one column below that.
-const SPAN_5 = "min-[1101px]:col-span-5";
-const SPAN_7 = "min-[1101px]:col-span-7";
-const SPAN_12 = "min-[1101px]:col-span-12";
+import { ProfitSection } from "./profit-section";
+import { ProfitTrendCard } from "./profit-trend-card";
+import { TeamActivityCard } from "./team-activity-card";
+import { TeamSalesCard } from "./team-sales-card";
 
 const errorStatus = requestErrorStatus;
 
 export function AdminDashboard() {
   const branch = useDashboardBranch();
-  const { data, isLoading, isError, error } = useOrganizationOverviewStats(branch.branchId);
+  const { data, isLoading, isError, error, isPlaceholderData } = useOrganizationOverviewStats(branch.branchId);
+  const exportCsv = useExportTeamSales(branch.branchId);
 
   // Full-page loader only when there is nothing to show; a branch switch keeps the
   // previous figures on screen (keepPreviousData) while the new ones load.
@@ -44,11 +39,8 @@ export function AdminDashboard() {
     // Platform admins with no organisation in context: keep the head, explain, render no widgets.
     return (
       <div className="text-compact -m-4 flex min-h-full min-w-0 flex-col gap-6 bg-social-page p-4 md:-m-6 md:p-6" data-testid="organization-overview-page">
-        <PageHead organizationName={null} showBranchSelect={false} branches={[]} selectedBranch={branch.selected} onBranchChange={branch.setBranch} />
-        <Card className="mx-auto mt-4 max-w-lg p-6 text-center" data-testid="organization-overview-no-org">
-          <h2 className="text-base font-semibold">This dashboard needs an organisation</h2>
-          <p className="mt-1 text-[13px] text-social-muted">Platform admins: open an agency from All Agencies.</p>
-        </Card>
+        <PageHead showBranchSelect={false} branches={[]} selectedBranch={branch.selected} onBranchChange={branch.setBranch} />
+        <NoOrganisationCard page="dashboard" testId="organization-overview-no-org" />
       </div>
     );
   }
@@ -67,32 +59,31 @@ export function AdminDashboard() {
 
   return (
     <div
-      className="text-compact -m-4 flex min-h-full min-w-0 flex-col gap-6 bg-social-page p-4 md:-m-6 md:p-6"
+      className="text-compact -m-4 flex min-h-full min-w-0 flex-col gap-[22px] bg-social-page p-4 md:-m-6 md:p-6"
       data-testid="organization-overview-page"
     >
       <PageHead
-        organizationName={data.organization?.name}
         showBranchSelect={branch.showSelect}
         branches={branch.sortedBranches}
         selectedBranch={branch.selected}
         onBranchChange={branch.setBranch}
+        onExport={() => exportCsv.mutate()}
+        exporting={exportCsv.isPending}
       />
 
       <AdminSetupChecklist />
 
-      <HeadlineBand kpis={data.kpis} />
-      <SalesHealth kpis={data.kpis} />
+      <ProfitSection branchId={branch.branchId} monthTarget={data.kpis.monthTarget} monthName={data.kpis.currentMonthName} targetStale={isPlaceholderData} />
+      <AlertStrip branchId={branch.branchId} />
+      <TeamSalesCard branchId={branch.branchId} />
+      <ProfitTrendCard branchId={branch.branchId} />
 
-      <div className="grid grid-cols-1 gap-6 min-[1101px]:grid-cols-12">
-        <BriefingCard className={SPAN_5} />
-        <DeparturesCard className={SPAN_7} />
-        <CompareCard branchId={branch.branchId} className={SPAN_7} />
-        <SourcesCard branchId={branch.branchId} className={SPAN_5} />
-        <TeamPerformanceCard pageBranchId={branch.branchId} className={SPAN_12} />
-        <HomeworkersCard rows={data.homeworkers} className={SPAN_12} />
-        <CommissionChartCard trend={data.trend} className={SPAN_7} />
-        <SupplierLeagueCard rows={data.tourOperatorBreakdown} className={SPAN_5} />
+      <div className="flex flex-wrap items-start gap-[22px]" data-testid="row-departures-balances">
+        <DeparturesNextCard branchId={branch.branchId} className="min-w-[min(100%,520px)] flex-[1.3_1_520px]" />
+        <BalancesCard branchId={branch.branchId} className="min-w-[min(100%,380px)] flex-[1_1_380px]" />
       </div>
+
+      <TeamActivityCard branchId={branch.branchId} />
     </div>
   );
 }

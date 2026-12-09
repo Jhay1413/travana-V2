@@ -8,6 +8,8 @@ import type { Quote } from "@/features/quote/types";
 import type { QuoteDisplay } from "@/features/quote/components/quote-types";
 import { formatUKDate } from "@/features/quote/components/quote-types";
 import { timeAgo } from "@/features/quote/lib/quote-views";
+import { holidayKind, KIND_COMPARE_LABEL } from "@/features/client/lib/holiday-kind";
+import { compareCheckIn, flightOnlyPlace } from "@/features/client/lib/holiday-variant";
 
 export const MAX_COMPARE_OTHERS = 2;
 
@@ -46,6 +48,10 @@ export interface CompareColumn {
   pricePerPerson: number;
   dates: string;
   board: string;
+  /** "Hotel only", "Flight only", "Flights and hotel", "Hot tub break" or "Cruise". */
+  type: string;
+  /** "Mon 21 Dec, from 15:00", or "Not set". */
+  checkIn: string;
   outbound: string;
   views: string;
   isCurrent: boolean;
@@ -84,12 +90,17 @@ export function buildCompareColumn(
   return {
     id: q.id,
     title: q.quoteTitle || "Untitled quote",
-    place: [q.destinationName, q.countryName].filter(Boolean).join(", "),
+    place:
+      holidayKind(q.packageType) === "flight-only"
+        ? [flightOnlyPlace(q).destination, flightOnlyPlace(q).country].filter(Boolean).join(", ")
+        : [q.destinationName, q.countryName].filter(Boolean).join(", "),
     imageUrl: extras.imageUrl,
     total: q.commissions.price,
     pricePerPerson: q.pricePerPerson,
     dates: compareDates(q),
     board: q.accommodation.board || "Not set",
+    type: KIND_COMPARE_LABEL[holidayKind(q.packageType)],
+    checkIn: compareCheckIn(q),
     outbound: compareOutbound(q),
     views: compareViews(extras.views, extras.now),
     isCurrent: extras.isCurrent,

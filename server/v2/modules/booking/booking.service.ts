@@ -14,8 +14,10 @@ import { tagService } from "../tag/tag.service";
 import { taskService } from "../task/task.service";
 import { walletService } from "../wallet/wallet.service";
 import { fireAutoTriggerForClient } from "../sms/sms.service";
+import { bookingChecklistSync } from "../booking-checklist/booking-checklist-sync.service";
 import { tourOperatorLinkService } from "../tour-operator/tour-operator-link.service";
 import { AppError } from "../../utils/error-handler";
+import { assertValidStarRating } from "../quote/quote-child.validator";
 import type { Scope } from "../../utils/scope";
 import { normaliseNewHaysRef, requireHaysRef } from "../../utils/hays-ref";
 import type {
@@ -101,9 +103,10 @@ interface CruisePayloadData {
 }
 
 interface BookingRelationData extends CruisePayloadData {
-  outboundFlight?: Partial<InsertBookingFlight>;
-  inboundFlight?: Partial<InsertBookingFlight>;
-  primaryAccommodation?: Partial<InsertBookingAccomodation>;
+  // null removes the row on update; undefined leaves it untouched.
+  outboundFlight?: Partial<InsertBookingFlight> | null;
+  inboundFlight?: Partial<InsertBookingFlight> | null;
+  primaryAccommodation?: Partial<InsertBookingAccomodation> | null;
   transfers?: Record<string, unknown>[];
   carHires?: Record<string, unknown>[];
   attractionTickets?: Record<string, unknown>[];
@@ -194,7 +197,20 @@ export const bookingService = {
     };
   },
 
-  async convertQuoteToBooking(quoteId: string, rawHaysRef: string, supplierRef: string, scope: ScopeOrTrusted) {
+  /**
+   * Converts a quote to a booking. A deal holds at most one booking (booking.transaction_id is unique), so when the
+   * quote's deal already has one (live, lost or cancelled alike - the row exists either way) the caller must
+   * confirm with `confirmSeparateDeal`: without it the answer is 409 DEAL_ALREADY_BOOKED carrying the existing
+   * booking's reference; with it the quote is moved to a brand new deal (one DB transaction, see
+   * newQuoteRepository.moveQuoteToNewDeal) and converted there exactly like a normal conversion.
+   */
+  async convertQuoteToBooking(
+    quoteId: string,
+    rawHaysRef: string,
+    supplierRef: string,
+    scope: ScopeOrTrusted,
+    options: { confirmSeparateDeal?: boolean } = {},
+  ) {
     // validate() does not write parsed values back, so normalise here before saving.
     const haysRef = requireHaysRef(rawHaysRef);
     const q = await newQuoteRepository.findById(quoteId);
@@ -202,7 +218,7 @@ export const bookingService = {
 
     await assertTransactionInScopeForWrite(q.transaction_id, scope);
 
-    const txn = await transactionRepository.findById(q.transaction_id);
+    let txn = await transactionRepository.findById(q.transaction_id);
     if (!txn) throw new AppError("Transaction not found", 404);
 
     // Scope check: the source quote's transaction must belong to caller's org.
@@ -211,200 +227,273 @@ export const bookingService = {
     }
 
     const existingBooking = await bookingRepository.findByTransactionId(q.transaction_id);
-    if (existingBooking) throw new AppError("Transaction already has a booking", 400);
+    const bookingDetails = existingBooking
+      ? {
+          existingBooking: {
+            id: existingBooking.id,
+            haysRef: existingBooking.hays_ref,
+            supplierRef: existingBooking.supplier_ref,
+            status: existingBooking.booking_status ?? null,
+            isActive: existingBooking.is_active !== false,
+          },
+        }
+      : undefined;
+    if (existingBooking) {
+      // This very quote is the one that was converted: booking it again would book it twice (two
+      // commissions, two referral rewards). Refused outright, there is no confirm option.
+      if (existingBooking.quote_id === quoteId) {
+        throw new AppError(
+          "This quote was already converted to a booking.",
+          409,
+          true,
+          "QUOTE_ALREADY_CONVERTED",
+          bookingDetails,
+        );
+      }
+      if (!options.confirmSeparateDeal) {
+        throw new AppError(
+          "This deal already has a booking. Converting this quote will create a separate deal.",
+          409,
+          true,
+          "DEAL_ALREADY_BOOKED",
+          bookingDetails,
+        );
+      }
+    }
 
-    const b = await bookingRepository.create({
-      transaction_id: q.transaction_id,
-      holiday_type_id: q.holiday_type_id,
-      hays_ref: haysRef,
-      supplier_ref: supplierRef,
-      sales_price: q.sales_price,
-      package_commission: q.package_commission,
-      travel_date: q.travel_date,
-      title: q.title,
-      discounts: q.discounts,
-      service_charge: q.service_charge,
-      num_of_nights: q.num_of_nights,
-      pets: q.pets,
-      cottage_id: q.cottage_id,
-      lodge_id: q.lodge_id,
-      lodge_type: q.lodge_type,
-      transfer_type: q.transfer_type,
-      infant: q.infant || 0,
-      child: q.child || 0,
-      adult: q.adult || 0,
-      price_per_person: calcPricePerPerson(q.sales_price, q.adult, q.child, q.discounts, q.service_charge),
-      booking_status: 'BOOKED',
-      main_tour_operator_id: q.main_tour_operator_id,
-      deal_type: q.deal_type,
-      pre_booked_seats: q.pre_booked_seats,
-      flight_meals: q.flight_meals,
+    // Everything that writes the booking (the move to a separate deal, the booking row, its copied children,
+    // images, per-person price, quote link and the deal's status) is ONE database transaction: a failure
+    // anywhere leaves the quote on its original deal and no booking behind. Side effects (tasks, VIP badge,
+    // referral, SMS) run after it commits.
+    let dealId = q.transaction_id;
+    const b = await bookingRepository.runInTransaction(async () => {
+      if (existingBooking) {
+        // Re-checked under the quote's row lock: it is still on the deal we looked at, and that deal still
+        // has a (different) booking. Otherwise nothing is moved and the caller gets a 409.
+        const moved = await newQuoteRepository.moveQuoteToNewDeal(quoteId, {
+          fromTransactionId: q.transaction_id,
+          userId: "userId" in scope ? scope.userId : null,
+          name: null,
+        });
+        if (!moved.ok) {
+          throw new AppError(
+            moved.code === "QUOTE_ALREADY_CONVERTED"
+              ? "This quote was already converted to a booking."
+              : "This quote or its deal changed while you were converting it. Please check it and try again.",
+            409,
+            true,
+            moved.code,
+            moved.existingBooking ? { existingBooking: moved.existingBooking } : undefined,
+          );
+        }
+        dealId = moved.transactionId;
+      }
+
+      const created = await bookingRepository.create({
+        transaction_id: dealId,
+        holiday_type_id: q.holiday_type_id,
+        hays_ref: haysRef,
+        supplier_ref: supplierRef,
+        sales_price: q.sales_price,
+        package_commission: q.package_commission,
+        travel_date: q.travel_date,
+        title: q.title,
+        discounts: q.discounts,
+        service_charge: q.service_charge,
+        num_of_nights: q.num_of_nights,
+        pets: q.pets,
+        cottage_id: q.cottage_id,
+        lodge_id: q.lodge_id,
+        lodge_type: q.lodge_type,
+        transfer_type: q.transfer_type,
+        infant: q.infant || 0,
+        child: q.child || 0,
+        adult: q.adult || 0,
+        price_per_person: calcPricePerPerson(q.sales_price, q.adult, q.child, q.discounts, q.service_charge),
+        booking_status: 'BOOKED',
+        main_tour_operator_id: q.main_tour_operator_id,
+        deal_type: q.deal_type,
+        pre_booked_seats: q.pre_booked_seats,
+        flight_meals: q.flight_meals,
+      });
+
+      const quoteDetails = await newQuoteRepository.findWithDetails(quoteId);
+      if (quoteDetails) {
+        for (const f of quoteDetails.flights || []) {
+          await bookingRepository.addFlight({
+            booking_id: created.id,
+            flight_number: f.flight_number,
+            flight_ref: f.flight_ref,
+            departing_airport_id: f.departing_airport_id,
+            arrival_airport_id: f.arrival_airport_id,
+            tour_operator_id: f.tour_operator_id,
+            flight_type: f.flight_type,
+            departure_date_time: f.departure_date_time,
+            arrival_date_time: f.arrival_date_time,
+            is_included_in_package: f.is_included_in_package,
+            cost: f.cost,
+            commission: f.commission,
+          } as InsertBookingFlight);
+        }
+        for (const a of quoteDetails.accommodations || []) {
+          await bookingRepository.addAccommodation({
+            booking_id: created.id,
+            booking_ref: a.booking_ref,
+            tour_operator_id: a.tour_operator_id,
+            no_of_nights: a.no_of_nights,
+            room_type: a.room_type,
+            board_basis_id: a.board_basis_id,
+            check_in_date_time: a.check_in_date_time,
+            stay_type: a.stay_type,
+            is_primary: a.is_primary,
+            is_included_in_package: a.is_included_in_package,
+            cost: a.cost,
+            commission: a.commission,
+            accomodation_id: a.accomodation_id,
+            star_rating: a.star_rating,
+          } as InsertBookingAccomodation);
+        }
+        for (const t of quoteDetails.transfers || []) {
+          await bookingRepository.addTransfer({
+            booking_id: created.id,
+            booking_ref: t.booking_ref,
+            tour_operator_id: t.tour_operator_id,
+            pick_up_location: t.pick_up_location,
+            drop_off_location: t.drop_off_location,
+            pick_up_time: t.pick_up_time,
+            drop_off_time: t.drop_off_time,
+            is_included_in_package: t.is_included_in_package,
+            cost: t.cost,
+            commission: t.commission,
+            note: t.note,
+          } as InsertBookingTransfer);
+        }
+        for (const c of quoteDetails.carHires || []) {
+          await bookingRepository.addCarHire({
+            booking_id: created.id,
+            booking_ref: c.booking_ref,
+            tour_operator_id: c.tour_operator_id,
+            pick_up_location: c.pick_up_location,
+            drop_off_location: c.drop_off_location,
+            pick_up_time: c.pick_up_time,
+            drop_off_time: c.drop_off_time,
+            no_of_days: c.no_of_days,
+            driver_age: c.driver_age,
+            is_included_in_package: c.is_included_in_package,
+            cost: c.cost,
+            commission: c.commission,
+          } as InsertBookingCarHire);
+        }
+        for (const t of quoteDetails.attractionTickets || []) {
+          await bookingRepository.addAttractionTicket({
+            booking_id: created.id,
+            booking_ref: t.booking_ref,
+            tour_operator_id: t.tour_operator_id,
+            ticket_type: t.ticket_type,
+            date_of_visit: t.date_of_visit,
+            cost: t.cost,
+            commission: t.commission,
+            number_of_tickets: t.number_of_tickets,
+            is_included_in_package: t.is_included_in_package,
+          } as InsertBookingAttractionTicket);
+        }
+        for (const p of quoteDetails.loungePasses || []) {
+          await bookingRepository.addLoungePass({
+            booking_id: created.id,
+            booking_ref: p.booking_ref,
+            terminal: p.terminal,
+            airport_id: p.airport_id,
+            date_of_usage: p.date_of_usage,
+            tour_operator_id: p.tour_operator_id,
+            cost: p.cost,
+            commission: p.commission,
+            is_included_in_package: p.is_included_in_package,
+            note: p.note,
+          } as InsertBookingLoungePass);
+        }
+        for (const p of quoteDetails.airportParkings || []) {
+          await bookingRepository.addAirportParking({
+            booking_id: created.id,
+            booking_ref: p.booking_ref,
+            airport_id: p.airport_id,
+            parking_type: p.parking_type,
+            parking_date: p.parking_date,
+            car_make: p.car_make,
+            car_model: p.car_model,
+            colour: p.colour,
+            car_reg_number: p.car_reg_number,
+            duration: p.duration,
+            tour_operator_id: p.tour_operator_id,
+            is_included_in_package: p.is_included_in_package,
+            cost: p.cost,
+            commission: p.commission,
+          } as InsertBookingAirportParking);
+        }
+        for (const c of quoteDetails.cruises || []) {
+          const bookingCruise = await bookingRepository.addCruise({
+            booking_id: created.id,
+            tour_operator_id: c.tour_operator_id,
+            cruise_line: c.cruise_line,
+            ship: c.ship,
+            cruise_date: c.cruise_date,
+            cabin_type: c.cabin_type,
+            cruise_name: c.cruise_name,
+            pre_cruise_stay: c.pre_cruise_stay,
+            post_cruise_stay: c.post_cruise_stay,
+          } as InsertBookingCruise);
+          for (const extra of c.extras || []) {
+            await bookingRepository.addCruiseItemExtra({
+              booking_cruise_id: bookingCruise.id,
+              cruise_extra_id: extra.cruise_extra_id,
+            } as InsertBookingCruiseItemExtra);
+          }
+          for (const item of c.itinerary || []) {
+            await bookingRepository.addCruiseItinerary({
+              booking_cruise_id: bookingCruise.id,
+              day_number: item.day_number,
+              description: item.description,
+            } as InsertBookingCruiseItinerary);
+          }
+        }
+
+        const childAges = (quoteDetails.passengers || [])
+          .filter((p: any) => p.type === "child")
+          .map((p: any) => Number(p.age) || 0);
+        if (childAges.length > 0) {
+          await newQuoteRepository.replaceChildPassengers(created.id, "booking", childAges);
+        }
+      }
+
+      const quoteImgs = await quoteImageRepository.getByQuoteId(quoteId);
+      if (quoteImgs.length > 0) {
+        await bookingRepository.addImages(
+          created.id,
+          quoteImgs
+            .filter((img): img is typeof img & { url: string } => !!img.url)
+            .map((img) => ({ url: img.url, isPrimary: img.isPrimary })),
+        );
+      }
+
+      // The extras were copied after the booking row, so its per person (which includes the
+      // extras not in the package) is recomputed now that they are in place.
+      await refreshBookingPricePerPerson(created.id);
+
+      // Record which quote converted to this booking; there is no WON status on the quote.
+      // The deal is won when transaction.status = 'on_booking' and booking.quote_id points here.
+      await bookingRepository.update(created.id, { quote_id: quoteId });
+      // is_active:true in the same UPDATE: an earlier "quote lost" may have switched the deal off, and a
+      // live booking must never sit on an inactive deal.
+      await transactionRepository.update(dealId, { status: 'on_booking', is_active: true });
+      return created;
     });
-
-    const quoteDetails = await newQuoteRepository.findWithDetails(quoteId);
-    if (quoteDetails) {
-      for (const f of quoteDetails.flights || []) {
-        await bookingRepository.addFlight({
-          booking_id: b.id,
-          flight_number: f.flight_number,
-          flight_ref: f.flight_ref,
-          departing_airport_id: f.departing_airport_id,
-          arrival_airport_id: f.arrival_airport_id,
-          tour_operator_id: f.tour_operator_id,
-          flight_type: f.flight_type,
-          departure_date_time: f.departure_date_time,
-          arrival_date_time: f.arrival_date_time,
-          is_included_in_package: f.is_included_in_package,
-          cost: f.cost,
-          commission: f.commission,
-        } as InsertBookingFlight);
-      }
-      for (const a of quoteDetails.accommodations || []) {
-        await bookingRepository.addAccommodation({
-          booking_id: b.id,
-          booking_ref: a.booking_ref,
-          tour_operator_id: a.tour_operator_id,
-          no_of_nights: a.no_of_nights,
-          room_type: a.room_type,
-          board_basis_id: a.board_basis_id,
-          check_in_date_time: a.check_in_date_time,
-          stay_type: a.stay_type,
-          is_primary: a.is_primary,
-          is_included_in_package: a.is_included_in_package,
-          cost: a.cost,
-          commission: a.commission,
-          accomodation_id: a.accomodation_id,
-        } as InsertBookingAccomodation);
-      }
-      for (const t of quoteDetails.transfers || []) {
-        await bookingRepository.addTransfer({
-          booking_id: b.id,
-          booking_ref: t.booking_ref,
-          tour_operator_id: t.tour_operator_id,
-          pick_up_location: t.pick_up_location,
-          drop_off_location: t.drop_off_location,
-          pick_up_time: t.pick_up_time,
-          drop_off_time: t.drop_off_time,
-          is_included_in_package: t.is_included_in_package,
-          cost: t.cost,
-          commission: t.commission,
-          note: t.note,
-        } as InsertBookingTransfer);
-      }
-      for (const c of quoteDetails.carHires || []) {
-        await bookingRepository.addCarHire({
-          booking_id: b.id,
-          booking_ref: c.booking_ref,
-          tour_operator_id: c.tour_operator_id,
-          pick_up_location: c.pick_up_location,
-          drop_off_location: c.drop_off_location,
-          pick_up_time: c.pick_up_time,
-          drop_off_time: c.drop_off_time,
-          no_of_days: c.no_of_days,
-          driver_age: c.driver_age,
-          is_included_in_package: c.is_included_in_package,
-          cost: c.cost,
-          commission: c.commission,
-        } as InsertBookingCarHire);
-      }
-      for (const t of quoteDetails.attractionTickets || []) {
-        await bookingRepository.addAttractionTicket({
-          booking_id: b.id,
-          booking_ref: t.booking_ref,
-          tour_operator_id: t.tour_operator_id,
-          ticket_type: t.ticket_type,
-          date_of_visit: t.date_of_visit,
-          cost: t.cost,
-          commission: t.commission,
-          number_of_tickets: t.number_of_tickets,
-          is_included_in_package: t.is_included_in_package,
-        } as InsertBookingAttractionTicket);
-      }
-      for (const p of quoteDetails.loungePasses || []) {
-        await bookingRepository.addLoungePass({
-          booking_id: b.id,
-          booking_ref: p.booking_ref,
-          terminal: p.terminal,
-          airport_id: p.airport_id,
-          date_of_usage: p.date_of_usage,
-          tour_operator_id: p.tour_operator_id,
-          cost: p.cost,
-          commission: p.commission,
-          is_included_in_package: p.is_included_in_package,
-          note: p.note,
-        } as InsertBookingLoungePass);
-      }
-      for (const p of quoteDetails.airportParkings || []) {
-        await bookingRepository.addAirportParking({
-          booking_id: b.id,
-          booking_ref: p.booking_ref,
-          airport_id: p.airport_id,
-          parking_type: p.parking_type,
-          parking_date: p.parking_date,
-          car_make: p.car_make,
-          car_model: p.car_model,
-          colour: p.colour,
-          car_reg_number: p.car_reg_number,
-          duration: p.duration,
-          tour_operator_id: p.tour_operator_id,
-          is_included_in_package: p.is_included_in_package,
-          cost: p.cost,
-          commission: p.commission,
-        } as InsertBookingAirportParking);
-      }
-      for (const c of quoteDetails.cruises || []) {
-        const bookingCruise = await bookingRepository.addCruise({
-          booking_id: b.id,
-          tour_operator_id: c.tour_operator_id,
-          cruise_line: c.cruise_line,
-          ship: c.ship,
-          cruise_date: c.cruise_date,
-          cabin_type: c.cabin_type,
-          cruise_name: c.cruise_name,
-          pre_cruise_stay: c.pre_cruise_stay,
-          post_cruise_stay: c.post_cruise_stay,
-        } as InsertBookingCruise);
-        for (const extra of c.extras || []) {
-          await bookingRepository.addCruiseItemExtra({
-            booking_cruise_id: bookingCruise.id,
-            cruise_extra_id: extra.cruise_extra_id,
-          } as InsertBookingCruiseItemExtra);
-        }
-        for (const item of c.itinerary || []) {
-          await bookingRepository.addCruiseItinerary({
-            booking_cruise_id: bookingCruise.id,
-            day_number: item.day_number,
-            description: item.description,
-          } as InsertBookingCruiseItinerary);
-        }
-      }
-
-      const childAges = (quoteDetails.passengers || [])
-        .filter((p: any) => p.type === "child")
-        .map((p: any) => Number(p.age) || 0);
-      if (childAges.length > 0) {
-        await newQuoteRepository.replaceChildPassengers(b.id, "booking", childAges);
-      }
+    if (dealId !== q.transaction_id) {
+      const newTxn = await transactionRepository.findById(dealId);
+      if (!newTxn) throw new AppError("Transaction not found", 404);
+      txn = newTxn;
     }
 
-    const quoteImgs = await quoteImageRepository.getByQuoteId(quoteId);
-    if (quoteImgs.length > 0) {
-      await bookingRepository.addImages(
-        b.id,
-        quoteImgs
-          .filter((img): img is typeof img & { url: string } => !!img.url)
-          .map((img) => ({ url: img.url, isPrimary: img.isPrimary })),
-      );
-    }
-
-    // The extras were copied after the booking row, so its per person (which includes the
-    // extras not in the package) is recomputed now that they are in place.
-    await refreshBookingPricePerPerson(b.id);
-
-    // Record which quote converted to this booking; there is no WON status on the quote.
-    // The deal is won when transaction.status = 'on_booking' and booking.quote_id points here.
-    await bookingRepository.update(b.id, { quote_id: quoteId });
-    await transactionRepository.update(q.transaction_id, { status: 'on_booking' });
+    // A new booking starts its checklist from what the client already has saved (best effort, never throws).
+    await bookingChecklistSync.syncBooking(b.id);
 
     // Converting a quote into a booking: close out the quote's open tasks.
     // Best-effort — must never block the conversion.
@@ -423,7 +512,7 @@ export const bookingService = {
       const client = await neonClientRepository.findById(txn.client_id);
       await vipEnrollmentService.enrollClient(txn.client_id);
 
-      await referralService.ensureReferralForBooking({ client, booking: b, transactionId: q.transaction_id });
+      await referralService.ensureReferralForBooking({ client, booking: b, transactionId: dealId });
     }
 
     if (txn.client_id) {
@@ -466,7 +555,10 @@ export const bookingService = {
       ...bookingFields,
       price_per_person: calcPricePerPerson(data.sales_price, data.adult, data.child, data.discounts, data.service_charge, data.wallet_credit),
     });
-    await transactionRepository.update(data.transaction_id, { status: 'on_booking' });
+    // is_active:true in the same UPDATE (see convertQuoteToBooking).
+    await transactionRepository.update(data.transaction_id, { status: 'on_booking', is_active: true });
+
+    await bookingChecklistSync.syncBooking(b.id);
 
     if (childAges !== undefined) {
       await newQuoteRepository.replaceChildPassengers(b.id, "booking", childAges);
@@ -506,6 +598,8 @@ export const bookingService = {
 
   async updateBooking(id: string, rawData: UpdateBookingPayload, scope: ScopeOrTrusted) {
     await assertBookingInScopeForWrite(id, scope);
+    assertValidStarRating(rawData.primaryAccommodation);
+    (rawData.extraAccommodations ?? []).forEach((extra) => assertValidStarRating(extra as { star_rating?: unknown }));
     await tourOperatorLinkService.assertPayloadOperatorsLinked(scope, rawData, () => bookingRepository.findTourOperatorIds(id));
     // The stored HAYS Ref is only needed to skip the format check for an unchanged legacy value.
     const stored = "hays_ref" in rawData ? await bookingRepository.findById(id) : undefined;
@@ -557,13 +651,20 @@ export const bookingService = {
       : await bookingRepository.findById(id);
     if (!b) throw new AppError("Booking not found", 404);
 
-    if (outboundFlight) {
+    // Contract: absent = untouched; explicit null = delete that flight / the primary accommodation.
+    if (outboundFlight === null) {
+      await bookingRepository.deleteFlightsByType(id, "outbound");
+    } else if (outboundFlight) {
       await bookingRepository.upsertFlightByType(id, "outbound", outboundFlight);
     }
-    if (inboundFlight) {
+    if (inboundFlight === null) {
+      await bookingRepository.deleteFlightsByType(id, "inbound");
+    } else if (inboundFlight) {
       await bookingRepository.upsertFlightByType(id, "inbound", inboundFlight);
     }
-    if (primaryAccommodation) {
+    if (primaryAccommodation === null) {
+      await bookingRepository.deletePrimaryAccommodation(id);
+    } else if (primaryAccommodation) {
       await bookingRepository.upsertPrimaryAccommodation(id, primaryAccommodation);
     }
     if (transfers !== undefined) {
@@ -595,6 +696,16 @@ export const bookingService = {
       await newQuoteRepository.replaceChildPassengers(id, "booking", childAges);
     }
 
+    // The referral reward follows the booking's CURRENT state on every save (state-based, so a failed run is
+    // retried by the next save). It must never fail the booking save itself: log and carry on.
+    if (b.transaction_id) {
+      try {
+        await referralService.syncForBookingState({ transactionId: b.transaction_id, booking: b });
+      } catch (err) {
+        console.error('REFERRAL SYNC (booking.service) - error:', err);
+      }
+    }
+
     if (bookingData.package_commission !== undefined && b.transaction_id) {
       await referralService.syncCommissionByTransaction(
         b.transaction_id,
@@ -607,6 +718,11 @@ export const bookingService = {
         b.transaction_id,
         String(bookingData.travel_date)
       );
+    }
+
+    // The return date (travel date + nights) decides whether passports are valid for the trip.
+    if (bookingData.travel_date !== undefined || bookingData.num_of_nights !== undefined) {
+      await bookingChecklistSync.syncBooking(id);
     }
 
     if ('wallet_credit' in bookingData && b.transaction_id) {

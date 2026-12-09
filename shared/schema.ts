@@ -1,5 +1,5 @@
 import { sql, relations } from "drizzle-orm";
-import { pgTable, pgEnum, text, varchar, integer, bigint, decimal, numeric, doublePrecision, timestamp, boolean, index, jsonb, uuid, date, unique, uniqueIndex, vector, check, type AnyPgColumn } from "drizzle-orm/pg-core";
+import { pgTable, pgEnum, text, varchar, integer, bigint, decimal, numeric, doublePrecision, timestamp, boolean, index, jsonb, uuid, date, unique, uniqueIndex, vector, check, primaryKey, type AnyPgColumn } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
@@ -142,6 +142,8 @@ export const user = pgTable("user", {
   orgRole: varchar("org_role"),
   verificationToken: text("verification_token"),
   verificationTokenExpiry: timestamp("verification_token_expiry"),
+  // Throttled "last seen" stamp for the Teams page; null until the first authenticated request.
+  lastActiveAt: timestamp("last_active_at", { withTimezone: true }),
 });
 
 export const insertUserSchema = createInsertSchema(user).omit({ createdAt: true, updatedAt: true });
@@ -993,6 +995,8 @@ export const quote_accomodation = pgTable('quote_accomodation', {
   cost: numeric({ precision: 10, scale: 2 }),
   commission: numeric({ precision: 10, scale: 2 }),
   accomodation_id: uuid().references(() => accomodation_list.id),
+  // Hotel star rating 1-5 (validated in the API); null = not set.
+  star_rating: integer(),
   quote_id: uuid().references(() => quote.id, { onDelete: "cascade" }),
 }, (table) => [index("idx_quote_accomodation_quote_id").on(table.quote_id)]);
 export type QuoteAccomodation = typeof quote_accomodation.$inferSelect;
@@ -1160,6 +1164,8 @@ export const booking = pgTable('booking_table', {
   // (transaction_id already carries a unique index from its .unique() constraint.)
   index("idx_booking_date_created").on(table.date_created),
   index("idx_booking_main_tour_operator").on(table.main_tour_operator_id),
+  // Forwards and Departures filter bookings by a travel-date range.
+  index("idx_booking_travel_date").on(table.travel_date),
 ]);
 
 export const insertBookingSchema = createInsertSchema(booking).omit({ id: true, date_created: true });
@@ -1244,6 +1250,8 @@ export const booking_accomodation = pgTable('booking_accomodation', {
   cost: numeric({ precision: 10, scale: 2 }),
   commission: numeric({ precision: 10, scale: 2 }),
   accomodation_id: uuid().references(() => accomodation_list.id),
+  // Hotel star rating 1-5 (validated in the API); null = not set.
+  star_rating: integer(),
   booking_id: uuid().references(() => booking.id, { onDelete: "cascade" }),
 }, (table) => [index("idx_booking_accomodation_booking_id").on(table.booking_id)]);
 export type BookingAccomodation = typeof booking_accomodation.$inferSelect;
@@ -1391,7 +1399,10 @@ export const booking_upsell = pgTable('booking_upsell', {
   is_active: boolean().default(true), // soft delete
   created_at: timestamp({ withTimezone: true }).defaultNow(),
   updated_at: timestamp({ withTimezone: true }).defaultNow(),
-});
+}, (table) => [
+  // Forwards and the dashboards sum a booking's upsells; without this each lookup scans the table.
+  index("idx_booking_upsell_booking_id").on(table.booking_id),
+]);
 export type BookingUpsell = typeof booking_upsell.$inferSelect;
 export type InsertBookingUpsell = typeof booking_upsell.$inferInsert;
 
@@ -1610,6 +1621,8 @@ export const clientFiles = pgTable("client_files", {
   category: text("category"),
   allocationType: text("allocation_type"),
   allocationId: text("allocation_id"),
+  // False = "Team only": the customer portal never lists, downloads or views the file. Existing rows stay visible.
+  clientVisible: boolean("client_visible").notNull().default(true),
   // Null for rows uploaded before uploader tracking existed.
   uploadedBy: text("uploaded_by").references(() => user.id, { onDelete: "set null" }),
   createdAt: timestamp("created_at").notNull().defaultNow(),
@@ -2577,6 +2590,51 @@ export const orgTargetTable = pgTable("org_target_table", {
 ]);
 export type OrgTarget = typeof orgTargetTable.$inferSelect;
 
+// Break-even profit per shop per month. Separate from targets: never used in target maths, payouts or the admin dashboard.
+export const shopBreakEvenTable = pgTable("shop_break_even_table", {
+  id: uuid().default(sql`gen_random_uuid()`).primaryKey(),
+  branchId: uuid("branch_id").notNull().references(() => branches.id, { onDelete: "cascade" }),
+  year: integer().notNull(),
+  month: integer().notNull(),
+  amount: numeric("amount", { precision: 10, scale: 2 }).notNull(),
+  updatedBy: text("updated_by").references(() => user.id, { onDelete: "set null" }),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+}, (t) => [unique("shop_break_even_branch_year_month_unique").on(t.branchId, t.year, t.month)]);
+export type ShopBreakEven = typeof shopBreakEvenTable.$inferSelect;
+
+// Stretch % per grid row per metric per year. user_id NULL = the shop row.
+export const targetRowSettingTable = pgTable("target_row_setting_table", {
+  id: uuid().default(sql`gen_random_uuid()`).primaryKey(),
+  branchId: uuid("branch_id").notNull().references(() => branches.id, { onDelete: "cascade" }),
+  userId: text("user_id").references(() => user.id, { onDelete: "cascade" }),
+  year: integer().notNull(),
+  metric: varchar("metric", { length: 16 }).notNull(), // 'profit' | 'bookings'
+  stretchPercent: integer("stretch_percent").notNull(),
+  updatedBy: text("updated_by").references(() => user.id, { onDelete: "set null" }),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+}, (table) => [
+  uniqueIndex("uq_target_row_setting_user").on(table.branchId, table.userId, table.year, table.metric).where(sql`${table.userId} IS NOT NULL`),
+  uniqueIndex("uq_target_row_setting_shop").on(table.branchId, table.year, table.metric).where(sql`${table.userId} IS NULL`),
+]);
+export type TargetRowSetting = typeof targetRowSettingTable.$inferSelect;
+
+// Homeworker bonus percentages: display only, never used in payout or money maths.
+export const homeworkerBonusSettingTable = pgTable("homeworker_bonus_setting_table", {
+  id: uuid().default(sql`gen_random_uuid()`).primaryKey(),
+  branchId: uuid("branch_id").notNull().references(() => branches.id, { onDelete: "cascade" }),
+  year: integer().notNull(),
+  bonusAtTarget: numeric("bonus_at_target", { precision: 5, scale: 2 }),
+  bonusAtStretch: numeric("bonus_at_stretch", { precision: 5, scale: 2 }),
+  updatedBy: text("updated_by").references(() => user.id, { onDelete: "set null" }),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+}, (table) => [
+  unique("homeworker_bonus_setting_branch_year_unique").on(table.branchId, table.year)
+]);
+export type HomeworkerBonusSetting = typeof homeworkerBonusSettingTable.$inferSelect;
+
 // One row per homeworker branch per period; freezes the share percent used.
 // orgId is uuid (not text) because organization.id is uuid.
 export const homeworkerPayoutStatement = pgTable("homeworker_payout_statement", {
@@ -3319,6 +3377,15 @@ export const bookingDepartureChecks = pgTable("booking_departure_checks", {
   ticketsPickUp: boolean("tickets_pick_up").notNull().default(false),
   completed: boolean("completed").notNull().default(false),
   fullyPaid: boolean("fully_paid").notNull().default(false),
+  // True = the tick was set by derivation (passport details complete, ticket files in, boarding passes in), not by a person.
+  passportInfoAuto: boolean("passport_info_auto").notNull().default(false),
+  ticketsInHouseAuto: boolean("tickets_in_house_auto").notNull().default(false),
+  checkInAuto: boolean("check_in_auto").notNull().default(false),
+  // in_shop | emailed | posted; null = not recorded.
+  ticketsPickUpMethod: text("tickets_pick_up_method"),
+  ticketsPickUpBy: text("tickets_pick_up_by"),
+  ticketsPickUpByName: text("tickets_pick_up_by_name"),
+  ticketsPickUpAt: timestamp("tickets_pick_up_at", { withTimezone: true }),
   lastChangeBy: text("last_change_by"),
   lastChangeByName: text("last_change_by_name"),
   lastChangeAt: timestamp("last_change_at", { withTimezone: true }),
@@ -3331,6 +3398,39 @@ export const bookingDepartureChecks = pgTable("booking_departure_checks", {
 
 export type BookingDepartureChecks = typeof bookingDepartureChecks.$inferSelect;
 export type InsertBookingDepartureChecks = typeof bookingDepartureChecks.$inferInsert;
+
+// Which saved passengers of the client travel on a booking. No rows = everyone saved on the client (default);
+// rows = the explicit list. Deleting a passenger or the booking removes its links.
+export const bookingPassenger = pgTable("booking_passenger", {
+  bookingId: uuid("booking_id").notNull().references(() => booking.id, { onDelete: "cascade" }),
+  passengerId: uuid("passenger_id").notNull().references(() => clientPassenger.id, { onDelete: "cascade" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  primaryKey({ columns: [table.bookingId, table.passengerId] }),
+  index("idx_booking_passenger_passenger").on(table.passengerId),
+]);
+
+export type BookingPassengerRow = typeof bookingPassenger.$inferSelect;
+
+// Per-booking history for the client page Bookings tab (staff screens only; nothing here is ever sent to a customer).
+export const bookingHistory = pgTable("booking_history", {
+  id: uuid("id").default(sql`gen_random_uuid()`).primaryKey(),
+  bookingId: uuid("booking_id").notNull().references(() => booking.id, { onDelete: "cascade" }),
+  orgId: uuid("org_id").notNull().references(() => organization.id, { onDelete: "cascade" }),
+  kind: text("kind").notNull(),
+  what: text("what").notNull(),
+  effect: text("effect"),
+  // staff | client | system
+  actorType: text("actor_type").notNull(),
+  actorId: text("actor_id"),
+  actorName: text("actor_name"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  index("idx_booking_history_booking_created").on(table.bookingId, table.createdAt),
+]);
+
+export type BookingHistoryRow = typeof bookingHistory.$inferSelect;
+export type InsertBookingHistoryRow = typeof bookingHistory.$inferInsert;
 
 // Inbox internal notes: SendSeven replaces note meta and stamps the API key owner, so we record the
 // real author ourselves, keyed by the SendSeven message id. No row = author unknown (client shows "Team").

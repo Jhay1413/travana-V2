@@ -66,6 +66,6 @@ export function bookingSectionState(
   opts: { cruiseOnly?: boolean; hasClient?: boolean },
   inputs: BookingSectionInputs,
 ): Array<BookingSectionDef & { done: boolean }> {
-  const done = bookingSectionsDone(inputs);
+  const done = bookingSectionsDone({ ...inputs, kind });
   return bookingSectionsFor(kind, opts).map((s) => ({ ...s, done: done[s.key] }));
 }

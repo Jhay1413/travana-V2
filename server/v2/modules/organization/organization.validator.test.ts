@@ -4,6 +4,7 @@ import {
   createOrganizationSchema,
   memberUserIdParams,
   removeMemberSchema,
+  teamHistoryQuerySchema,
   setMemberSuspendedSchema,
   unassignMemberBranchSchema,
   updateMemberProfileSchema,
@@ -155,5 +156,23 @@ describe("member validators", () => {
       expect(parse({ confirm: "REMOVE", newOwnerId: "user_xyz" }).success).toBe(true);
       expect(parse({ confirm: "REMOVE", newOwnerId: "" }).success).toBe(false);
     });
+  });
+});
+
+describe("teamHistoryQuerySchema", () => {
+  it("accepts a missing limit (the service defaults it)", () => {
+    expect(teamHistoryQuerySchema.safeParse({ query: {} }).success).toBe(true);
+  });
+
+  it("accepts whole numbers from 1 to 50", () => {
+    for (const limit of ["1", "6", "50"]) {
+      expect(teamHistoryQuerySchema.safeParse({ query: { limit } }).success).toBe(true);
+    }
+  });
+
+  it("rejects 0, 51, negatives, decimals, text, blank and repeated values", () => {
+    for (const limit of ["0", "51", "-3", "2.5", "abc", "", ["1", "2"], 5]) {
+      expect(teamHistoryQuerySchema.safeParse({ query: { limit } }).success).toBe(false);
+    }
   });
 });

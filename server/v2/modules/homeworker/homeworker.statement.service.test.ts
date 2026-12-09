@@ -7,6 +7,8 @@ vi.mock("./homeworker.repository", () => ({
     getStatementTotals: vi.fn(),
     getStatementLines: vi.fn(),
     getStatementUpsellLines: vi.fn(),
+    getStatementExcludedLines: vi.fn(),
+    getStatementExcludedUpsellLines: vi.fn(),
     findStatement: vi.fn(),
     findOverlappingStatement: vi.fn(),
     insertStatement: vi.fn(),
@@ -28,6 +30,8 @@ beforeEach(() => {
   vi.mocked(homeworkerRepository.getStatementTotals).mockResolvedValue(TOTALS);
   vi.mocked(homeworkerRepository.getStatementLines).mockResolvedValue([]);
   vi.mocked(homeworkerRepository.getStatementUpsellLines).mockResolvedValue([]);
+  vi.mocked(homeworkerRepository.getStatementExcludedLines).mockResolvedValue([]);
+  vi.mocked(homeworkerRepository.getStatementExcludedUpsellLines).mockResolvedValue([]);
   vi.mocked(homeworkerRepository.findStatement).mockResolvedValue(null);
   vi.mocked(homeworkerRepository.findOverlappingStatement).mockResolvedValue(null);
 });
@@ -92,6 +96,8 @@ describe("homeworkerService.getStatement", () => {
       orgShare: "30.00",
       bookingCount: 2,
       lines: [],
+      excludedLines: [],
+      driftMayBeLostOrCancelled: false,
       finalised: null,
     });
   });
@@ -168,6 +174,50 @@ describe("homeworkerService.getStatement", () => {
       { bookingId: "bk0", amount: "30.00", type: "upsell" },
     ]);
     expect(homeworkerRepository.getStatementUpsellLines).toHaveBeenCalledWith("o1", "hb1", "2026-03-01", "2026-04-01");
+  });
+
+  it("lists lost / cancelled bookings separately: not in lines, not in the totals", async () => {
+    const lost = { bookingId: "bkL", net: "400.00", reason: "lost" };
+    const cancelled = { bookingId: "bkC", net: "250.00", reason: "cancelled" };
+    vi.mocked(homeworkerRepository.getStatementExcludedLines).mockResolvedValue([lost, cancelled] as never);
+
+    const result = await homeworkerService.getStatement(ADMIN, "hb1", "2026-03-01", "2026-04-01");
+
+    expect(result.excludedLines).toEqual([lost, cancelled]);
+    expect(result.lines).toEqual([]);
+    expect(result.gross).toBe(TOTALS.gross);
+    expect(result.driftMayBeLostOrCancelled).toBe(false);
+    expect(homeworkerRepository.getStatementExcludedLines).toHaveBeenCalledWith("o1", "hb1", "2026-03-01", "2026-04-01");
+  });
+
+  it("the excluded section also lists upsells added on lost / cancelled bookings, after the bookings (it reconciles with everything left out)", async () => {
+    const lost = { type: "booking", bookingId: "bkL", net: "400.00", reason: "lost" };
+    const upsell = { type: "upsell", bookingId: "bkL", net: "25.00", reason: "lost", upsellType: "PARKING" };
+    vi.mocked(homeworkerRepository.getStatementExcludedLines).mockResolvedValue([lost] as never);
+    vi.mocked(homeworkerRepository.getStatementExcludedUpsellLines).mockResolvedValue([upsell] as never);
+
+    const result = await homeworkerService.getStatement(ADMIN, "hb1", "2026-03-01", "2026-04-01");
+
+    expect(result.excludedLines).toEqual([lost, upsell]);
+    expect(result.gross).toBe(TOTALS.gross); // still not counted
+    expect(homeworkerRepository.getStatementExcludedUpsellLines).toHaveBeenCalledWith("o1", "hb1", "2026-03-01", "2026-04-01");
+  });
+
+  it("a finalised month stays frozen; when a booking was later lost the drift flag says it may be lost/cancelled", async () => {
+    vi.mocked(homeworkerRepository.findStatement).mockResolvedValue({
+      grossProfit: "500.00", sharePercent: "60.00", homeworkerShare: "300.00", orgShare: "200.00", status: "final",
+    } as never);
+    vi.mocked(homeworkerRepository.getStatementTotals).mockResolvedValue({ ...TOTALS, gross: "100.00" });
+    vi.mocked(homeworkerRepository.getStatementExcludedLines).mockResolvedValue([{ bookingId: "bkL", net: "400.00", reason: "lost" }] as never);
+
+    const result = await homeworkerService.getStatement(ADMIN, "hb1", "2026-03-01", "2026-04-01");
+
+    expect(result.gross).toBe("500.00"); // frozen, unchanged
+    expect(result.homeworkerShare).toBe("300.00");
+    expect(result.liveGross).toBe("100.00");
+    expect(result.driftWarning).toBe(true);
+    expect(result.driftMayBeLostOrCancelled).toBe(true);
+    expect(homeworkerRepository.insertStatement).not.toHaveBeenCalled();
   });
 
   it("403s a non-admin before any query", async () => {

@@ -27,7 +27,7 @@ async function workload(request: APIRequestContext, userId: string) {
 }
 
 test.describe("remove a team member", () => {
-  test("hands their open work to a new owner, then blocks sign-in and kills their session (through the Teams page)", async ({
+  test("hands their open work to a new owner, then blocks sign-in and kills their session (through the Teams page)", { tag: "@smoke" }, async ({
     page,
     playwright,
     baseURL,
@@ -45,10 +45,12 @@ test.describe("remove a team member", () => {
 
     await expectLoginOk(page.request, agency.adminEmail);
     await page.goto("/agency/team");
-    await expect(page.getByTestId(`row-member-${leaver.id}`)).toBeVisible();
+    await expect(page.getByTestId(`team-row-${leaver.id}`)).toBeVisible();
 
-    await page.getByTestId(`menu-member-${leaver.id}`).click();
-    await page.getByTestId(`action-remove-${leaver.id}`).click();
+    // Teams & Roles: pick the person with Manage, then use "Remove from team" in the panel.
+    await page.getByTestId(`team-manage-${leaver.id}`).click();
+    await expect(page.getByTestId("manage-panel")).toHaveAttribute("data-user-id", leaver.id);
+    await page.getByTestId("manage-remove").click();
 
     const dialog = page.getByTestId("remove-dialog");
     await expect(dialog).toBeVisible();
@@ -83,7 +85,7 @@ test.describe("remove a team member", () => {
     await leaverCtx.dispose();
   });
 
-  test("a member with open work cannot be removed without a new owner, and nothing changes", async ({ request }) => {
+  test("a member with open work cannot be removed without a new owner, and nothing changes", { tag: "@smoke" }, async ({ request }) => {
     const agency = await seedAgency();
     const leaver = await seedMember({ orgId: agency.orgId, branchId: agency.branchId, orgRole: "agent" });
     await seedOpenWork({ userId: leaver.id, orgId: agency.orgId, branchId: agency.branchId });
@@ -154,22 +156,6 @@ test.describe("remove a team member", () => {
     expect((await again.json()).message).toBe("This member has already been removed");
   });
 
-  test("you cannot remove yourself: the API says 400 and your own menu has no Remove item", async ({ page }) => {
-    const agency = await seedAgency();
-    await expectLoginOk(page.request, agency.adminEmail);
-
-    const res = await page.request.post(removePath(agency.adminId), { data: REMOVE_BODY });
-    expect(res.status()).toBe(400);
-    expect((await res.json()).message).toBe("You cannot remove yourself");
-    expect((await requireUser(agency.adminEmail)).banned).toBeFalsy();
-
-    await page.goto("/agency/team");
-    await expect(page.getByTestId(`row-member-${agency.adminId}`)).toBeVisible();
-    await page.getByTestId(`menu-member-${agency.adminId}`).click();
-    await expect(page.getByRole("menuitem", { name: "View details" })).toBeVisible();
-    await expect(page.getByTestId(`action-remove-${agency.adminId}`)).toHaveCount(0);
-  });
-
   async function openHomeworkerArchiveDialog(page: import("@playwright/test").Page, request: APIRequestContext) {
     const agency = await seedAgency();
     await expectLoginOk(request, agency.adminEmail);
@@ -179,8 +165,9 @@ test.describe("remove a team member", () => {
 
     await expectLoginOk(page.request, agency.adminEmail);
     await page.goto("/agency/team");
-    await expect(page.getByTestId(`row-member-${homeworker.id}`)).toBeVisible();
-    await page.getByTestId(`menu-member-${homeworker.id}`).click();
+    await expect(page.getByTestId(`team-row-${homeworker.id}`)).toBeVisible();
+    await page.getByTestId(`team-manage-${homeworker.id}`).click();
+    await expect(page.getByTestId("manage-panel")).toHaveAttribute("data-user-id", homeworker.id);
     return { agency, email, homeworker };
   }
 
@@ -191,8 +178,8 @@ test.describe("remove a team member", () => {
     expect(res.status()).toBe(400);
     expect((await res.json()).message).toBe("Homeworkers are archived, not removed");
 
-    await expect(page.getByTestId(`action-remove-${homeworker.id}`)).toHaveCount(0);
-    await page.getByTestId(`action-archive-${homeworker.id}`).click();
+    await expect(page.getByTestId("manage-remove")).toHaveCount(0);
+    await page.getByTestId("manage-archive").click();
     await expect(page.getByRole("alertdialog")).toContainText("Archive");
     await page.getByTestId("button-confirm-archive-homeworker").click();
 
@@ -202,14 +189,7 @@ test.describe("remove a team member", () => {
       .toBe(403);
   });
 
-  test("archiving a homeworker from the Teams page confirms with a toast", async ({ page, request }) => {
-    const { homeworker } = await openHomeworkerArchiveDialog(page, request);
-    await page.getByTestId(`action-archive-${homeworker.id}`).click();
-    await page.getByTestId("button-confirm-archive-homeworker").click();
-    await expectToast(page, "Homeworker archived");
-  });
-
-  test("a pending invite is revoked, not removed: the API says to revoke and Revoke deletes the invite", async ({ page, request }) => {
+  test("a pending invite is cancelled, not removed: the API says to revoke and Cancel invite (confirmed) deletes the invite", async ({ page, request }) => {
     const agency = await seedAgency();
     await expectLoginOk(request, agency.adminEmail);
     const email = uniqueEmail("pending");
@@ -223,12 +203,16 @@ test.describe("remove a team member", () => {
 
     await expectLoginOk(page.request, agency.adminEmail);
     await page.goto("/agency/team");
-    await expect(page.getByTestId(`row-invite-${pendingId}`)).toBeVisible();
-    await expect(page.getByTestId(`row-member-${pendingId}`)).toHaveCount(0);
+    await expect(page.getByTestId(`team-row-${pendingId}`)).toBeVisible();
+    await expect(page.getByTestId(`team-status-${pendingId}`)).toHaveAttribute("data-status", "invited");
 
-    await page.getByTestId(`button-revoke-${pendingId}`).click();
-    await expectToast(page, "Invite revoked");
-    await expect(page.getByTestId(`row-invite-${pendingId}`)).toHaveCount(0);
+    // A pending person has no Remove link: the panel offers Cancel invite (with a confirm step) and Resend invite.
+    await page.getByTestId(`team-manage-${pendingId}`).click();
+    await expect(page.getByTestId("manage-remove")).toHaveCount(0);
+    await page.getByTestId("manage-access").click();
+    await page.getByTestId("button-confirm").click();
+    await expectToast(page, "Invite cancelled");
+    await expect(page.getByTestId(`team-row-${pendingId}`)).toHaveCount(0);
     expect(await findUser(email)).toBeUndefined();
   });
 

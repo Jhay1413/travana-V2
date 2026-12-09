@@ -3,6 +3,7 @@ import { PersonAvatar } from "@/components/shared/person-avatar";
 import { StatusPill } from "@/components/shared/status-pill";
 import type { EnrichedBooking, EnrichedQuote, EnquiryTable } from "@/features/quote/types";
 import type { HolidaySelection } from "@/features/client/types";
+import type { EditSection } from "@/features/client/components/holiday/holiday-detail.types";
 import { Breadcrumb } from "@/features/client/components/holiday/breadcrumb";
 import { QuoteTopActions } from "@/features/client/components/holiday/quote-top-actions";
 import { BookingTopActions, EnquiryTopActions } from "@/features/client/components/holiday/booking-enquiry-top-actions";
@@ -37,6 +38,8 @@ export interface TopBarProps {
   sourceQuoteToken?: string | null;
   readOnly: boolean;
   editOpen: boolean;
+  /** Section the edit dialog opens at (quote and booking only). */
+  editSection?: EditSection;
   onEditOpenChange: (open: boolean) => void;
   onConvert: () => void;
   onOpenExpiryDialog: (dateExpiry: string | Date | null | undefined) => void;
@@ -59,6 +62,7 @@ export function TopBar({
   sourceQuoteToken,
   readOnly,
   editOpen,
+  editSection,
   onEditOpenChange,
   onConvert,
   onOpenExpiryDialog,
@@ -95,10 +99,11 @@ export function TopBar({
               clientPhone={clientPhone}
               onConvert={onConvert}
               onOpenExpiryDialog={onOpenExpiryDialog}
+              editSection={editSection}
               {...common}
             />
           )}
-          {mode === "booking" && bookingData && <BookingTopActions bookingId={selection.id} bookingData={bookingData} sourceQuoteId={sourceQuoteId} sourceQuoteToken={sourceQuoteToken} {...common} />}
+          {mode === "booking" && bookingData && <BookingTopActions bookingId={selection.id} bookingData={bookingData} sourceQuoteId={sourceQuoteId} sourceQuoteToken={sourceQuoteToken} editSection={editSection} {...common} />}
           {mode === "enquiry" && enquiryData && <EnquiryTopActions enquiryId={selection.id} enquiryData={enquiryData} {...common} />}
         </div>
       </header>

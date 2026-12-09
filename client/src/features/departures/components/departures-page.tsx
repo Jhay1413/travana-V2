@@ -1,11 +1,11 @@
-import { Link, useLocation } from "wouter";
+import { Link, useLocation, useSearch } from "wouter";
 import { AlertCircle, ChevronRight, Loader2 } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { useCurrentOrganization } from "@/features/organization/api/use-organization-queries";
 import { useRole } from "@/hooks/use-role";
 import { useDepartures } from "../api/use-departures";
 import { londonLongDate } from "../lib/day-labels";
-import { breadcrumbRoot, tabCounts, tabFromPath, tabPath } from "../lib/tabs";
+import { branchFromSearch, breadcrumbRoot, tabCounts, tabFromPath, tabPath } from "../lib/tabs";
 import { useCheckHandler } from "../state/use-check-handler";
 import { BalancesList } from "./balances/balances-list";
 import { DeparturesTabs } from "./departures-tabs";
@@ -17,7 +17,10 @@ export function DeparturesPage() {
   const tab = tabFromPath(path);
   const { orgRole } = useRole();
   const { data: org } = useCurrentOrganization();
-  const { data: rows, isLoading, isError, error } = useDepartures();
+  // The dashboard's "Open balances list" carries the shop picked in its header as ?branchId=<id>.
+  const search = useSearch();
+  const branchId = branchFromSearch(search);
+  const { data: rows, isLoading, isError, error } = useDepartures({ branchId });
   const onCheck = useCheckHandler();
 
   const root = breadcrumbRoot(orgRole === "org_admin" || orgRole === "platform_admin");
@@ -46,7 +49,7 @@ export function DeparturesPage() {
         </div>
       </div>
 
-      <DeparturesTabs tab={tab} counts={rows ? tabCounts(rows) : null} onChange={(t) => navigate(tabPath(t))} />
+      <DeparturesTabs tab={tab} counts={rows ? tabCounts(rows) : null} onChange={(t) => navigate(`${tabPath(t)}${branchId ? `?branchId=${branchId}` : ""}`)} />
 
       <div id="departures-panel" role="tabpanel" aria-labelledby={`departures-tab-${tab}`}>
         {isLoading && !rows ? (

@@ -11,6 +11,7 @@ import { BookingActionsMenu } from "@/features/client/components/booking-actions
 import { EnquiryActionsMenu } from "@/features/client/components/enquiry-actions-menu";
 import { TopBarIconButton, TopBarPinButton, TopBarStatusPill } from "@/features/client/components/holiday/top-bar-parts";
 import { useQuotePreview } from "@/features/client/components/holiday/use-quote-preview";
+import type { EditSection } from "@/features/client/components/holiday/holiday-detail.types";
 import { canConvertEnquiry, CONVERT_TO_QUOTE_BUTTON_CLASS } from "@/features/client/lib/enquiry-convert";
 
 interface CommonProps {
@@ -23,6 +24,8 @@ interface CommonProps {
 }
 
 export interface BookingTopActionsProps extends CommonProps {
+  /** Section the edit dialog opens at. */
+  editSection?: EditSection;
   bookingId: string;
   bookingData: EnrichedBooking;
   /** The booking's linked quote (booking.quote_id or the transaction match) and its share token, if known. */
@@ -31,7 +34,7 @@ export interface BookingTopActionsProps extends CommonProps {
 }
 
 /** Action row for a booking: Preview (when it came from a quote), Pin, Booked pill, assigned agent, overflow menu. */
-export function BookingTopActions({ bookingId, clientId, clientName, bookingData, sourceQuoteId: linkedQuoteId, sourceQuoteToken, readOnly, editOpen, onEditOpenChange, onDeleted }: BookingTopActionsProps) {
+export function BookingTopActions({ bookingId, clientId, clientName, bookingData, sourceQuoteId: linkedQuoteId, sourceQuoteToken, readOnly, editOpen, editSection, onEditOpenChange, onDeleted }: BookingTopActionsProps) {
   const queryClient = useQueryClient();
   const booking = useMemo(() => transformQuoteData(bookingData), [bookingData]);
   const sourceQuoteId = linkedQuoteId ?? bookingData.quote_id ?? null;
@@ -69,6 +72,7 @@ export function BookingTopActions({ bookingId, clientId, clientName, bookingData
             trigger="icon"
             hideItems={["pin"]}
             editOpen={editOpen}
+            editSection={editSection}
             onEditOpenChange={onEditOpenChange}
           />
         </>

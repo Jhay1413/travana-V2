@@ -68,6 +68,24 @@ export interface AgentPerformanceRow {
   achievedPercent: number;
 }
 
+export interface TeamRosterBranch {
+  id: string;
+  name: string;
+  code: string | null;
+}
+
+/** A person on the team as the roster read returns them (no sales figures). */
+export interface TeamRosterEntry {
+  id: string;
+  name: string;
+  firstName: string;
+  avatarUrl: string | null;
+  isHomeworker: boolean;
+  branches: TeamRosterBranch[];
+  /** Current London month target summed over the person's branches; 0 = not set. */
+  target: number;
+}
+
 export interface AgentsPerformanceResponse {
   range: AgentPerformanceRange;
   from: string;
@@ -225,61 +243,3 @@ export interface MultiBranchOverview extends OrganizationOverviewBase, Homeworke
 
 export type OrganizationOverviewStats = SingleBranchOverview | MultiBranchOverview;
 
-export type ComparePeriod = "week" | "month" | "year";
-export type CompareAgainst = "prev" | "year" | "two_years";
-
-export interface CompareMeasures {
-  profit: number;
-  bookings: number;
-  ppb: number;
-  closeRate: number;
-}
-
-export interface CompareWindow {
-  from: string;
-  to: string;
-}
-
-export interface OrganizationOverviewCompare {
-  period: ComparePeriod;
-  against: CompareAgainst;
-  now: CompareMeasures;
-  other: CompareMeasures;
-  labels: { now: string; other: string };
-  windows: { now: CompareWindow; other: CompareWindow };
-}
-
-/** Raw per-window totals as the repository returns them. */
-export interface CompareWindowTotals {
-  profit: number;
-  bookings: number;
-  quotedDeals: number;
-}
-
-export interface CompareTotals {
-  now: CompareWindowTotals;
-  other: CompareWindowTotals;
-}
-
-export type LeadSourceKey = "SHOP" | "FACEBOOK" | "WHATSAPP" | "INSTAGRAM" | "PHONE_ENQUIRY" | "none";
-
-export interface ProfitSourceRow {
-  /** A LeadSourceKey today; kept as the raw string so a future enum value never collides with "none". */
-  source: string;
-  label: string;
-  profit: number;
-  bookings: number;
-}
-
-export interface ProfitSourcesResponse {
-  month: string;
-  rows: ProfitSourceRow[];
-  totals: { profit: number; bookings: number };
-}
-
-/** Raw lead-source group as the repository returns it. */
-export interface ProfitSourceTotal {
-  source: string;
-  profit: number;
-  bookings: number;
-}

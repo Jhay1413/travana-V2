@@ -2,6 +2,7 @@ import { newQuoteRepository } from "./quote.repository";
 import { quotePublicRepository } from "./quote-public.repository";
 import { assertQuoteWritable, assertQuoteDealWritable } from "./quote-access";
 import { transactionRepository } from "../transaction/transaction.repository";
+import { bookingRepository } from "../booking/booking.repository";
 import { quoteImageRepository } from "./quote-image.repository";
 import { quoteImageService } from "./quote-image.service";
 import { tagService } from "../tag/tag.service";
@@ -19,7 +20,7 @@ import { AppError } from "../../utils/error-handler";
 import { describeWait, portalPushCooldown } from "./portal-push-cooldown";
 import { normalizeAcceptableImageUrls, partitionAcceptableImageUrls } from "../../utils/image-storage";
 import type { Scope } from "../../utils/scope";
-import { withoutProtectedKeys } from "./quote-child.validator";
+import { withoutProtectedKeys, assertValidStarRating } from "./quote-child.validator";
 import type {
   Quote,
   InsertQuote,
@@ -92,11 +93,12 @@ interface CruisePayloadData {
 }
 
 interface QuoteRelationData extends CruisePayloadData {
-  outboundFlight?: Partial<InsertQuoteFlight>;
-  inboundFlight?: Partial<InsertQuoteFlight>;
-  outboundConnectingLegs?: Partial<InsertQuoteFlight>[];
-  inboundConnectingLegs?: Partial<InsertQuoteFlight>[];
-  primaryAccommodation?: Partial<InsertQuoteAccomodation>;
+  // On update: null removes that section's rows, undefined leaves them untouched.
+  outboundFlight?: Partial<InsertQuoteFlight> | null;
+  inboundFlight?: Partial<InsertQuoteFlight> | null;
+  outboundConnectingLegs?: Partial<InsertQuoteFlight>[] | null;
+  inboundConnectingLegs?: Partial<InsertQuoteFlight>[] | null;
+  primaryAccommodation?: Partial<InsertQuoteAccomodation> | null;
   images?: string[];
   tags?: string[];
   transfers?: Record<string, unknown>[];
@@ -245,11 +247,12 @@ function removeFreeQuoteEmbedding(quoteId: string): void {
 }
 
 interface QuoteSectionsInput {
-  outboundFlight?: Partial<InsertQuoteFlight>;
-  inboundFlight?: Partial<InsertQuoteFlight>;
-  outboundConnectingLegs?: Partial<InsertQuoteFlight>[];
-  inboundConnectingLegs?: Partial<InsertQuoteFlight>[];
-  primaryAccommodation?: Partial<InsertQuoteAccomodation>;
+  // On update: null removes that section's rows, undefined leaves them untouched.
+  outboundFlight?: Partial<InsertQuoteFlight> | null;
+  inboundFlight?: Partial<InsertQuoteFlight> | null;
+  outboundConnectingLegs?: Partial<InsertQuoteFlight>[] | null;
+  inboundConnectingLegs?: Partial<InsertQuoteFlight>[] | null;
+  primaryAccommodation?: Partial<InsertQuoteAccomodation> | null;
   transfers?: Record<string, unknown>[];
   carHires?: Record<string, unknown>[];
   attractionTickets?: Record<string, unknown>[];
@@ -450,9 +453,23 @@ export const newQuoteService = {
     // can_edit is false unless the quote is a free quote.
     const readOnlyForRole = (scope as Scope).orgRole === "social_media_manager" && !q.isFreeQuote;
     const can_edit = !readOnlyForRole && (await newQuoteRepository.quoteInScopeForWrite(id, scope));
+    // The deal already has a booking (live, lost or cancelled; at most one per deal): the editor shows a
+    // banner and converting this quote needs the agent's confirmation (it then becomes a separate deal).
+    const dealBooking = q.transaction_id ? await bookingRepository.findByTransactionId(q.transaction_id) : undefined;
     return {
       ...q,
       can_edit,
+      deal_booking: dealBooking
+        ? {
+            id: dealBooking.id,
+            hays_ref: dealBooking.hays_ref,
+            supplier_ref: dealBooking.supplier_ref,
+            booking_status: dealBooking.booking_status ?? null,
+            is_active: dealBooking.is_active !== false,
+            // True when it is THIS quote that was converted into that booking.
+            from_this_quote: dealBooking.quote_id === q.id,
+          }
+        : null,
       service_commission,
       extras_total,
       total_price: (calcTotalPrice(q.sales_price, q.discounts, q.service_charge) + extras_total).toFixed(2),
@@ -462,6 +479,8 @@ export const newQuoteService = {
   },
 
   async createQuote(data: CreateQuotePayload, scope: ScopeOrTrusted, options?: { skipOperatorCheck?: boolean; sourceQuoteId?: string }) {
+    assertValidStarRating(data.primaryAccommodation);
+    (data.extraAccommodations ?? []).forEach((extra) => assertValidStarRating(extra as { star_rating?: unknown }));
     const {
       outboundFlight, inboundFlight, outboundConnectingLegs, inboundConnectingLegs, primaryAccommodation, images,
       transfers, carHires, attractionTickets, loungePasses, airportParkings, extraAccommodations,
@@ -698,6 +717,8 @@ export const newQuoteService = {
     // never the saved gallery, so a legacy value already stored cannot trip this. Checked BEFORE any write, so a bad
     // image (400) can never leave a half-applied save.
     const normalizedUpdateImages = images && images.length > 0 ? normalizeUniqueImageUrls(images) : [];
+    assertValidStarRating(primaryAccommodation);
+    (extraAccommodations ?? []).forEach((extra) => assertValidStarRating(extra as { star_rating?: unknown }));
 
     const cruiseData = buildCruiseData(data);
 
@@ -791,19 +812,30 @@ export const newQuoteService = {
     // (select-then-insert), so each direction's leg-0 upsert stays ordered before
     // that same direction's connecting-leg replace. Outbound/inbound and every
     // other section never touch each other's rows, so they all run together.
+    // Contract per section: absent = untouched; explicit null flight = delete every row of that
+    // direction (leg 0 and connecting legs); connecting legs null / [] = delete the connecting legs.
     const outboundFlightChain = (async () => {
+      if (outboundFlight === null) {
+        await newQuoteRepository.deleteFlightsByType(id, "outbound");
+        return;
+      }
       if (outboundFlight) await newQuoteRepository.upsertFlightByType(id, "outbound", outboundFlight, 0);
       if (outboundConnectingLegs !== undefined) await newQuoteRepository.replaceConnectingLegs(id, "outbound", outboundConnectingLegs || []);
     })();
 
     const inboundFlightChain = (async () => {
+      if (inboundFlight === null) {
+        await newQuoteRepository.deleteFlightsByType(id, "inbound");
+        return;
+      }
       if (inboundFlight) await newQuoteRepository.upsertFlightByType(id, "inbound", inboundFlight, 0);
       if (inboundConnectingLegs !== undefined) await newQuoteRepository.replaceConnectingLegs(id, "inbound", inboundConnectingLegs || []);
     })();
 
     const writes: Promise<unknown>[] = [outboundFlightChain, inboundFlightChain];
 
-    if (primaryAccommodation) writes.push(newQuoteRepository.upsertPrimaryAccommodation(id, primaryAccommodation));
+    if (primaryAccommodation === null) writes.push(newQuoteRepository.deletePrimaryAccommodation(id));
+    else if (primaryAccommodation) writes.push(newQuoteRepository.upsertPrimaryAccommodation(id, primaryAccommodation));
     if (transfers !== undefined) writes.push(newQuoteRepository.replaceTransfers(id, transfers));
     if (carHires !== undefined) writes.push(newQuoteRepository.replaceCarHires(id, carHires));
     if (attractionTickets !== undefined) writes.push(newQuoteRepository.replaceAttractionTickets(id, attractionTickets));

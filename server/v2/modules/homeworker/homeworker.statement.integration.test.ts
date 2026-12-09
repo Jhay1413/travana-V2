@@ -98,7 +98,7 @@ describe("homeworkerRepository statement (March 2026 period)", () => {
     const inactiveBk = await seedBooking({ created: "2026-03-13", packageCommission: "1.00", bookingActive: false });
     await makeBookingUpsell({ booking_id: inactiveBk.id, commission: "500.00", added_at: new Date("2026-03-14T09:00:00Z") });
 
-    // Excluded: test transaction, inactive transaction, inactive booking, other month, other homeworker's branch.
+    // Excluded: test transaction, inactive booking, other month, other homeworker's branch. A live booking on a switched-off deal (txnActive false) now COUNTS: the deal flag no longer matters.
     await seedBooking({ created: "2026-03-11", packageCommission: "1000.00", isTest: true });
     await seedBooking({ created: "2026-03-11", packageCommission: "1000.00", txnActive: false });
     await seedBooking({ created: "2026-03-12", packageCommission: "1000.00", bookingActive: false });
@@ -112,11 +112,11 @@ describe("homeworkerRepository statement (March 2026 period)", () => {
 
     const totals = await homeworkerRepository.getStatementTotals(org.id, hwBranch.id, FROM, TO, "70.00");
 
-    // a: 105 + 50 = 155; b: 30 (B2 upsell) + 40 (February booking's upsell) = 70
-    expect(totals.bookingCount).toBe(2);
-    expect(totals.gross).toBe("225.00");
-    expect(totals.homeworkerShare).toBe("157.50");
-    expect(totals.orgShare).toBe("67.50");
+    // a: 105 + 50 + 1000 (live booking on a switched-off deal) = 1155; b: 30 (B2 upsell) + 40 (February booking's upsell) = 70
+    expect(totals.bookingCount).toBe(3);
+    expect(totals.gross).toBe("1225.00");
+    expect(totals.homeworkerShare).toBe("857.50");
+    expect(totals.orgShare).toBe("367.50");
   });
 
   it("returns booking lines and separate upsell lines that add up to the gross", async () => {
@@ -125,11 +125,12 @@ describe("homeworkerRepository statement (March 2026 period)", () => {
     const bookings = await homeworkerRepository.getStatementLines(org.id, hwBranch.id, FROM, TO);
     const upsells = await homeworkerRepository.getStatementUpsellLines(org.id, hwBranch.id, FROM, TO);
 
-    expect(bookings).toHaveLength(2);
+    expect(bookings).toHaveLength(3);
     expect(bookings[0]).toMatchObject({
       clientName: "Ada Lovelace", commission: "120.00", discounts: "10.00", serviceCharge: "5.00", net: "105.00",
     });
-    expect(bookings[1]).toMatchObject({ commission: "50.00", discounts: "0.00", serviceCharge: "0.00", net: "50.00" });
+    expect(bookings[1]).toMatchObject({ commission: "1000.00", net: "1000.00" }); // 11 March: the switched-off deal still counts
+    expect(bookings[2]).toMatchObject({ commission: "50.00", discounts: "0.00", serviceCharge: "0.00", net: "50.00" });
     // Oldest added_at first: the February booking's upsell (Mar 5) then B2's (Mar 15).
     expect(upsells.map((u) => u.amount)).toEqual(["40.00", "30.00"]);
   });

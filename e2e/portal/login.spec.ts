@@ -12,7 +12,7 @@ async function bearer(page: import("@playwright/test").Page): Promise<string> {
 const TABS = ["home", "quotes", "bookings", "messages", "agent"] as const;
 
 test.describe("customer portal: sign-in", () => {
-  test("a PIN sign-in lands on Home with the five tabs and no fixed brand name", async ({ page }) => {
+  test("a PIN sign-in lands on Home with the five tabs and no fixed brand name", { tag: "@smoke" }, async ({ page }) => {
     const c = await seedPortalCustomer({ logoUrl: "/favicon.png" });
     await page.addInitScript(() => localStorage.setItem("portal_setup_wizard_done", "1"));
 

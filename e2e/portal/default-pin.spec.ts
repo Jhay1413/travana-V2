@@ -12,7 +12,7 @@ async function signIn(page: import("@playwright/test").Page, slug: string, email
 }
 
 test.describe("customer portal: first-time default PIN", () => {
-  test("a customer with no PIN signs in with their last 4 phone digits, must choose a new PIN, and the default stops working", async ({ page, browser }) => {
+  test("a customer with no PIN signs in with their last 4 phone digits, must choose a new PIN, and the default stops working", { tag: "@smoke" }, async ({ page, browser }) => {
     const c = await seedPortalCustomer();
     await queryRows(`update client_table set portal_pin = null, must_change_pin = false where id = $1 returning id`, [c.clientId]);
     await page.addInitScript(() => localStorage.setItem("portal_setup_wizard_done", "1"));

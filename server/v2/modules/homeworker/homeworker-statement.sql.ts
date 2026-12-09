@@ -1,6 +1,8 @@
-import { sql, and, eq, gte, lt, isNull, or, type SQL } from 'drizzle-orm';
+import { sql, and, eq, gte, lt, type SQL } from 'drizzle-orm';
+import { notTestDealCond } from "../../utils/live-booking";
 import { booking, booking_upsell, transaction } from '@shared/schema';
 import { totalBookingCommissionExpr } from '../../utils/commission-sql';
+import { liveBookingCond } from '../../utils/live-booking';
 
 /** Half-open period window `[from, to)` as UTC-midnight instants. */
 export interface StatementWindow {
@@ -32,14 +34,48 @@ export function upsellAmountExpr(): SQL {
   return num(booking_upsell.commission);
 }
 
-/** Org, branch, test/inactive transaction and inactive-booking filters shared by both halves. */
+/**
+ * Org, branch and the shared LIVE-booking rule (utils/live-booking.ts), used by both halves: LOST and
+ * not-active (cancelled) bookings, and their upsells, contribute nothing; test deals never count; the
+ * deal's own is_active flag is not required (a lost quote switches the deal off, not the booking).
+ */
 export function statementTxnConds(orgId: string, branchId: string): SQL {
   return and(
     eq(transaction.org_id, orgId),
     eq(transaction.branch_id, branchId),
-    sql`COALESCE(${transaction.is_test}, false) = false`,
-    eq(transaction.is_active, true),
-    or(isNull(booking.is_active), eq(booking.is_active, true)),
+    liveBookingCond(),
+  ) as SQL;
+}
+
+/**
+ * Transparency list: bookings created in the window that are NOT live (LOST, or not active = cancelled).
+ * Listed on the statement as "Lost or cancelled - not paid"; never part of any total.
+ */
+export function statementExcludedConds(orgId: string, branchId: string, w: StatementWindow): SQL {
+  return and(
+    eq(transaction.org_id, orgId),
+    eq(transaction.branch_id, branchId),
+    notTestDealCond(),
+    sql`(${booking.is_active} = false OR ${booking.booking_status} = 'LOST')`,
+    gte(booking.date_created, w.start),
+    lt(booking.date_created, w.end),
+  ) as SQL;
+}
+
+/**
+ * Transparency list, upsell half: active upsells added in the window on a booking that is NOT live (lost or
+ * cancelled), on any booking of the branch (no date_created filter, like the counted upsell half). These are
+ * exactly the upsells the live statement leaves out because of the booking's state.
+ */
+export function statementExcludedUpsellConds(orgId: string, branchId: string, w: StatementWindow): SQL {
+  return and(
+    eq(transaction.org_id, orgId),
+    eq(transaction.branch_id, branchId),
+    notTestDealCond(),
+    sql`(${booking.is_active} = false OR ${booking.booking_status} = 'LOST')`,
+    eq(booking_upsell.is_active, true),
+    gte(booking_upsell.added_at, w.start),
+    lt(booking_upsell.added_at, w.end),
   ) as SQL;
 }
 

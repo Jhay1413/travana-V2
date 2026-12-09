@@ -1,4 +1,5 @@
 import { db } from "../../config/database";
+import { liveBookingCond, noLiveBookingOnDealCond } from "../../utils/live-booking";
 import {
   branches,
   branchMembers,
@@ -41,7 +42,6 @@ import {
 } from "../../utils/london-dates";
 import { quoteStatsConds } from "../../utils/quote-conditions";
 
-const bookingActiveCond = sql`(${booking.is_active} IS NULL OR ${booking.is_active} = true)`;
 
 /**
  * Every window the overview reports on, as UTC instants of Europe/London days.
@@ -115,7 +115,7 @@ export const branchOverviewRepository = {
         const withClient = joinClient
           ? q.innerJoin(clientTable, eq(transaction.client_id, clientTable.id))
           : q;
-        return withClient.where(and(eq(transaction.is_active, true), ...baseCond));
+        return withClient.where(and(liveBookingCond(), ...baseCond));
       })(),
 
       // Active clients in last 90 days (distinct client_id on transactions)
@@ -146,6 +146,8 @@ export const branchOverviewRepository = {
             isNull(quote.deleted_at),
             sql`(${quote.is_active} IS NULL OR ${quote.is_active} = true)`,
             sql`(${quote.quote_status} IS NULL OR UPPER(${quote.quote_status}::text) NOT IN ('BOOKED', 'BOOKING_CONFIRMED', 'LOST'))`,
+
+            noLiveBookingOnDealCond(),
             ...quoteStatsConds(),
             ...baseCond,
           ),
@@ -203,8 +205,7 @@ export const branchOverviewRepository = {
         return withClient.where(
           and(
             gte(booking.date_created, yearStart),
-            sql`(${booking.is_active} IS NULL OR ${booking.is_active} = true)`,
-            eq(transaction.is_active, true),
+            liveBookingCond(),
             ...baseCond,
           ),
         );
@@ -230,8 +231,7 @@ export const branchOverviewRepository = {
             and(
               gte(booking.date_created, trendStart),
               sql`${booking.date_created} < ${trendEnd.toISOString()}`,
-              bookingActiveCond,
-              eq(transaction.is_active, true),
+              liveBookingCond(),
               ...baseCond,
             ),
           )
@@ -265,7 +265,7 @@ export const branchOverviewRepository = {
           : innerBase;
         const destDeduped = db
           .$with("br_dest_deduped")
-          .as(innerWithClient.where(and(gte(booking.date_created, yearStart), bookingActiveCond, eq(transaction.is_active, true), ...baseCond)));
+          .as(innerWithClient.where(and(gte(booking.date_created, yearStart), liveBookingCond(), ...baseCond)));
         return db
           .with(destDeduped)
           .select({
@@ -305,7 +305,7 @@ export const branchOverviewRepository = {
           : innerBase;
         const resortDeduped = db
           .$with("br_resort_deduped")
-          .as(innerWithClient.where(and(gte(booking.date_created, yearStart), bookingActiveCond, eq(transaction.is_active, true), ...baseCond)));
+          .as(innerWithClient.where(and(gte(booking.date_created, yearStart), liveBookingCond(), ...baseCond)));
         return db
           .with(resortDeduped)
           .select({
@@ -335,7 +335,7 @@ export const branchOverviewRepository = {
           ? q.innerJoin(clientTable, eq(transaction.client_id, clientTable.id))
           : q;
         return withClient
-          .where(and(gte(booking.date_created, yearStart), bookingActiveCond, eq(transaction.is_active, true), ...baseCond))
+          .where(and(gte(booking.date_created, yearStart), liveBookingCond(), ...baseCond))
           .groupBy(tour_operator.id, tour_operator.name)
           .orderBy(desc(sql`COUNT(DISTINCT ${booking.id})`))
           .limit(5);
@@ -360,7 +360,7 @@ export const branchOverviewRepository = {
             and(
               sql`${booking_upsell.is_active} = true`,
               gte(booking_upsell.added_at, yearStart),
-              bookingActiveCond,
+              liveBookingCond(),
               ...baseCond,
             ),
           )
@@ -521,7 +521,7 @@ export const branchOverviewRepository = {
           and(
             gte(booking.date_created, monthStart),
             sql`${booking.date_created} < ${monthEnd.toISOString()}`,
-            eq(transaction.is_active, true),
+            liveBookingCond(),
             ...baseCond,
           ),
         )
@@ -549,6 +549,7 @@ export const branchOverviewRepository = {
             eq(booking_upsell.is_active, true),
             gte(booking_upsell.added_at, monthStart),
             sql`${booking_upsell.added_at} < ${monthEnd.toISOString()}`,
+            liveBookingCond(),
             ...baseCond,
           ),
         )
@@ -687,7 +688,7 @@ export const branchOverviewRepository = {
         and(
           gte(booking.travel_date, ukDateString(todayStart)),
           lte(booking.travel_date, ukDateString(in7Days)),
-          bookingActiveCond,
+          liveBookingCond(),
           ...baseCond,
         ),
       );
@@ -705,7 +706,7 @@ export const branchOverviewRepository = {
         and(
           gte(booking.travel_date, ukDateString(todayStart)),
           lte(booking.travel_date, ukDateString(in30Days)),
-          bookingActiveCond,
+          liveBookingCond(),
           ...baseCond,
         ),
       );
@@ -725,6 +726,8 @@ export const branchOverviewRepository = {
           isNull(quote.deleted_at),
           sql`(${quote.is_active} IS NULL OR ${quote.is_active} = true)`,
           sql`(${quote.quote_status} IS NULL OR UPPER(${quote.quote_status}::text) NOT IN ('BOOKED', 'BOOKING_CONFIRMED', 'LOST'))`,
+
+          noLiveBookingOnDealCond(),
           ...quoteStatsConds(),
           ...baseCond,
         ),
@@ -884,7 +887,7 @@ export const branchOverviewRepository = {
         ? q.innerJoin(clientTable, eq(transaction.client_id, clientTable.id))
         : q;
       return withClient
-        .where(and(bookingActiveCond, eq(transaction.is_active, true), ...baseCond))
+        .where(and(liveBookingCond(), ...baseCond))
         .groupBy(transaction.user_id);
     };
 
@@ -1034,8 +1037,7 @@ export const branchOverviewRepository = {
           and(
             gte(booking.date_created, monthStart),
             sql`${booking.date_created} < ${monthEnd.toISOString()}`,
-            bookingActiveCond,
-            eq(transaction.is_active, true),
+            liveBookingCond(),
             ...baseCond,
           ),
         )
@@ -1063,7 +1065,7 @@ export const branchOverviewRepository = {
             sql`${booking_upsell.is_active} = true`,
             gte(booking_upsell.added_at, monthStart),
             sql`${booking_upsell.added_at} < ${monthEnd.toISOString()}`,
-            bookingActiveCond,
+            liveBookingCond(),
             ...baseCond,
           ),
         )

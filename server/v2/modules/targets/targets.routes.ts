@@ -11,6 +11,10 @@ import {
   overrideBodyValidator,
   revertOverrideValidator,
   allocationValidator,
+  gridQueryValidator,
+  gridRowBodyValidator,
+  clearHandSetValidator,
+  historyQueryValidator,
 } from "./targets.validator";
 
 const router = express.Router();
@@ -47,6 +51,12 @@ router.delete(
   validate(revertOverrideValidator),
   targetsController.revertHomeworkerOverride,
 );
+// Targets grid (profit + bookings per shop / person) and its change history. Admins only.
+router.get("/grid", isOrgAdmin, validate(gridQueryValidator), targetsController.getGrid);
+router.put("/grid/row", isOrgAdmin, validate(gridRowBodyValidator), targetsController.saveGridRow);
+// "Back to automatic" on a shop agent: clears the set-by-hand marks for one shop and year. Admins only.
+router.delete("/agents/:userId/hand-set", isOrgAdmin, validate(clearHandSetValidator), targetsController.clearHandSet);
+router.get("/history", isOrgAdmin, validate(historyQueryValidator), targetsController.getHistory);
 router.post("/allocation", validate(allocationValidator), targetsController.saveAllocation);
 
 export default router;

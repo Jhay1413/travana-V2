@@ -1,10 +1,12 @@
 import type {
+  BalanceCandidate,
   CheckStamp,
   DepartureCheckKey,
   DepartureChecks,
   DepartureRawRow,
   DepartureRow,
   DepartureSummary,
+  NotPaidByDeparture,
   StoredChecks,
 } from "./departures.types";
 
@@ -51,7 +53,7 @@ function lastChangeOf(
   return at && what ? { by, byName, at: at.toISOString(), what } : null;
 }
 
-export function toDepartureRow(r: DepartureRawRow): DepartureRow {
+export function toDepartureRow(r: DepartureRawRow, todayYmd: string): DepartureRow {
   const clientName = `${r.firstName} ${r.surename}`.trim();
   return {
     bookingId: r.bookingId,
@@ -61,6 +63,7 @@ export function toDepartureRow(r: DepartureRawRow): DepartureRow {
     leadPassenger: clientName,
     travelDate: r.travelDate,
     nights: r.nights,
+    travellers: r.travellers,
     title: r.title,
     destination: r.destination,
     operatorName: r.operatorName,
@@ -76,13 +79,21 @@ export function toDepartureRow(r: DepartureRawRow): DepartureRow {
       fullyPaid: r.fullyPaid ?? false,
     },
     lastChange: lastChangeOf(r.lastChangeBy, r.lastChangeByName, r.lastChangeAt, r.lastChangeWhat),
+    finalBalanceDate: finalBalanceDate(r.travelDate, r.balanceDueWeeks),
+    dueNow: !(r.fullyPaid ?? false) && isBalanceDue(r.travelDate, r.balanceDueWeeks, todayYmd),
   };
 }
 
-/** The row after a write: the stored checks and stamp replace the old ones. */
-export function withStored(row: DepartureRow, stored: StoredChecks): DepartureRow {
+/** The row after a write: the stored checks and stamp replace the old ones, and dueNow follows the paid tick. */
+export function withStored(row: DepartureRow, stored: StoredChecks, todayYmd: string): DepartureRow {
   const { lastChangeBy, lastChangeByName, lastChangeAt, lastChangeWhat, ...checks } = stored;
-  return { ...row, checks, lastChange: lastChangeOf(lastChangeBy, lastChangeByName, lastChangeAt, lastChangeWhat) };
+  const dueByDate = row.travelDate >= todayYmd && todayYmd >= row.finalBalanceDate;
+  return {
+    ...row,
+    checks,
+    lastChange: lastChangeOf(lastChangeBy, lastChangeByName, lastChangeAt, lastChangeWhat),
+    dueNow: !checks.fullyPaid && dueByDate,
+  };
 }
 
 export function stampFor(by: string | null, byName: string | null, at: Date, what: string): CheckStamp {
@@ -98,18 +109,70 @@ export function daysUntil(todayYmd: string, ymd: string): number {
 export function summarise(rows: DepartureRow[], todayYmd: string, days: number): DepartureSummary {
   const s: DepartureSummary = {
     days, upcoming: rows.length, notCompleted: 0, passportMissing: 0, leavingSoonNotCompleted: 0, notPaid: 0, notPaidSoon: 0,
+    travellers: 0, missingBeforeTravel: 0, missingBreakdown: { notPaid: 0, ticketsNotIn: 0, passportMissing: 0 },
+    balancesDueByDeparture: { within7Days: 0, days8to14: 0, laterThisMonth: 0, afterThisMonth: 0, total: 0 },
   };
   for (const r of rows) {
     const left = daysUntil(todayYmd, r.travelDate);
+    s.travellers += r.travellers;
+    if (!r.checks.ticketsInHouse) s.missingBreakdown.ticketsNotIn++;
     if (!r.checks.completed) {
       s.notCompleted++;
       if (left <= 3) s.leavingSoonNotCompleted++;
     }
-    if (!r.checks.passportInfo) s.passportMissing++;
-    if (!r.checks.fullyPaid) {
+    if (!r.checks.passportInfo) {
+      s.passportMissing++;
+      s.missingBreakdown.passportMissing++;
+    }
+    if (r.dueNow) {
       s.notPaid++;
+      s.missingBreakdown.notPaid++;
       if (left <= 7) s.notPaidSoon++;
     }
   }
+  const b = s.missingBreakdown;
+  s.missingBeforeTravel = b.notPaid + b.ticketsNotIn + b.passportMissing;
   return s;
+}
+
+/**
+ * Buckets the travel dates (YYYY-MM-DD) of upcoming bookings that are not fully paid by whole London
+ * days from today: 0-7, 8-14, then 15+ split by whether it is still the current calendar month.
+ */
+export function bucketNotPaid(travelDates: string[], todayYmd: string): NotPaidByDeparture {
+  const out: NotPaidByDeparture = { within7Days: 0, days8to14: 0, laterThisMonth: 0, afterThisMonth: 0, total: 0 };
+  const month = todayYmd.slice(0, 7);
+  for (const ymd of travelDates) {
+    const left = daysUntil(todayYmd, ymd);
+    if (left < 0) continue;
+    out.total++;
+    if (left <= 7) out.within7Days++;
+    else if (left <= 14) out.days8to14++;
+    else if (ymd.slice(0, 7) === month) out.laterThisMonth++;
+    else out.afterThisMonth++;
+  }
+  return out;
+}
+
+/** Used when a booking has no main operator, or the operator has no org_tour_operator row. */
+export const DEFAULT_BALANCE_DUE_WEEKS = 14;
+
+/** Final-balance date (YYYY-MM-DD): travel date minus the operator's weeks; a null weeks value falls back to 14. */
+export function finalBalanceDate(travelDate: string, weeks: number | null): string {
+  const w = weeks ?? DEFAULT_BALANCE_DUE_WEEKS;
+  return new Date(Date.parse(`${travelDate}T00:00:00Z`) - w * 7 * DAY_MS).toISOString().slice(0, 10);
+}
+
+/**
+ * THE balance-due rule (one source of truth for the dashboard card, the alert tiles and the list page), before the
+ * paid tick: not departed (travel date today or later) and today on or after the final-balance date. The boundary
+ * day itself is due. Callers add "not ticked fully paid".
+ */
+export function isBalanceDue(travelDate: string, weeks: number | null, todayYmd: string): boolean {
+  return travelDate >= todayYmd && todayYmd >= finalBalanceDate(travelDate, weeks);
+}
+
+/** Travel dates of the unpaid candidates that are balance due. */
+export function balancesDueDates(candidates: BalanceCandidate[], todayYmd: string): string[] {
+  return candidates.filter((c) => isBalanceDue(c.travelDate, c.balanceDueWeeks, todayYmd)).map((c) => c.travelDate);
 }

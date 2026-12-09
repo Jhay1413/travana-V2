@@ -1,18 +1,15 @@
 import { cn } from "@/lib/utils";
-import { usePortalDocuments } from "../../api/use-portal-documents";
-import { usePortalPassengers } from "../../api/use-portal-passengers";
+import { usePortalBookingChecklist } from "../../api/use-portal-booking-checklist";
 import { buildChecklist } from "../../lib/booking-paperwork";
 import { Eyebrow, PortalSection, SplitHeading } from "../brand";
 
 /**
- * The design's "Getting ready / Before you go." list. Only rows backed by real data: passport details (from the travellers)
- * and travel documents (from the customer's files). A row whose data has not arrived is left out, and with no rows the
- * whole section is.
+ * The design's "Getting ready / Before you go." list: the five steps the server works out for this booking, the same
+ * ones the agency sees. While they load, or if they fail, the section is left out rather than guessed.
  */
 export function BookingChecklist({ bookingId }: { bookingId: string }) {
-  const passengers = usePortalPassengers();
-  const documents = usePortalDocuments(bookingId);
-  const rows = buildChecklist(passengers.data ?? null, documents.data ? documents.data.length : null);
+  const checklist = usePortalBookingChecklist(bookingId);
+  const rows = buildChecklist(checklist.data?.steps ?? null);
   if (rows.length === 0) return null;
 
   return (
@@ -21,7 +18,7 @@ export function BookingChecklist({ bookingId }: { bookingId: string }) {
       <SplitHeading id="booking-ready" lead="Before" italic="you go." className="mb-[26px]" />
       <ol>
         {rows.map((row) => (
-          <li key={row.key} className="flex gap-5 border-t border-border py-[22px]" data-testid={`checklist-${row.key}`}>
+          <li key={row.key} className="flex gap-5 border-t border-border py-[22px]" data-testid={`checklist-${row.key}`} data-done={row.done ? "true" : "false"}>
             <div className="portal-serif w-7 flex-none text-[22px] portal-text-amber-ink">{row.numeral}</div>
             <div className="flex min-w-0 flex-1 flex-col gap-1.5 [overflow-wrap:anywhere]">
               <div className="portal-serif text-[22px] font-medium text-primary">{row.label}</div>

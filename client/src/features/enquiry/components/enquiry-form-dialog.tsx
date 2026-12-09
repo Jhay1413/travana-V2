@@ -12,14 +12,26 @@ import {
   useFormOverlayClose,
 } from "@/components/shared/form-shell";
 import { Checkbox } from "@/components/ui/checkbox";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import type { Enquiry } from "../types";
 import {
   LEAD_SOURCES,
+  enquiryTypeSwitchWarning,
   holidayKind,
   validateEnquiryForm,
   type ChipKind,
   type EnquiryForm,
   type FieldKey,
+  type EnquiryTypeSwitchWarning,
   type FormErrors,
   type LeadSource,
 } from "../lib/enquiry-form";
@@ -100,6 +112,10 @@ export function EnquiryFormContent({ enquiry, inbox, onClose, onSubmit, isSaving
   const overlayClose = useFormOverlayClose();
   const requestClose = overlayClose ?? onClose;
   const kind = holidayKind(form.holidayTypeName);
+  // The type an existing enquiry was opened with, so only a change made in this session clears hidden data.
+  const openedTypeName = useRef<string | undefined>(undefined);
+  if (mode === "edit" && !openedTypeName.current && form.holidayTypeName) openedTypeName.current = form.holidayTypeName;
+  const [pendingType, setPendingType] = useState<{ id: string; name: string; warning: EnquiryTypeSwitchWarning } | null>(null);
   const [showErrors, setShowErrors] = useState(false);
   const bodyRef = useRef<HTMLFormElement>(null);
 
@@ -119,7 +135,7 @@ export function EnquiryFormContent({ enquiry, inbox, onClose, onSubmit, isSaving
       return;
     }
     try {
-      const result = await onSubmit(buildEnquirySubmitData(form), { startQuote, form });
+      const result = await onSubmit(buildEnquirySubmitData(form, mode === "edit" ? { initialHolidayTypeName: openedTypeName.current ?? form.holidayTypeName } : {}), { startQuote, form });
       if (startQuote && result) onStartQuote?.(result);
     } catch {
       // The caller reports save failures (toast); the form stays open for another try.
@@ -180,7 +196,9 @@ export function EnquiryFormContent({ enquiry, inbox, onClose, onSubmit, isSaving
               value={form.holidayType}
               onChange={(id) => {
                 const name = lookups.packageTypes.find((p) => p.id === id)?.name ?? "";
-                api.setHolidayType(id, name);
+                const warning = mode === "edit" ? enquiryTypeSwitchWarning(form, name) : null;
+                if (warning) setPendingType({ id, name, warning });
+                else api.setHolidayType(id, name);
               }}
               options={uniqueOptionsByLabel(
                 lookups.packageTypes.map((p) => ({ value: p.id, label: p.name })),
@@ -257,6 +275,26 @@ export function EnquiryFormContent({ enquiry, inbox, onClose, onSubmit, isSaving
           {primaryLabel}
         </FormButton>
       </FormFooter>
+      <AlertDialog open={pendingType !== null} onOpenChange={(o) => { if (!o) setPendingType(null); }}>
+        <AlertDialogContent data-testid="type-switch-confirm">
+          <AlertDialogHeader>
+            <AlertDialogTitle>{pendingType?.warning.title}</AlertDialogTitle>
+            <AlertDialogDescription>{pendingType?.warning.body}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel data-testid="type-switch-cancel">Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              data-testid="type-switch-confirm-change"
+              onClick={() => {
+                if (pendingType) api.setHolidayType(pendingType.id, pendingType.name);
+                setPendingType(null);
+              }}
+            >
+              Change type
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </>
   );
 }

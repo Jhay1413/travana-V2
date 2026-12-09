@@ -14,6 +14,9 @@ vi.mock("./referral.repository", () => ({
     updateStatus: vi.fn(),
     delete: vi.fn(),
     voidByTransactionId: vi.fn(),
+    voidForLostBooking: vi.fn(),
+    wasVoidedBecauseBookingLost: vi.fn(),
+    restoreAfterBookingLive: vi.fn(),
   },
 }));
 vi.mock("../../../services/vipEnrollment.service", () => ({
@@ -29,12 +32,65 @@ vi.mock("../neon-client/neon-client.repository", () => ({
 import { referralService } from "./referral.service";
 import { referralRepository } from "./referral.repository";
 import { walletService } from "../wallet/wallet.service";
+import { vipEnrollmentService } from "../../../services/vipEnrollment.service";
 import { neonClientRepository } from "../neon-client/neon-client.repository";
 
 const TRUSTED = { orgId: null } as const;
 
 beforeEach(() => {
   vi.clearAllMocks();
+});
+
+describe("referralService.syncForBookingState - the reward follows the booking's current state", () => {
+  const LIVE = { booking_status: "BOOKED", is_active: true, travel_date: "2027-03-01", package_commission: "1000" };
+  const referral = (status: string, extra: object = {}) => ({ id: "r1", referralStatus: status, referrerClientId: "ref1", commissionRate: "25", ...extra }) as never;
+
+  it.each([
+    ["LOST", { booking_status: "LOST", is_active: true }],
+    ["cancelled (not active)", { booking_status: "BOOKED", is_active: false }],
+  ])("voids a PENDING reward when the booking is %s, with the marker, and recalculates the tier", async (_n, state) => {
+    vi.mocked(referralRepository.findByTransactionId).mockResolvedValue(referral("PENDING"));
+    await referralService.syncForBookingState({ transactionId: "t1", booking: state });
+    expect(referralRepository.voidForLostBooking).toHaveBeenCalledWith("r1", "t1");
+    expect(vipEnrollmentService.recalculateTier).toHaveBeenCalledWith("ref1");
+  });
+
+  it.each(["PAID", "IN_WALLET", "VOIDED"])("leaves a %s reward alone when the booking is lost (nothing clawed back)", async (status) => {
+    vi.mocked(referralRepository.findByTransactionId).mockResolvedValue(referral(status));
+    await referralService.syncForBookingState({ transactionId: "t1", booking: { booking_status: "LOST" } });
+    expect(referralRepository.voidForLostBooking).not.toHaveBeenCalled();
+    expect(vipEnrollmentService.recalculateTier).not.toHaveBeenCalled();
+  });
+
+  it("does nothing when the deal has no referral", async () => {
+    vi.mocked(referralRepository.findByTransactionId).mockResolvedValue(undefined as never);
+    await referralService.syncForBookingState({ transactionId: "t1", booking: { booking_status: "LOST" } });
+    expect(referralRepository.voidForLostBooking).not.toHaveBeenCalled();
+  });
+
+  it("re-opens a reward that was voided BECAUSE the booking was lost, with figures recalculated (also when the status went back to NULL)", async () => {
+    vi.mocked(referralRepository.findByTransactionId).mockResolvedValue(referral("VOIDED"));
+    vi.mocked(referralRepository.wasVoidedBecauseBookingLost).mockResolvedValue(true);
+    await referralService.syncForBookingState({ transactionId: "t1", booking: { ...LIVE, booking_status: null } });
+    expect(referralRepository.restoreAfterBookingLive).toHaveBeenCalledWith("r1", expect.objectContaining({
+      commission: "1000", payoutAmount: "225.00", travelDate: "2027-03-01",
+    }));
+    expect(vipEnrollmentService.recalculateTier).toHaveBeenCalledWith("ref1");
+  });
+
+  it("never revives a reward without the lost-booking marker (an admin voided it by hand) or one with a wallet transaction", async () => {
+    vi.mocked(referralRepository.findByTransactionId).mockResolvedValue(referral("VOIDED"));
+    vi.mocked(referralRepository.wasVoidedBecauseBookingLost).mockResolvedValue(false);
+    await referralService.syncForBookingState({ transactionId: "t1", booking: LIVE });
+    expect(referralRepository.restoreAfterBookingLive).not.toHaveBeenCalled();
+  });
+
+  it.each(["PENDING", "IN_WALLET", "PAID"])("leaves a %s reward alone when the booking is live", async (status) => {
+    vi.mocked(referralRepository.findByTransactionId).mockResolvedValue(referral(status));
+    await referralService.syncForBookingState({ transactionId: "t1", booking: LIVE });
+    expect(referralRepository.restoreAfterBookingLive).not.toHaveBeenCalled();
+    expect(referralRepository.wasVoidedBecauseBookingLost).not.toHaveBeenCalled();
+  });
 });
 
 describe("referralService.createReferral — payout math", () => {

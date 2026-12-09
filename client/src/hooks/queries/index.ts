@@ -28,7 +28,7 @@ export {
   useTargetsVsActualsReport,
   reportKeys,
 } from "@/features/reports/api/use-reports-queries";
-export { useRevenueDashboard, useMonthBookings, useMonthForwards, revenueKeys } from "@/features/reports/api/use-revenue-queries";
+export { useMonthBookings, useMonthForwards, revenueKeys } from "@/features/reports/api/use-revenue-queries";
 export { useTargetsOverview, useShopTargets, useUpsertShopTargets, useAgentTargets, useAgentTargetsByUserId, useUpsertAgentTargets, useAgents } from "@/features/reports/api/use-targets-queries";
 export { useTourOperators, tourOperatorKeys } from "@/features/tour-operator/api/use-tour-operator-queries";
 export { useAirports, useAirportsByCountries, useMostUsedDepartureAirportIds, airportKeys } from "@/features/airport/api/use-airport-queries";

@@ -192,18 +192,21 @@ test.describe("customer portal: my documents", () => {
     const section = page.getByTestId("booking-documents");
     await expect(section).toContainText(/Your\s*paperwork\./);
     await expect(page.getByTestId("documents-list")).toHaveCount(0);
-    await expect(page.getByTestId("documents-note")).toHaveText("We'll let you know as soon as your tickets and documents are ready.");
+    await expect(page.getByTestId("documents-note")).toHaveText("Your tickets and documents will show here when they are ready.");
     // The checklist agrees: nothing to download yet.
-    await expect(page.getByTestId("checklist-documents")).toContainText("We'll let you know when they are ready");
-    await expect(page.getByTestId("checklist-status-documents")).toHaveText("To do");
+    await expect(page.getByTestId("checklist-ticketsInHouse")).toContainText("Not here yet. They will show on this page when they are ready");
+    await expect(page.getByTestId("checklist-status-ticketsInHouse")).toHaveText("To do");
   });
 
-  test("the checklist's Travel documents row follows a linked file", async ({ page }) => {
+  test("the checklist Tickets row follows a file in the Tickets section", async ({ page }) => {
     const { q, trip } = await fixture(page);
-    await seedPortalFile(q.portal.clientId, { name: "confirmation.pdf", title: "Booking confirmation", bookingId: trip.id });
+    await seedPortalFile(q.portal.clientId, { name: "confirmation.pdf", title: "Booking confirmation", category: "Booking confirmation", bookingId: trip.id });
     await page.goto(`/portal/booking/${trip.id}`);
     await expect(page.getByTestId("documents-list")).toBeVisible();
-    await expect(page.getByTestId("checklist-status-documents")).not.toHaveText("To do");
+    await expect(page.getByTestId("checklist-status-ticketsInHouse")).toHaveText("To do");
+    await seedPortalFile(q.portal.clientId, { name: "tickets.pdf", title: "Your tickets", category: "Tickets", bookingId: trip.id });
+    await page.goto(`/portal/booking/${trip.id}`);
+    await expect(page.getByTestId("checklist-status-ticketsInHouse")).toHaveText("✓ Done");
   });
 
   test("a failed load says so and Try again recovers", async ({ page }) => {

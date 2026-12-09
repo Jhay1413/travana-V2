@@ -5,6 +5,7 @@ import { clientPassengerRepository } from '../client-passenger/client-passenger.
 import { computePassportWarning } from '../client-passenger/client-passenger.service';
 import { isUndefinedColumn } from '../client-passenger/client-passenger-legacy.schema';
 import { notificationService } from '../notification/notification.service';
+import { bookingChecklistService } from '../booking-checklist/booking-checklist.service';
 import { portalBookingsService } from './portal-bookings.service';
 import { buildPassportCheck, toPortalPassenger, type PassengerSource, type PassportTrip } from './portal-passports.mapper';
 import { portalPassportsRepository } from './portal-passports.repository';
@@ -151,6 +152,8 @@ export const portalPassportsService = {
     const saved = list.find((p) => p.id === savedId) ?? list.find((p) => p.isLead && p.hasPassport);
     if (!saved) throw new AppError(NOT_FOUND, 404);
     await this.notifyAgent(clientId, passengerName);
+    // Passport details may now be complete: tick the checklist (best effort, never fails the save) and note it.
+    await bookingChecklistService.afterPortalPassportSave(clientId, savedId, saved.firstName);
     return saved;
   },
 

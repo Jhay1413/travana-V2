@@ -1,20 +1,11 @@
-import { toUkWallClock, ukLocalToUtc, type UkWallClock } from "../../utils/uk-time";
-import { ukAddDays, ukStartOfMonth, ukStartOfWeek, ukStartOfYear } from "../../utils/london-dates";
-import type { CompareAgainst, ComparePeriod } from "./organization-overview.types";
+import { toUkWallClock, ukLocalToUtc } from "../../utils/uk-time";
+import { ukAddDays, ukDateString, ukMonthEnd, ukStartOfDay, ukStartOfMonth, ukStartOfWeek } from "../../utils/london-dates";
+import { countWorkingDays } from "../../utils/leave-days";
 
 export interface CompareDateRange {
   from: Date;
   to: Date;
 }
-
-export interface CompareWindows {
-  /** `year` is normalised to `prev` for period=year. */
-  against: CompareAgainst;
-  now: CompareDateRange;
-  other: CompareDateRange;
-}
-
-const DAYS_IN_WEEK_YEAR = 364; // 52 weeks: keeps the same weekday a year back
 
 function daysInMonth(year: number, month: number): number {
   return new Date(Date.UTC(year, month, 0)).getUTCDate();
@@ -24,82 +15,71 @@ function londonMidnight(year: number, month: number, day: number): Date {
   return ukLocalToUtc({ year, month, day, hour: 0, minute: 0, second: 0 });
 }
 
+export interface HeadlineWindows {
+  today: CompareDateRange;
+  todayPrev: CompareDateRange;
+  week: CompareDateRange;
+  weekPrev: CompareDateRange;
+  month: CompareDateRange;
+  monthPrev: CompareDateRange;
+  /** The whole previous calendar month (for the avg-per-booking comparison). */
+  prevFullMonth: CompareDateRange;
+}
+
 /**
- * The London wall-clock moment `ref` re-expressed in the given year/month. When
- * that month has no such day (31 Mar vs Feb, 29 Feb vs a non-leap year) the
- * result is clamped to the month's exclusive end (00:00 on the 1st of the next
- * month) so the comparison covers the whole month rather than rolling over.
- * Explicit clamp: ukLocalToUtc uses Date.UTC, which would roll overflow silently.
+ * Whole-London-day windows, half-open [from, to). "Previous" windows are the same
+ * weekday a week earlier, last week Monday..same weekday, and the previous month
+ * from the 1st up to the same day-of-month (clamped to that month's length).
  */
-function sameWallClockIn(year: number, month: number, ref: UkWallClock): Date {
-  if (ref.day > daysInMonth(year, month)) return londonMidnight(year, month + 1, 1);
-  return ukLocalToUtc({ ...ref, year, month });
-}
-
-function normaliseAgainst(period: ComparePeriod, against: CompareAgainst): CompareAgainst {
-  return period === "year" && against === "year" ? "prev" : against;
-}
-
-/** Like-for-like to-date windows, half-open [from, to), on London wall-clock time. */
-export function compareWindows(
-  period: ComparePeriod,
-  against: CompareAgainst,
-  now: Date = new Date(),
-): CompareWindows {
-  const normalised = normaliseAgainst(period, against);
+export function headlineWindows(now: Date = new Date()): HeadlineWindows {
   const w = toUkWallClock(now);
-
-  if (period === "week") {
-    const weekStart = ukStartOfWeek(now);
-    const back = normalised === "year" ? DAYS_IN_WEEK_YEAR : 7;
-    return {
-      against: normalised,
-      now: { from: weekStart, to: now },
-      other: { from: ukAddDays(weekStart, -back), to: ukAddDays(now, -back) },
-    };
-  }
-
-  if (period === "month") {
-    const prevMonth = w.month === 1 ? { year: w.year - 1, month: 12 } : { year: w.year, month: w.month - 1 };
-    const target = normalised === "year" ? { year: w.year - 1, month: w.month } : prevMonth;
-    return {
-      against: normalised,
-      now: { from: ukStartOfMonth(now), to: now },
-      other: {
-        from: londonMidnight(target.year, target.month, 1),
-        to: sameWallClockIn(target.year, target.month, w),
-      },
-    };
-  }
-
-  const yearsBack = normalised === "two_years" ? 2 : 1;
-  const targetYear = w.year - yearsBack;
+  const todayStart = ukStartOfDay(now);
+  const tomorrow = ukAddDays(todayStart, 1);
+  const weekStart = ukStartOfWeek(now);
+  const monthStart = ukStartOfMonth(now);
+  const prev = w.month === 1 ? { year: w.year - 1, month: 12 } : { year: w.year, month: w.month - 1 };
+  const prevStart = londonMidnight(prev.year, prev.month, 1);
+  const cutDay = Math.min(w.day, daysInMonth(prev.year, prev.month));
   return {
-    against: normalised,
-    now: { from: ukStartOfYear(now), to: now },
-    other: {
-      from: londonMidnight(targetYear, 1, 1),
-      to: sameWallClockIn(targetYear, w.month, w),
-    },
+    today: { from: todayStart, to: tomorrow },
+    todayPrev: { from: ukAddDays(todayStart, -7), to: ukAddDays(tomorrow, -7) },
+    week: { from: weekStart, to: tomorrow },
+    weekPrev: { from: ukAddDays(weekStart, -7), to: ukAddDays(tomorrow, -7) },
+    month: { from: monthStart, to: ukMonthEnd(now) },
+    monthPrev: { from: prevStart, to: londonMidnight(prev.year, prev.month, cutDay + 1) },
+    prevFullMonth: { from: prevStart, to: monthStart },
   };
 }
 
-export function compareLabels(period: ComparePeriod, against: CompareAgainst): { now: string; other: string } {
-  const normalised = normaliseAgainst(period, against);
-  if (period === "week") {
-    return {
-      now: "This week so far",
-      other: normalised === "year" ? "Same week last year" : "Same point last week",
-    };
+/** Monday-Saturday London dates (Sundays off) from today (inclusive) to the last day of the month. No bank holidays. */
+export function workingDaysLeftInMonth(now: Date = new Date()): number {
+  const w = toUkWallClock(now);
+  const last = `${w.year}-${String(w.month).padStart(2, "0")}-${String(daysInMonth(w.year, w.month)).padStart(2, "0")}`;
+  return countWorkingDays(ukDateString(now), last, "mon-sat");
+}
+
+export interface TrendMonth {
+  /** London month key, YYYY-MM. */
+  key: string;
+  year: number;
+  month: number;
+}
+
+/** The last `months` calendar months ending with the current London month, oldest first. */
+export function trendMonths(months: number, now: Date = new Date()): TrendMonth[] {
+  const w = toUkWallClock(now);
+  const out: TrendMonth[] = [];
+  for (let i = months - 1; i >= 0; i -= 1) {
+    const index = w.year * 12 + (w.month - 1) - i;
+    const year = Math.floor(index / 12);
+    const month = (index % 12) + 1;
+    out.push({ key: `${year}-${String(month).padStart(2, "0")}`, year, month });
   }
-  if (period === "month") {
-    return {
-      now: "This month so far",
-      other: normalised === "year" ? "Same point last year" : "Same point last month",
-    };
-  }
-  return {
-    now: "Year to date",
-    other: normalised === "two_years" ? "Same point two years ago" : "Same point last year",
-  };
+  return out;
+}
+
+/** Window covering the trend: the first month's 1st to the end of the current month. */
+export function trendRange(months: number, now: Date = new Date()): CompareDateRange {
+  const first = trendMonths(months, now)[0];
+  return { from: londonMidnight(first.year, first.month, 1), to: ukMonthEnd(now) };
 }

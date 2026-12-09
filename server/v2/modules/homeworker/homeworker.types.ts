@@ -102,6 +102,24 @@ export interface StatementUpsellRow {
   amount:        string;
 }
 
+/** A booking of the period that is LOST or cancelled (not active): listed for transparency, never counted. */
+export interface StatementExcludedRow {
+  /** 'booking' = a lost/cancelled booking created in the period; 'upsell' = an upsell added in the period on one. */
+  type:          'booking' | 'upsell';
+  bookingId:     string;
+  transactionId: string;
+  clientName:    string | null;
+  haysRef:       string | null;
+  dateCreated:   Date | null;
+  /** What it would have carried: a booking's commission - discounts - service charge, or the upsell's commission. */
+  net:           string;
+  /** Upsell rows only: when the upsell was added, and its type. */
+  addedAt:       Date | null;
+  upsellType:    string | null;
+  /** 'cancelled' = booking switched off (is_active false); wins over lost when both apply. */
+  reason:        'lost' | 'cancelled';
+}
+
 export type StatementBookingLine = StatementBookingRow & { type: 'booking' };
 export type StatementUpsellLine = StatementUpsellRow & { type: 'upsell' };
 /** Detail line: booking nets plus upsell amounts add up to the period gross (before the zero clamp). */
@@ -162,6 +180,10 @@ export interface StatementResult {
   orgShare:        string;
   bookingCount:    number;
   lines:           StatementLine[];
+  /** Lost or cancelled bookings of the period ("Lost or cancelled - not paid"); always live, never in any total. */
+  excludedLines:   StatementExcludedRow[];
+  /** True when driftWarning is set and the period has lost/cancelled bookings (the likely cause). */
+  driftMayBeLostOrCancelled: boolean;
   /** The stored statement for exactly this period (frozen figures), or null. */
   finalised:       HomeworkerPayoutStatement | null;
 }

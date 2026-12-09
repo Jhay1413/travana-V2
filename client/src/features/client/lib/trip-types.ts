@@ -1,4 +1,4 @@
-export type TripTone = "out" | "transfer" | "hotel" | "return" | "extra" | "cruise" | "lodge";
+export type TripTone = "out" | "transfer" | "hotel" | "return" | "extra" | "cruise" | "lodge" | "stay";
 
 /** Icon key; the component maps it to a lucide icon. */
 export type TripIcon =
@@ -12,7 +12,10 @@ export type TripIcon =
   | "car"
   | "ticket"
   | "coffee"
-  | "parking";
+  | "parking"
+  | "bed"
+  | "moon"
+  | "log-out";
 
 export interface TripStop {
   id: string;

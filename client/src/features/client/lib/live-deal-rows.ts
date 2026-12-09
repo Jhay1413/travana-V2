@@ -3,6 +3,7 @@ import type { EnquiryTable, Quote } from "@/features/quote/types";
 import type { HolidayBooking, HolidaySelection } from "@/features/client/types";
 import { isPrimaryQuote } from "@/features/client/components/client-types";
 import { isLostBooking } from "@/features/client/lib/client-stats";
+import { holidayKind, railKindLabels } from "@/features/client/lib/holiday-kind";
 
 // Quote joins (destination, departing airport, operator name) aren't declared on the
 // base `Quote` type, but the transactions API returns them alongside it — same shape
@@ -11,6 +12,7 @@ type QuoteRow = Quote & {
   destination_name?: string | null;
   main_tour_operator_name?: string | null;
   main_tour_operator_logo_url?: string | null;
+  holiday_type_name?: string | null;
   departing_airport_name?: string | null;
   departing_airport_code?: string | null;
   /** Cost of extras not included in the package (server-summed, same as the pipeline card). */
@@ -24,6 +26,7 @@ type EnquiryRowSource = EnquiryTable & { departing_airport_code?: string | null 
 type BookingRow = HolidayBooking & {
   main_tour_operator_name?: string | null;
   main_tour_operator_logo_url?: string | null;
+  holiday_type_name?: string | null;
   extras_total?: string | number | null;
   /** First flight's departure airport code. */
   departing_airport_code?: string | null;
@@ -75,6 +78,8 @@ export interface HolidayRowData {
   operatorLogoUrl: string | null;
   destinationName: string | null;
   dateLine: string | null;
+  /** Hotel Only / Flight Only rows: short text for the square badge ("HOTEL", "FLIGHT") in place of the operator tile. */
+  badgeText?: string | null;
   createdAt: string | null;
   expired: boolean;
   /** Lost deals get their own section and take precedence over `expired`. */
@@ -86,7 +91,9 @@ export interface HolidayRowData {
 }
 
 function buildQuoteRow(qr: QuoteRow): HolidayRowData {
-  const code = qr.departing_airport_code || qr.departing_airport_name || null;
+  const kindLabels = railKindLabels(holidayKind(qr.holiday_type_name));
+  // Hotel Only / Flight Only have no departure airport to show; the type takes its place.
+  const code = kindLabels?.line ?? (qr.departing_airport_code || qr.departing_airport_name || null);
   return {
     id: qr.id,
     type: "quote" as const,
@@ -96,6 +103,7 @@ function buildQuoteRow(qr: QuoteRow): HolidayRowData {
     operatorLogoUrl: qr.main_tour_operator_logo_url ?? null,
     destinationName: qr.destination_name ?? null,
     dateLine: buildDateLine(code, qr.travel_date, qr.num_of_nights),
+    ...(kindLabels ? { badgeText: kindLabels.badge } : {}),
     createdAt: qr.date_created,
     expired: isQuoteExpired(qr),
     lost: isQuoteLost(qr),
@@ -161,6 +169,7 @@ export function buildBookingRows(bookings: HolidayBooking[], options: { markLost
   return bookings.map((b) => {
     const br = b as BookingRow;
     const price = netPrice(b.sales_price, b.discounts, b.service_charge, br.extras_total);
+    const kindLabels = railKindLabels(holidayKind(br.holiday_type_name));
     return {
       id: b.id,
       type: "booking" as const,
@@ -170,7 +179,8 @@ export function buildBookingRows(bookings: HolidayBooking[], options: { markLost
       operatorLogoUrl: br.main_tour_operator_logo_url ?? null,
       // Bookings carry no destination join in the transactions payload.
       destinationName: null,
-      dateLine: buildDateLine(br.departing_airport_code ?? null, b.travel_date, b.num_of_nights),
+      dateLine: buildDateLine(kindLabels?.line ?? br.departing_airport_code ?? null, b.travel_date, b.num_of_nights),
+      ...(kindLabels ? { badgeText: kindLabels.badge } : {}),
       createdAt: b.date_created,
       // Bookings are never labelled or grouped as Expired (agency decision).
       expired: false,

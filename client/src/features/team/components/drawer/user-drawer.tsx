@@ -112,7 +112,7 @@ function DrawerBody({ member, tab, onTab, onClose, isAdmin, currentUserId, onRol
           {tab === "details" ? (
             <DetailsTab member={member} profile={profile} isAdmin={isAdmin} currentUserId={currentUserId} onRoleChange={onRoleChange} />
           ) : (
-            <PermissionsTab role={member.user.orgRole} />
+            <PermissionsTab role={member.user.orgRole} roles={member.roles} />
           )}
         </div>
 

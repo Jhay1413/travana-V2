@@ -147,3 +147,34 @@ describe("createTransactionValidator: quote and booking bodies that used to give
     expect(message(booking({ carHires: { a: 1 } }))).toContain("carHires");
   });
 });
+
+describe("createTransactionValidator - hotel star rating", () => {
+  const C = "11111111-1111-4111-8111-111111111111";
+  const T = "22222222-2222-4222-8222-222222222222";
+  const ok = (body: unknown) => createTransactionValidator.safeParse({ body }).success;
+  const quote = (primaryAccommodation?: unknown) => ({ client_id: C, user_id: "u", quote: { holiday_type_id: T, ...(primaryAccommodation === undefined ? {} : { primaryAccommodation }) } });
+  const booking = (primaryAccommodation?: unknown) => ({ client_id: C, user_id: "u", booking: { holiday_type_id: T, ...(primaryAccommodation === undefined ? {} : { primaryAccommodation }) } });
+
+  it("accepts 1..5, null, an absent star_rating and a null / absent primaryAccommodation", () => {
+    for (const star_rating of [1, 3, 5, null]) {
+      expect(ok(quote({ star_rating }))).toBe(true);
+      expect(ok(booking({ star_rating }))).toBe(true);
+    }
+    expect(ok(quote({ accomodation_id: T }))).toBe(true);
+    expect(ok(quote(null))).toBe(true);
+    expect(ok(booking(null))).toBe(true);
+    expect(ok(quote())).toBe(true);
+  });
+
+  it("rejects 9, 0, 4.5 and a string on quote and booking (a 400, never a database error)", () => {
+    for (const star_rating of [9, 0, 4.5, "x"]) {
+      expect(ok(quote({ star_rating })), String(star_rating)).toBe(false);
+      expect(ok(booking({ star_rating })), String(star_rating)).toBe(false);
+    }
+  });
+
+  it("applies the same bound to extra accommodations", () => {
+    expect(ok({ ...quote(), quote: { holiday_type_id: T, extraAccommodations: [{ star_rating: 9 }] } })).toBe(false);
+    expect(ok({ ...quote(), quote: { holiday_type_id: T, extraAccommodations: [{ star_rating: 3 }] } })).toBe(true);
+  });
+});

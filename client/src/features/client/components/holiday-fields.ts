@@ -2,9 +2,13 @@
 // or enquiry. Icons are referenced by string key so this module stays free of
 // React/lucide and can be unit tested in node; holiday-field-icons.ts maps the
 // keys to lucide components.
-import { currency, formatUKDate, formatLeadSource, type QuoteDisplay } from "@/features/quote/components/quote-types";
+import { currency, formatTime24, formatUKDate, formatLeadSource, type QuoteDisplay } from "@/features/quote/components/quote-types";
 import { isNoneValue } from "@/lib/none-value";
 import type { EnquiryTable } from "@/features/quote/types";
+import { hasInboundFlight } from "@/features/client/lib/flight-legs";
+import { holidayKind } from "@/features/client/lib/holiday-kind";
+import { checkInIso, checkOutIso, flightOnlyPlace, nightsText } from "@/features/client/lib/holiday-variant";
+import { formatLongDate } from "@/features/client/lib/stay-dates";
 
 export type FieldIconKey =
   | "calendar-days"
@@ -26,7 +30,11 @@ export type FieldIconKey =
   | "star"
   | "badge-pound-sterling"
   | "user-round"
-  | "tag";
+  | "tag"
+  | "coffee"
+  | "key-round"
+  | "clock"
+  | "log-out";
 
 export interface FieldRowSpec {
   key: string;
@@ -67,9 +75,52 @@ export function formatQuotePassengers(quote: QuoteDisplay, opts: { withAges?: bo
   return parts.join(", ");
 }
 
+/** Hotel Only: exactly these ten facts, in this order (all in `left` so factRows keeps the order). A missing value drops its row. */
+function hotelOnlyFields(item: QuoteDisplay, starRating: number | null): FieldRowSpec[] {
+  const time = formatTime24(item.checkInTime);
+  return [
+    { key: "hotel-name", icon: "bed-double", label: "Hotel name", value: item.accommodation?.property || null },
+    { key: "destination", icon: "map-pin", label: "Destination", value: item.destinationName || null },
+    { key: "star-rating", icon: "star", label: "Star rating", value: starRating ? `${starRating} star` : null },
+    { key: "board-type", icon: "coffee", label: "Board type", value: item.accommodation?.board || null },
+    { key: "room-type", icon: "key-round", label: "Room type", value: item.accommodation?.roomType || null },
+    { key: "check-in-date", icon: "calendar-days", label: "Check-in date", value: formatLongDate(checkInIso(item)) || null },
+    { key: "check-in-time", icon: "clock", label: "Check-in time", value: time || null },
+    { key: "check-out-date", icon: "log-out", label: "Check-out date", value: formatLongDate(checkOutIso(item)) || null },
+    { key: "nights", icon: "moon-star", label: "Nights", value: item.nights > 0 ? nightsText(item.nights) : null },
+    { key: "passengers", icon: "users", label: "Passengers", value: formatQuotePassengers(item, { withAges: true }) },
+  ];
+}
+
+/** Flight Only: outbound facts, then the return facts (left out for a one-way), then passengers. */
+function flightOnlyFields(item: QuoteDisplay): FieldRowSpec[] {
+  const out = item.flights.outbound;
+  const back = item.flights.inbound;
+  const rows: FieldRowSpec[] = [
+    { key: "departure-airport", icon: "plane-takeoff", label: "Departure airport", value: out.from || null },
+    { key: "arrival-airport", icon: "map-pin", label: "Arrival airport", value: out.to || null },
+    { key: "destination", icon: "globe", label: "Destination", value: flightOnlyPlace(item).destination || null },
+    { key: "outbound-date", icon: "calendar-days", label: "Outbound date", value: formatLongDate(out.departDate) || null },
+    { key: "outbound-time", icon: "clock", label: "Outbound time", value: formatTime24(out.departTime) || null },
+    { key: "flight-number", icon: "tag", label: "Flight number", value: out.flightNo || null },
+  ];
+  if (hasInboundFlight(item)) {
+    rows.push(
+      { key: "return-date", icon: "calendar-days", label: "Return date", value: formatLongDate(back.departDate) || null },
+      { key: "return-time", icon: "clock", label: "Return time", value: formatTime24(back.departTime) || null },
+      { key: "return-flight-number", icon: "tag", label: "Return flight number", value: back.flightNo || null },
+    );
+  }
+  rows.push({ key: "passengers", icon: "users", label: "Passengers", value: formatQuotePassengers(item, { withAges: true }) });
+  return rows;
+}
+
 // Same field set for quotes and bookings — both share the QuoteDisplay shape
-// produced by transformQuoteData.
-export function buildQuoteLikeFields(item: QuoteDisplay): { left: FieldRowSpec[]; right: FieldRowSpec[] } {
+// produced by transformQuoteData. `starRating` (primary hotel, not part of QuoteDisplay) is only used by Hotel Only.
+export function buildQuoteLikeFields(item: QuoteDisplay, starRating: number | null = null): { left: FieldRowSpec[]; right: FieldRowSpec[] } {
+  const kind = holidayKind(item.packageType);
+  if (kind === "hotel-only") return { left: hotelOnlyFields(item, starRating), right: [] };
+  if (kind === "flight-only") return { left: flightOnlyFields(item), right: [] };
   const holidayType = item.packageType?.toLowerCase() ?? "";
   if (!holidayType.includes("hot tub") && !holidayType.includes("cruise")) {
     // Package holidays show exactly these eight facts, in this order (all in `left` so
@@ -118,7 +169,11 @@ export function buildEnquiryFields(enquiry: EnquiryTable, agentName: string | nu
   const holidayType = enquiry.holiday_type_name?.toLowerCase() ?? "";
   const isHotTub = holidayType.includes("hot tub");
   const isCruise = holidayType.includes("cruise");
-  const isStandard = !isHotTub && !isCruise;
+  const kind = holidayKind(enquiry.holiday_type_name);
+  // Departure airport is a flight fact; board, minimum stars and resort are hotel facts.
+  const isFlightOnly = kind === "flight-only";
+  const showAirport = !isHotTub && !isCruise && kind !== "hotel-only";
+  const showHotelFacts = !isHotTub && !isCruise && !isFlightOnly;
 
   const destinationNames = joinNames(enquiry.destinations?.map((d) => d.destination_name ?? d.name));
   const resortNames = joinNames(enquiry.resorts?.map((r) => r.resort_name ?? r.name));
@@ -147,11 +202,11 @@ export function buildEnquiryFields(enquiry: EnquiryTable, agentName: string | nu
       { key: "travel-date", icon: "calendar-days", label: isCruise ? "Cruise Date" : "Travel Date", value: enquiry.travel_date ? formatUKDate(enquiry.travel_date) : null },
       { key: "flexibility", icon: "calendar-range", label: "Flexibility", value: enquiry.flexibility_date || enquiry.flexible_date || null },
       { key: "no-nights", icon: "moon-star", label: "No. Nights", value: nights },
-      { key: "departure-airport", icon: "plane-takeoff", label: "Departure Airport", value: isStandard ? airportNames : null },
+      { key: "departure-airport", icon: "plane-takeoff", label: "Departure Airport", value: showAirport ? airportNames : null },
       { key: "departure-port", icon: "anchor", label: "Departure Port", value: isCruise ? portNames : null },
       { key: "destination", icon: "map-pin", label: "Destination", value: isCruise ? null : destinationNames },
       { key: "cruise-destinations", icon: "globe", label: "Cruise Destinations", value: isCruise ? (cruiseDestinationNames ?? destinationNames) : null },
-      { key: "resort", icon: "hotel", label: "Resort", value: isCruise ? null : resortNames },
+      { key: "resort", icon: "hotel", label: "Resort", value: isCruise || isFlightOnly ? null : resortNames },
       { key: "weekend-lodge", icon: "hotel", label: "Weekend Lodge", value: isHotTub ? enquiry.weekend_lodge || null : null },
       { key: "cruise-line", icon: "ship", label: "Cruise Line", value: isCruise ? cruiseLineNames : null },
     ],
@@ -162,8 +217,8 @@ export function buildEnquiryFields(enquiry: EnquiryTable, agentName: string | nu
       { key: "cabin-type", icon: "bed-double", label: "Cabin Type", value: isCruise ? enquiry.cabin_type || null : null },
       { key: "pre-cruise", icon: "moon-star", label: "Pre-Cruise Stay", value: isCruise && enquiry.pre_cruise_stay != null ? plural(enquiry.pre_cruise_stay, "night") : null },
       { key: "post-cruise", icon: "moon-star", label: "Post-Cruise Stay", value: isCruise && enquiry.post_cruise_stay != null ? plural(enquiry.post_cruise_stay, "night") : null },
-      { key: "board-basis", icon: "utensils", label: "Board Basis", value: isStandard ? boardBasisNames : null },
-      { key: "star-rating", icon: "star", label: "Min Star Rating", value: isStandard ? enquiry.accom_min_star_rating || null : null },
+      { key: "board-basis", icon: "utensils", label: "Board Basis", value: showHotelFacts ? boardBasisNames : null },
+      { key: "star-rating", icon: "star", label: "Min Star Rating", value: showHotelFacts ? enquiry.accom_min_star_rating || null : null },
       { key: "budget", icon: "badge-pound-sterling", label: "Budget", value: enquiry.budget ? `${currency.format(parseFloat(enquiry.budget))}${formatBudgetType(enquiry.budget_type)}` : null },
       { key: "assigned-agent", icon: "user-round", label: "Assigned Agent", value: agentName },
       { key: "status", icon: "tag", label: "Status", value: enquiry.status ?? null },

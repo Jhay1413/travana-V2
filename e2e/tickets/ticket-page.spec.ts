@@ -9,18 +9,16 @@ import { londonDateTimeToIso } from "../../client/src/features/tickets/lib/londo
 import { OUTBOUND_LOG } from "../helpers/env";
 import { apiCreateClient, apiCreateEnquiry, dataOf, openHoliday, signIn } from "../helpers/deals";
 import { expect, test } from "../helpers/fixtures";
-import { pinLondonHelpers } from "../helpers/london";
 import { readOutboundAttempts } from "../helpers/outbound-report";
 import { bookedDeal, boardWorld } from "../helpers/pipeline";
 import { queryRows } from "../helpers/seed";
 import { chooseOption, pickDate } from "../helpers/ui";
 import { apiCreateTicket, dbReplies, dbTicket, ticketSubject, workWorld } from "../helpers/work";
 
-pinLondonHelpers("dateTime");
-
 async function openTicket(page: Page, id: string) {
-  await page.goto(`/tickets/${id}`);
-  await expect(page.getByTestId("ticket-centre-header")).toBeVisible();
+  // Wait for the header, not the load event: one full-run goto sat on "load" for 30s on a dev-mode server while the page itself was fine.
+  await page.goto(`/tickets/${id}`, { waitUntil: "domcontentloaded" });
+  await expect(page.getByTestId("ticket-centre-header")).toBeVisible({ timeout: 45_000 });
 }
 
 /** Types a note into the composer and presses "Add note". Resolves once the new note is on screen. */

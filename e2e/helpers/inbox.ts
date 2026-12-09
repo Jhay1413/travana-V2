@@ -60,12 +60,17 @@ export interface InboxStubOptions {
   /** What the stubbed AI returns; a number makes it fail with that HTTP status instead. */
   intent: StubbedIntent | number;
   chatText?: string;
+  /**
+   * When the stubbed conversation last had activity (default: now). The Inbox opens the TOP row on load, and opening marks it read:
+   * a spec that needs another row to stay unread makes this row newer than that one.
+   */
+  lastActivityAt?: Date;
 }
 
 /** Answers every inbox endpoint in the browser. Returns the list of AI calls made (for assertions). */
 export async function stubInbox(page: Page, opts: InboxStubOptions): Promise<{ aiCalls: string[] }> {
   const aiCalls: string[] = [];
-  const now = new Date().toISOString();
+  const now = (opts.lastActivityAt ?? new Date()).toISOString();
   const text = opts.chatText ?? "Hi, we would love a week in Majorca in July, 2 adults, around 2500 each, all inclusive please.";
   const contact = { id: INBOX_CONTACT_ID, name: `${opts.client.firstName} ${opts.client.surename}`, phone: opts.client.phoneNumber ?? "07700900111" };
   const message = { id: "msg-1", conversation_id: INBOX_CONVERSATION_ID, direction: "inbound", message_type: "text", status: "delivered", created_at: now, text };

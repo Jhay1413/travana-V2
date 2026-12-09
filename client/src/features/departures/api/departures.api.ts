@@ -7,12 +7,19 @@ import type { DepartureCheckKey, DepartureListParams, DepartureRow, DepartureSum
 export const departuresApi = {
   list: async (params: DepartureListParams): Promise<DepartureRow[]> => {
     const { data } = await axiosClient.get<{ rows: DepartureRow[] }>(DEPARTURES_ENDPOINTS.list, {
-      params: { ...(params.from ? { from: params.from } : {}), ...(params.to ? { to: params.to } : {}) },
+      params: {
+        ...(params.from ? { from: params.from } : {}),
+        ...(params.to ? { to: params.to } : {}),
+        ...(params.branchId ? { branchId: params.branchId } : {}),
+        ...(params.limit ? { limit: params.limit } : {}),
+      },
     });
     return data.rows;
   },
-  summary: async (days: number): Promise<DepartureSummary> => {
-    const { data } = await axiosClient.get<DepartureSummary>(DEPARTURES_ENDPOINTS.summary, { params: { days } });
+  summary: async (days: number, branchId?: string): Promise<DepartureSummary> => {
+    const { data } = await axiosClient.get<DepartureSummary>(DEPARTURES_ENDPOINTS.summary, {
+      params: { days, ...(branchId ? { branchId } : {}) },
+    });
     return data;
   },
   setCheck: async (bookingId: string, key: DepartureCheckKey, value: boolean): Promise<DepartureRow> => {

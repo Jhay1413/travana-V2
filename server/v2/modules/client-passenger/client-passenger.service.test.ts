@@ -1,4 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+vi.mock("../booking-checklist/booking-checklist-sync.service", () => ({
+  bookingChecklistSync: { syncBooking: vi.fn().mockResolvedValue(0), syncClient: vi.fn().mockResolvedValue(0), syncMany: vi.fn().mockResolvedValue(0) },
+  staffActor: vi.fn().mockResolvedValue({ type: "staff", id: "u1", name: "Staff" }),
+}));
+
+vi.mock("../portal/portal-passport-read.service", () => ({ staffPassportReadService: { readFor: vi.fn() } }));
 
 vi.mock("./client-passenger.repository", () => ({
   clientPassengerRepository: {
@@ -27,6 +33,8 @@ import {
 import { clientPassengerRepository as repo } from "./client-passenger.repository";
 import { neonClientService } from "../neon-client/neon-client.service";
 import { AppError } from "../../utils/error-handler";
+import { staffPassportReadService } from "../portal/portal-passport-read.service";
+import { bookingChecklistSync, staffActor } from "../booking-checklist/booking-checklist-sync.service";
 import type { Scope } from "../../utils/scope";
 
 const SCOPE: Scope = {
@@ -295,6 +303,51 @@ describe("writes", () => {
     vi.mocked(repo.remove).mockResolvedValue(true);
     await clientPassengerService.remove("c1", "p1", SCOPE);
     expect(repo.remove).toHaveBeenCalledWith("c1", "p1");
+  });
+
+  it("every passenger write re-syncs the client's booking checklists (create, update, delete, lead passport)", async () => {
+    vi.mocked(staffActor).mockResolvedValue({ type: "staff", id: "u1", name: "Staff" });
+    vi.mocked(repo.create).mockResolvedValue(row() as never);
+    await clientPassengerService.create("c1", { ...FULL }, SCOPE);
+    expect(bookingChecklistSync.syncClient).toHaveBeenCalledTimes(1);
+    expect(bookingChecklistSync.syncClient).toHaveBeenLastCalledWith("c1", expect.objectContaining({ type: "staff" }));
+
+    vi.mocked(repo.findOne).mockResolvedValue(row() as never);
+    vi.mocked(repo.remove).mockResolvedValue(true);
+    await clientPassengerService.remove("c1", "p1", SCOPE);
+    expect(bookingChecklistSync.syncClient).toHaveBeenCalledTimes(2);
+  });
+
+  it("a refused write does not sync", async () => {
+    await expect(clientPassengerService.create("c1", { ...FULL, title: " " }, SCOPE)).rejects.toMatchObject({ statusCode: 400 });
+    expect(bookingChecklistSync.syncClient).not.toHaveBeenCalled();
+  });
+});
+
+describe("readPassport (staff scan)", () => {
+  const PHOTO = Buffer.from("photo");
+
+  it("needs write access to the client first: another org's or a merged client is refused and nothing is read", async () => {
+    vi.mocked(neonClientService.getNeonClientById).mockRejectedValue(new AppError("Client not found", 404));
+    await expect(clientPassengerService.readPassport("c1", PHOTO, SCOPE)).rejects.toMatchObject({ statusCode: 404 });
+    vi.mocked(neonClientService.getNeonClientById).mockResolvedValue({ ...CLIENT, status: "merged" } as never);
+    await expect(clientPassengerService.readPassport("c1", PHOTO, SCOPE)).rejects.toMatchObject({ statusCode: 400 });
+    expect(staffPassportReadService.readFor).not.toHaveBeenCalled();
+  });
+
+  it("reads under the staff member's own key and the caller's agency, saves nothing", async () => {
+    const result = { surname: "Smith", givenNames: "Jane", nationality: "British", dateOfBirth: "1985-03-14", sex: "F", passportNumber: "123456789", dateOfIssue: null, expiryDate: "2030-05-01", mrzVerified: false };
+    vi.mocked(staffPassportReadService.readFor).mockResolvedValue(result as never);
+    const gone = new AbortController().signal;
+    expect(await clientPassengerService.readPassport("c1", PHOTO, SCOPE, gone)).toBe(result);
+    const [subject, photo, signal] = vi.mocked(staffPassportReadService.readFor).mock.calls[0] as [{ limiterKey: string; resolveTarget: () => Promise<unknown> }, Buffer, AbortSignal];
+    expect(subject.limiterKey).toBe("staff:u1");
+    expect(await subject.resolveTarget()).toEqual({ orgId: "org1", orgActive: true });
+    expect(photo).toBe(PHOTO);
+    expect(signal).toBe(gone);
+    expect(repo.create).not.toHaveBeenCalled();
+    expect(repo.update).not.toHaveBeenCalled();
+    expect(repo.upsertLead).not.toHaveBeenCalled();
   });
 });
 

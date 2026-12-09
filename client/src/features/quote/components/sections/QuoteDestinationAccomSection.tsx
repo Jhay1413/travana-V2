@@ -6,6 +6,7 @@ import { FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/comp
 import { Input } from "@/components/ui/input";
 import { DatePicker } from "@/components/ui/date-picker";
 import { SearchableSelect } from "@/components/ui/searchable-select";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
   useCountries,
   useDestinationSearch,
@@ -27,7 +28,12 @@ import { FormSection } from "@/components/shared/form-shell";
 import { fmControlClass, fmInputClass, fmLabelClass } from "@/features/quote/components/fm-classes";
 import type { QuoteFormValues } from "@/features/quote/types";
 
-export function QuoteDestinationAccomSection() {
+interface QuoteDestinationAccomSectionProps {
+  /** Hotel Only: add the star rating field. */
+  showStarRating?: boolean;
+}
+
+export function QuoteDestinationAccomSection({ showStarRating = false }: QuoteDestinationAccomSectionProps = {}) {
   const { control, setValue } = useFormContext<QuoteFormValues>();
   const country = useWatch({ control, name: "country" });
   const destination = useWatch({ control, name: "destination" });
@@ -398,6 +404,32 @@ export function QuoteDestinationAccomSection() {
             </FormItem>
           )}
         />
+
+        {showStarRating && (
+        <FormField
+          control={control}
+          name="starRating"
+          render={({ field }) => (
+            <FormItem className={itemCls}>
+              <FormLabel className={labelCls}>Star rating</FormLabel>
+              <Select value={field.value || "unset"} onValueChange={(v) => field.onChange(v === "unset" ? "" : v)}>
+                <FormControl>
+                  <SelectTrigger className={controlCls} data-testid="select-star-rating">
+                    <SelectValue placeholder="Select star rating..." />
+                  </SelectTrigger>
+                </FormControl>
+                <SelectContent>
+                  <SelectItem value="unset">Not set</SelectItem>
+                  {[1, 2, 3, 4, 5].map((n) => (
+                    <SelectItem key={n} value={String(n)} data-testid={`option-star-rating-${n}`}>{n} {n === 1 ? "star" : "stars"}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <FormMessage />
+            </FormItem>
+          )}
+        />
+        )}
 
         <FormField
           control={control}

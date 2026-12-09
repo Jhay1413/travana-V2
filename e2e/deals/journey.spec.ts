@@ -7,7 +7,7 @@ import { chooseSearchable, expectChip, pickDate, pressChip, setNumber } from "..
  * One whole story through real screens, no API shortcuts:
  * new client -> enquiry -> quote -> booking -> the booking on the client page and in the pipeline's Booked column.
  */
-test("a new client becomes an enquiry, a quote and a booking, ending in the client page and the Booked column", async ({ page }) => {
+test("a new client becomes an enquiry, a quote and a booking, ending in the client page and the Booked column", { tag: "@smoke" }, async ({ page }) => {
   test.setTimeout(150_000);
   const agency = await seedDealsAgency();
   const userId = await signIn(page, agency.agentEmail);

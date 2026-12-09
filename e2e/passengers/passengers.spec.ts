@@ -12,13 +12,11 @@ import type { Page } from "@playwright/test";
 import { addDaysToKey, londonDayKey } from "../../client/src/lib/london-day";
 import { apiCreateClient, dataOf, signIn } from "../helpers/deals";
 import { expect, test } from "../helpers/fixtures";
-import { pinLondonHelpers, plusMonths, shortLongDate } from "../helpers/london";
+import { plusMonths, shortLongDate } from "../helpers/london";
 import { queryRows } from "../helpers/seed";
 import { chooseOption } from "../helpers/ui";
 import { quoteDeal } from "../helpers/pipeline";
 import { seedBooking, workWorld, type WorkWorld } from "../helpers/work";
-
-pinLondonHelpers("day", "months", "dayLabel");
 
 const today = () => londonDayKey(new Date());
 

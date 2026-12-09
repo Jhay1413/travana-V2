@@ -116,7 +116,7 @@ test.describe("marketing site", () => {
     await expect(page.getByTestId("link-start-agency")).toHaveAttribute("href", "/signup");
   });
 
-  test("a real sign-in from /login lands in the CRM, and /login then redirects home", async ({ page }) => {
+  test("a real sign-in from /login lands in the CRM, and /login then redirects home", { tag: "@smoke" }, async ({ page }) => {
     const agency = await seedAgency();
     await loginViaUi(page, agency.adminEmail);
     await expect(page.getByTestId("button-login")).toBeHidden();

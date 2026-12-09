@@ -10,12 +10,13 @@ const render = (s: SQL) => dialect.sqlToQuery(s);
 const OPEN = { orgId: "o1", branchId: null, fromYmd: null, toExclYmd: null };
 
 describe("departureWhere", () => {
-  it("leads with the organisation predicate and excludes test, inactive and LOST", () => {
+  it("leads with the organisation predicate and keeps only live bookings: not test, booking active, not LOST; the deal's own is_active is not required", () => {
     const q = render(departureWhere(OPEN));
     expect(q.sql.startsWith('("client_table"."org_id" = ')).toBe(true);
     expect(q.params[0]).toBe("o1");
-    expect(q.sql).toContain('"transaction"."is_test" = ');
-    expect(q.sql).toContain('"transaction"."is_active" = ');
+    // A blank (NULL) test flag counts as "not a test", so the shared rule uses IS NOT TRUE.
+    expect(q.sql).toContain('"transaction"."is_test" IS NOT TRUE');
+    expect(q.sql).not.toContain('"transaction"."is_active"');
     expect(q.sql).toContain('"booking_table"."is_active"');
     expect(q.sql).toContain("<> 'LOST'");
   });

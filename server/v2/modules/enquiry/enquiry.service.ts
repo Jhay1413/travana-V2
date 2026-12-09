@@ -1,5 +1,6 @@
 import { enquiryTableRepository } from "./enquiry.repository";
 import { transactionRepository } from "../transaction/transaction.repository";
+import { bookingRepository } from "../booking/booking.repository";
 import { AppError } from "../../utils/error-handler";
 import { refuseDealWrite } from "../../utils/deal-access";
 import type { InsertEnquiryTable } from "@shared/schema";
@@ -70,7 +71,13 @@ export const newEnquiryService = {
     if (!enquiry) throw new AppError("Enquiry not found", 404);
 
     if (fields.status === 'LOST' && enquiry.transaction_id) {
-      await transactionRepository.update(enquiry.transaction_id, { is_active: false });
+      // A deal that holds a LIVE booking (not lost, not cancelled) was won; only the enquiry is lost, so the
+      // deal stays active. Decided by the booking row itself, not by the deal's stage label.
+      const booking = await bookingRepository.findByTransactionId(enquiry.transaction_id);
+      const hasLiveBooking = !!booking && booking.booking_status !== 'LOST' && booking.is_active !== false;
+      if (!hasLiveBooking) {
+        await transactionRepository.update(enquiry.transaction_id, { is_active: false });
+      }
     }
 
     if (relations) {

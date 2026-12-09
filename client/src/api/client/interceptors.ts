@@ -1,5 +1,6 @@
 import axiosClient from "./axios-client";
 import { writeAuthNotice } from "@/lib/auth-notice";
+import { unwrapBlobErrorBody } from "@/lib/blob-error-body";
 import { sendsPortalIdToSendSeven } from "@/features/conversations/lib/portal-conversation-id";
 import type { AxiosError, InternalAxiosRequestConfig } from "axios";
 
@@ -27,7 +28,9 @@ axiosClient.interceptors.response.use(
     }
     return response;
   },
-  (error: AxiosError) => {
+  async (error: AxiosError) => {
+    // A blob download that failed carries its JSON error as a Blob; read it so the code and message below work.
+    await unwrapBlobErrorBody(error);
     if (error.response?.status === 401) {
       // A suspended or removed user's session is ended by the server; keep the reason for the sign-in page.
       writeAuthNotice(typeof window === "undefined" ? null : window.sessionStorage, (error.response.data as { code?: unknown } | undefined)?.code);

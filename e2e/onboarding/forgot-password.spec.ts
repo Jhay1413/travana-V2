@@ -19,7 +19,7 @@ async function setNewPasswordViaUi(page: Page, token: string, password: string):
 }
 
 test.describe("forgot password", () => {
-  test("request a reset, set a new password, sign in with it; the old one and the used link no longer work", async ({ page, request }) => {
+  test("request a reset, set a new password, sign in with it; the old one and the used link no longer work", { tag: "@smoke" }, async ({ page, request }) => {
     const agency = await seedAgency();
 
     await requestResetViaUi(page, agency.adminEmail);

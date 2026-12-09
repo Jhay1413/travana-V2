@@ -56,12 +56,12 @@ beforeEach(async () => {
 describe("agentProfileRepository (integration)", () => {
   it("window totals include upsells and respect user, branch and organisation", async () => {
     const own = await agentProfileRepository.getWindowTotals({ orgId: orgA.id, userId: ann.id }, WINDOW);
-    expect(own.profit).toBe(1060);
-    expect(own.bookings).toBe(2);
+    expect(own.profit).toBe(1050); // the LOST 10 is out under the live-booking rule
+    expect(own.bookings).toBe(1);
     expect(own.sales).toBe(8200);
 
     const org = await agentProfileRepository.getWindowTotals({ orgId: orgA.id }, WINDOW);
-    expect(org.profit).toBe(1460);
+    expect(org.profit).toBe(1450);
 
     const branch = await agentProfileRepository.getWindowTotals({ orgId: orgA.id, branchId: branchY.id }, WINDOW);
     expect(branch.profit).toBe(400);
@@ -85,11 +85,11 @@ describe("agentProfileRepository (integration)", () => {
     expect(deals.map((d) => d.commission)).toEqual([1000]);
   });
 
-  it("biggest deals leave out lost deals however they were lost, and keep live ones in commission order", async () => {
+  it("biggest deals leave out LOST bookings but keep a live booking on a switched-off deal, in commission order", async () => {
     // A live deal with a NULL booking status (counts as live) and a smaller commission.
     const live = await deal(orgA.id, branchX.id, ann.id);
     await makeBooking({ transaction_id: live.id, package_commission: "300", date_created: IN_WINDOW, booking_status: null });
-    // A huge booking on a deal that was marked lost (transaction deactivated): still excluded.
+    // A huge live booking on a deal whose own flag was switched off: still counted (the deal flag no longer matters).
     const lostDeal = await deal(orgA.id, branchX.id, ann.id);
     await makeBooking({ transaction_id: lostDeal.id, package_commission: "5000", date_created: IN_WINDOW, booking_status: "BOOKED" });
     await db.update(transaction).set({ is_active: false }).where(eq(transaction.id, lostDeal.id));
@@ -98,13 +98,13 @@ describe("agentProfileRepository (integration)", () => {
     await makeBooking({ transaction_id: lostBooking.id, package_commission: "7000", date_created: IN_WINDOW, booking_status: "LOST" });
 
     const deals = await agentProfileRepository.listBiggestDeals({ orgId: orgA.id, userId: ann.id }, 5);
-    expect(deals.map((d) => d.commission)).toEqual([1000, 300]);
-    expect(deals.map((d) => d.transactionId)).not.toContain(lostDeal.id);
+    expect(deals.map((d) => d.commission)).toEqual([5000, 1000, 300]);
+    expect(deals.map((d) => d.transactionId)).toContain(lostDeal.id);
     expect(deals.map((d) => d.transactionId)).not.toContain(lostBooking.id);
   });
 
   it("lifetime profit covers every booking and upsell of the agent only", async () => {
-    expect(await agentProfileRepository.getLifetimeProfit({ orgId: orgA.id, userId: ann.id })).toBe(1060);
+    expect(await agentProfileRepository.getLifetimeProfit({ orgId: orgA.id, userId: ann.id })).toBe(1050);
   });
 
   it("memberships and the subject lookup are organisation scoped", async () => {

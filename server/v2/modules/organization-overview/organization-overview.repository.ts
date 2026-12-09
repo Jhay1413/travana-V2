@@ -1,4 +1,5 @@
 import { db } from "../../config/database";
+import { liveBookingCond, noLiveBookingOnDealCond, notTestDealCond } from "../../utils/live-booking";
 import {
   organization,
   branches,
@@ -27,6 +28,7 @@ import {
 import { sql, eq, and, gt, gte, lt, lte, isNull, isNotNull, ne, desc, inArray } from "drizzle-orm";
 import { userOrgRolesRepository } from "../user-org-roles/user-org-roles.repository";
 import { organizationOverviewCompareRepository } from "./organization-overview-compare.repository";
+import { organizationOverviewTeamRepository } from "./organization-overview-team.repository";
 import { closeRatePercent, perBooking } from "./organization-overview.math";
 import type {
   OrganizationOverviewCore,
@@ -42,6 +44,8 @@ import type {
   BranchPerformanceRow,
   BranchesPerformanceResponse,
   TourOperatorBreakdownRow,
+  TeamRosterBranch,
+  TeamRosterEntry,
 } from "./organization-overview.types";
 import { totalBookingCommissionExpr, totalQuoteCommissionExpr, totalUpsellCommissionExpr, totalUpsellSalesExpr } from "../../utils/commission-sql";
 import { quoteStatsConds } from "../../utils/quote-conditions";
@@ -58,8 +62,7 @@ import {
   ukMonthName,
 } from "../../utils/london-dates";
 
-const bookingActiveCond = sql`(${booking.is_active} IS NULL OR ${booking.is_active} = true)`;
-const testCond = eq(transaction.is_test, false);
+const testCond = notTestDealCond();
 
 // All calendar boundaries are Europe/London midnights (see utils/london-dates.ts).
 const startOfDay = ukStartOfDay;
@@ -73,6 +76,7 @@ function toBranchType(value: string): OverviewBranchType {
 
 export const organizationOverviewRepository = {
   ...organizationOverviewCompareRepository,
+  ...organizationOverviewTeamRepository,
 
   /** Identity of every homeworker branch in the org (active and archived), with owner name/avatar. */
   async getHomeworkerBranches(orgId: string | null, branchId?: string): Promise<HomeworkerBranchRecord[]> {
@@ -179,7 +183,7 @@ export const organizationOverviewRepository = {
         .from(booking)
         .innerJoin(transaction, eq(booking.transaction_id, transaction.id))
         .innerJoin(clientTable, eq(transaction.client_id, clientTable.id))
-        .where(and(bookingActiveCond, eq(transaction.is_active, true), scopeCond())),
+        .where(and(liveBookingCond(), scopeCond())),
 
       db
         .select({ count: sql<number>`COUNT(DISTINCT ${transaction.client_id})` })
@@ -203,6 +207,7 @@ export const organizationOverviewRepository = {
               isNull(quote.deleted_at),
               sql`(${quote.is_active} IS NULL OR ${quote.is_active} = true)`,
               sql`(${quote.quote_status} IS NULL OR UPPER(${quote.quote_status}::text) NOT IN ('BOOKED', 'BOOKING_CONFIRMED', 'LOST'))`,
+              noLiveBookingOnDealCond(),
               ...quoteStatsConds(),
               eq(transaction.is_active, true),
               scopeCond(),
@@ -255,8 +260,7 @@ export const organizationOverviewRepository = {
         .where(
           and(
             gte(booking.date_created, yearStart),
-            sql`(${booking.is_active} IS NULL OR ${booking.is_active} = true)`,
-            eq(transaction.is_active, true),
+            liveBookingCond(),
             scopeCond(),
           ),
         ),
@@ -270,7 +274,7 @@ export const organizationOverviewRepository = {
         .from(booking)
         .innerJoin(transaction, eq(booking.transaction_id, transaction.id))
         .innerJoin(clientTable, eq(transaction.client_id, clientTable.id))
-        .where(and(gte(booking.date_created, prevWeekStart), bookingActiveCond, eq(transaction.is_active, true), scopeCond())),
+        .where(and(gte(booking.date_created, prevWeekStart), liveBookingCond(), scopeCond())),
 
       // Quotes for close-rate windows, plus month created / month sent counts.
       db
@@ -329,8 +333,7 @@ export const organizationOverviewRepository = {
             and(
               gte(booking.date_created, yearStart),
               lt(booking.date_created, nextYearStart),
-              bookingActiveCond,
-              eq(transaction.is_active, true),
+              liveBookingCond(),
               scopeCond(),
             ),
           )
@@ -355,8 +358,7 @@ export const organizationOverviewRepository = {
               sql`${booking_upsell.is_active} = true`,
               gte(booking_upsell.added_at, yearStart),
               lt(booking_upsell.added_at, nextYearStart),
-              bookingActiveCond,
-              eq(transaction.is_active, true),
+              liveBookingCond(),
               scopeCond(),
             ),
           )
@@ -389,7 +391,7 @@ export const organizationOverviewRepository = {
               .innerJoin(enquiry_table, eq(enquiry_table.transaction_id, transaction.id))
               .innerJoin(enquiry_destination, eq(enquiry_destination.enquiry_id, enquiry_table.id))
               .innerJoin(destination, eq(destination.id, enquiry_destination.destination_id))
-              .where(and(gte(booking.date_created, yearStart), bookingActiveCond, eq(transaction.is_active, true), scopeCond())),
+              .where(and(gte(booking.date_created, yearStart), liveBookingCond(), scopeCond())),
           );
         return db
           .with(destDeduped)
@@ -427,7 +429,7 @@ export const organizationOverviewRepository = {
               .innerJoin(booking_accomodation, eq(booking_accomodation.booking_id, booking.id))
               .innerJoin(accomodation_list, eq(accomodation_list.id, booking_accomodation.accomodation_id))
               .innerJoin(resorts, eq(resorts.id, accomodation_list.resorts_id))
-              .where(and(gte(booking.date_created, yearStart), bookingActiveCond, eq(transaction.is_active, true), scopeCond())),
+              .where(and(gte(booking.date_created, yearStart), liveBookingCond(), scopeCond())),
           );
         return db
           .with(resortDeduped)
@@ -453,7 +455,7 @@ export const organizationOverviewRepository = {
         .innerJoin(transaction, eq(booking.transaction_id, transaction.id))
         .innerJoin(clientTable, eq(transaction.client_id, clientTable.id))
         .innerJoin(tour_operator, eq(tour_operator.id, booking.main_tour_operator_id))
-        .where(and(gte(booking.date_created, yearStart), bookingActiveCond, eq(transaction.is_active, true), scopeCond()))
+        .where(and(gte(booking.date_created, yearStart), liveBookingCond(), scopeCond()))
         .groupBy(tour_operator.id, tour_operator.name)
         .orderBy(desc(sql`COUNT(DISTINCT ${booking.id})`))
         .limit(5),
@@ -473,7 +475,7 @@ export const organizationOverviewRepository = {
           and(
             sql`${booking_upsell.is_active} = true`,
             gte(booking_upsell.added_at, yearStart),
-            bookingActiveCond,
+            liveBookingCond(),
             scopeCond(),
           ),
         )
@@ -696,8 +698,7 @@ export const organizationOverviewRepository = {
           and(
             gte(booking.date_created, monthStart),
             sql`${booking.date_created} < ${monthEnd.toISOString()}`,
-            bookingActiveCond,
-            eq(transaction.is_active, true),
+            liveBookingCond(),
             testCond,
             inArray(transaction.branch_id, branchIds),
           ),
@@ -718,8 +719,7 @@ export const organizationOverviewRepository = {
             gte(booking_upsell.added_at, monthStart),
             sql`${booking_upsell.added_at} < ${monthEnd.toISOString()}`,
             sql`${booking_upsell.is_active} = true`,
-            bookingActiveCond,
-            eq(transaction.is_active, true),
+            liveBookingCond(),
             testCond,
             inArray(transaction.branch_id, branchIds),
           ),
@@ -822,7 +822,7 @@ export const organizationOverviewRepository = {
         and(
           gte(booking.travel_date, ukDateString(todayStart)),
           lte(booking.travel_date, ukDateString(in7Days)),
-          bookingActiveCond,
+          liveBookingCond(),
           scopeCond,
         ),
       );
@@ -836,7 +836,7 @@ export const organizationOverviewRepository = {
         and(
           gte(booking.travel_date, ukDateString(todayStart)),
           lte(booking.travel_date, ukDateString(in30Days)),
-          bookingActiveCond,
+          liveBookingCond(),
           scopeCond,
         ),
       );
@@ -852,6 +852,7 @@ export const organizationOverviewRepository = {
           isNull(quote.deleted_at),
           sql`(${quote.is_active} IS NULL OR ${quote.is_active} = true)`,
           sql`(${quote.quote_status} IS NULL OR UPPER(${quote.quote_status}::text) NOT IN ('BOOKED', 'BOOKING_CONFIRMED', 'LOST'))`,
+          noLiveBookingOnDealCond(),
           ...quoteStatsConds(),
           scopeCond,
         ),
@@ -1090,6 +1091,107 @@ export const organizationOverviewRepository = {
     return map;
   },
 
+  /**
+   * Who is on the team and what describes them, with no sales figures: sales agents and
+   * homeworkers of the org (pure managers/admins are not listed; branch managers who sell hold
+   * the agent role and stay), minus suspended users, narrowed to the active members of the
+   * branch when one is selected. Carries each person's branches, homeworker flag and the
+   * current London month's target (summed over the branches they have a target row in).
+   * Shared by agents-performance and the team-sales / team-activity reads.
+   */
+  async getTeamRoster(orgId: string, branchId?: string): Promise<TeamRosterEntry[]> {
+    const { year, month } = ukYearMonth(new Date());
+    const [teamUsers, targetRows, agentIds, homeworkerIds, suspendedIds, branchMemberRows] = await Promise.all([
+      db
+        .select({
+          id: userTable.id,
+          name: userTable.name,
+          firstName: userTable.firstName,
+          lastName: userTable.lastName,
+          email: userTable.email,
+          image: userTable.image,
+        })
+        .from(userTable)
+        .where(eq(userTable.orgId, orgId)),
+      // Sum per-agent targets across every branch the agent belongs to (an agent may
+      // have a target row per branch in a multi-branch agency).
+      db
+        .select({ userId: agentTargetTable.userId, amount: agentTargetTable.targetAmount })
+        .from(agentTargetTable)
+        .innerJoin(branches, eq(branches.id, agentTargetTable.branchId))
+        .where(
+          and(
+            eq(branches.organizationId, orgId),
+            eq(agentTargetTable.year, year),
+            eq(agentTargetTable.month, month),
+            branchId ? eq(agentTargetTable.branchId, branchId) : undefined,
+          ),
+        ),
+      userOrgRolesRepository.findSalesAgentUserIds({ orgId }),
+      userOrgRolesRepository.findHomeworkerUserIds({ orgId }),
+      userOrgRolesRepository.findSuspendedUserIds({ orgId }),
+      // With a branch selected, only active members of that branch are listed.
+      branchId
+        ? db
+            .select({ userId: branchMembers.userId })
+            .from(branchMembers)
+            .where(and(eq(branchMembers.branchId, branchId), eq(branchMembers.isActive, true)))
+        : Promise.resolve([] as Array<{ userId: string }>),
+    ]);
+
+    const targetByUser = new Map<string, number>();
+    for (const t of targetRows) {
+      targetByUser.set(t.userId, (targetByUser.get(t.userId) ?? 0) + Number(t.amount));
+    }
+    const branchMemberIds = branchId ? new Set(branchMemberRows.map((m) => m.userId)) : null;
+    const agentSet = new Set(agentIds);
+    const homeworkerSet = new Set(homeworkerIds);
+
+    // Suspended users are excluded from every report/leaderboard.
+    const people = teamUsers.filter(
+      (u) =>
+        (agentSet.has(u.id) || homeworkerSet.has(u.id)) &&
+        !suspendedIds.has(u.id) &&
+        (!branchMemberIds || branchMemberIds.has(u.id)),
+    );
+
+    const personIds = teamUsers.map((u) => u.id);
+    const membershipRows =
+      personIds.length === 0
+        ? []
+        : await db
+            .select({ userId: branchMembers.userId, id: branches.id, name: branches.name, code: branches.code })
+            .from(branchMembers)
+            .innerJoin(branches, eq(branches.id, branchMembers.branchId))
+            .where(
+              and(
+                eq(branchMembers.isActive, true),
+                inArray(branchMembers.userId, personIds),
+                eq(branches.organizationId, orgId),
+              ),
+            );
+    const branchesByUser = new Map<string, Map<string, TeamRosterBranch>>();
+    for (const m of membershipRows) {
+      const byId = branchesByUser.get(m.userId) ?? new Map<string, TeamRosterBranch>();
+      byId.set(m.id, { id: m.id, name: m.name, code: m.code });
+      branchesByUser.set(m.userId, byId);
+    }
+
+    return people.map((u): TeamRosterEntry => {
+      const fullName = [u.firstName, u.lastName].filter(Boolean).join(" ").trim();
+      const firstName = (u.firstName || (fullName ? fullName.split(/\s+/)[0] : "") || u.name || u.email || "Agent").trim();
+      return {
+        id: u.id,
+        name: fullName || u.name || u.email || "Agent",
+        firstName,
+        avatarUrl: u.image ?? null,
+        isHomeworker: homeworkerSet.has(u.id),
+        branches: Array.from(branchesByUser.get(u.id)?.values() ?? []).sort((x, y) => x.name.localeCompare(y.name)),
+        target: targetByUser.get(u.id) ?? 0,
+      };
+    });
+  },
+
   async getAgentsPerformance(
     orgId: string,
     range: AgentPerformanceRange,
@@ -1139,7 +1241,7 @@ export const organizationOverviewRepository = {
         .from(booking)
         .innerJoin(transaction, eq(booking.transaction_id, transaction.id))
         .innerJoin(clientTable, eq(transaction.client_id, clientTable.id))
-        .where(and(bookingActiveCond, eq(transaction.is_active, true), scopeCond))
+        .where(and(liveBookingCond(), scopeCond))
         .groupBy(transaction.user_id),
 
       db
@@ -1169,7 +1271,7 @@ export const organizationOverviewRepository = {
         .innerJoin(booking, eq(booking_upsell.booking_id, booking.id))
         .innerJoin(transaction, eq(booking.transaction_id, transaction.id))
         .innerJoin(clientTable, eq(transaction.client_id, clientTable.id))
-        .where(and(bookingActiveCond, eq(transaction.is_active, true), scopeCond, sql`${booking_upsell.is_active} = true`))
+        .where(and(liveBookingCond(), scopeCond, sql`${booking_upsell.is_active} = true`))
         .groupBy(transaction.user_id),
 
       options.includeOpenDeals === false ? Promise.resolve(new Map<string, number>()) : this.getOpenDealCounts(orgId, branchId),
@@ -1185,126 +1287,29 @@ export const organizationOverviewRepository = {
       if (u.agentId) upsellsByUser.set(u.agentId, u);
     }
 
-    const userIds = new Set<string>();
-    for (const r of aggRows) if (r.agentId) userIds.add(r.agentId);
-
-    const teamUsers = orgId
-      ? await db
-          .select({
-            id: userTable.id,
-            name: userTable.name,
-            firstName: userTable.firstName,
-            lastName: userTable.lastName,
-            email: userTable.email,
-            image: userTable.image,
-          })
-          .from(userTable)
-          .where(eq(userTable.orgId, orgId))
-      : userIds.size > 0
-        ? await db
-            .select({
-              id: userTable.id,
-              name: userTable.name,
-              firstName: userTable.firstName,
-              lastName: userTable.lastName,
-              email: userTable.email,
-              image: userTable.image,
-            })
-            .from(userTable)
-            .where(inArray(userTable.id, Array.from(userIds)))
-        : [];
-
-    // Sum per-agent targets across every branch the agent belongs to (an agent may
-    // have a target row per branch in a multi-branch agency).
-    const targetRows = orgId
-      ? await db
-          .select({
-            userId: agentTargetTable.userId,
-            amount: agentTargetTable.targetAmount,
-          })
-          .from(agentTargetTable)
-          .innerJoin(branches, eq(branches.id, agentTargetTable.branchId))
-          .where(
-            and(
-              eq(branches.organizationId, orgId),
-              eq(agentTargetTable.year, ukYearMonth(now).year),
-              eq(agentTargetTable.month, ukYearMonth(now).month),
-              branchId ? eq(agentTargetTable.branchId, branchId) : undefined,
-            ),
-          )
-      : [];
-    const targetByUser = new Map<string, number>();
-    for (const t of targetRows) {
-      targetByUser.set(t.userId, (targetByUser.get(t.userId) ?? 0) + Number(t.amount));
-    }
-
+    // The people set (sellers only, no suspended, branch members when a branch is selected),
+    // their branches, homeworker flag and month target come from the shared roster read.
+    const roster = await this.getTeamRoster(orgId, branchId);
     const aggByUser = new Map(aggRows.map((r) => [r.agentId, r] as const));
 
-    // Only rank people who sell: sales agents and homeworkers. Branch managers
-    // who also sell hold the `agent` role and stay; non-selling roles (pure
-    // managers/admins) are excluded. Homeworkers are flagged via isHomeworker.
-    type BranchRef = { id: string; name: string; code: string | null };
-    const teamUserIds = teamUsers.map((u) => u.id);
-    const [agentIds, homeworkerIds, suspendedIds, membershipRows] = await Promise.all([
-      userOrgRolesRepository.findSalesAgentUserIds({ orgId }),
-      userOrgRolesRepository.findHomeworkerUserIds({ orgId }),
-      userOrgRolesRepository.findSuspendedUserIds({ orgId }),
-      teamUserIds.length === 0
-        ? Promise.resolve([] as Array<BranchRef & { userId: string }>)
-        : db
-            .select({ userId: branchMembers.userId, id: branches.id, name: branches.name, code: branches.code })
-            .from(branchMembers)
-            .innerJoin(branches, eq(branches.id, branchMembers.branchId))
-            .where(
-              and(
-                eq(branchMembers.isActive, true),
-                inArray(branchMembers.userId, teamUserIds),
-                orgId ? eq(branches.organizationId, orgId) : undefined,
-              ),
-            ),
-    ]);
-    const branchesByUser = new Map<string, Map<string, BranchRef>>();
-    for (const m of membershipRows) {
-      const byId = branchesByUser.get(m.userId) ?? new Map<string, BranchRef>();
-      byId.set(m.id, { id: m.id, name: m.name, code: m.code });
-      branchesByUser.set(m.userId, byId);
-    }
-    // With a branch selected, only active members of that branch are listed.
-    const branchMemberIds = branchId
-      ? new Set(
-          (
-            await db
-              .select({ userId: branchMembers.userId })
-              .from(branchMembers)
-              .where(and(eq(branchMembers.branchId, branchId), eq(branchMembers.isActive, true)))
-          ).map((m) => m.userId),
-        )
-      : null;
-    const agentSet = new Set(agentIds);
-    const homeworkerSet = new Set(homeworkerIds);
-
-    // Suspended users are excluded from every report/leaderboard.
-    const rows: AgentPerformanceRow[] = teamUsers.filter((u) => (agentSet.has(u.id) || homeworkerSet.has(u.id)) && !suspendedIds.has(u.id) && (!branchMemberIds || branchMemberIds.has(u.id))).map((u) => {
-      const a = aggByUser.get(u.id);
-      const us = upsellsByUser.get(u.id);
+    const rows: AgentPerformanceRow[] = roster.map((p) => {
+      const a = aggByUser.get(p.id);
+      const us = upsellsByUser.get(p.id);
       const today = Number(a?.today ?? 0) + Number(us?.todayUpsell ?? 0);
       const week = Number(a?.week ?? 0) + Number(us?.weekUpsell ?? 0);
       const month = Number(a?.month ?? 0) + Number(us?.monthUpsell ?? 0);
       const rangeBookings = Number(a?.rangeBookings ?? 0);
       const rangeCommission = Number(a?.rangeCommission ?? 0) + Number(us?.rangeCommissionUpsell ?? 0);
       const rangeSales = Number(a?.rangeSales ?? 0) + Number(us?.rangeSalesUpsell ?? 0);
-      const rangeQuotes = quotesByUser.get(u.id) ?? 0;
-      const target = targetByUser.get(u.id) ?? 0;
-      const achievedPercent = target > 0 ? (month / target) * 100 : 0;
-      const fullName = [u.firstName, u.lastName].filter(Boolean).join(" ").trim();
-      const firstName = (u.firstName || (fullName ? fullName.split(/\s+/)[0] : "") || u.name || u.email || "Agent").trim();
+      const rangeQuotes = quotesByUser.get(p.id) ?? 0;
+      const achievedPercent = p.target > 0 ? (month / p.target) * 100 : 0;
       return {
-        id: u.id,
-        name: fullName || u.name || u.email || "Agent",
-        firstName,
-        avatarUrl: u.image ?? null,
-        isHomeworker: homeworkerSet.has(u.id),
-        branches: Array.from(branchesByUser.get(u.id)?.values() ?? []).sort((x, y) => x.name.localeCompare(y.name)),
+        id: p.id,
+        name: p.name,
+        firstName: p.firstName,
+        avatarUrl: p.avatarUrl,
+        isHomeworker: p.isHomeworker,
+        branches: p.branches,
         today,
         week,
         month,
@@ -1314,8 +1319,8 @@ export const organizationOverviewRepository = {
         rangeQuotes,
         avgPerBooking: rangeBookings > 0 ? Number(a?.rangeCommission ?? 0) / rangeBookings : 0,
         ppb: perBooking(rangeCommission, rangeBookings),
-        openDeals: openDealsByUser.get(u.id) ?? 0,
-        target,
+        openDeals: openDealsByUser.get(p.id) ?? 0,
+        target: p.target,
         achievedPercent,
       };
     });
@@ -1420,7 +1425,7 @@ export const organizationOverviewRepository = {
         .from(booking)
         .innerJoin(transaction, eq(booking.transaction_id, transaction.id))
         .innerJoin(clientTable, eq(transaction.client_id, clientTable.id))
-        .where(and(bookingActiveCond, eq(transaction.is_active, true), scopeCond, inArray(transaction.branch_id, branchIds)))
+        .where(and(liveBookingCond(), scopeCond, inArray(transaction.branch_id, branchIds)))
         .groupBy(transaction.branch_id),
       db
         .select({
@@ -1536,8 +1541,7 @@ export const organizationOverviewRepository = {
           and(
             gte(booking.date_created, monthStart),
             sql`${booking.date_created} < ${monthEnd.toISOString()}`,
-            bookingActiveCond,
-            eq(transaction.is_active, true),
+            liveBookingCond(),
             scopeCond(),
           ),
         )
@@ -1561,8 +1565,7 @@ export const organizationOverviewRepository = {
             sql`${booking_upsell.is_active} = true`,
             gte(booking_upsell.added_at, monthStart),
             sql`${booking_upsell.added_at} < ${monthEnd.toISOString()}`,
-            bookingActiveCond,
-            eq(transaction.is_active, true),
+            liveBookingCond(),
             scopeCond(),
           ),
         )

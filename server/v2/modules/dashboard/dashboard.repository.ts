@@ -5,6 +5,7 @@ import { userOrgRolesRepository } from "../user-org-roles/user-org-roles.reposit
 import { sql, eq, and, gte, lt, isNull } from "drizzle-orm";
 import { quoteStatsConds } from "../../utils/quote-conditions";
 import { totalBookingCommissionExpr } from "../../utils/commission-sql";
+import { liveBookingCond, noLiveBookingOnDealCond, notTestDealCond } from "../../utils/live-booking";
 
 export const dashboardRepository = {
   async getStats(orgId: string | null) {
@@ -26,8 +27,8 @@ export const dashboardRepository = {
     const transactionStatsScoped = orgId
       ? transactionStatsBase
           .innerJoin(clientTable, eq(transaction.client_id, clientTable.id))
-          .where(and(eq(transaction.is_test, false), ...orgFilter))
-      : transactionStatsBase.where(eq(transaction.is_test, false));
+          .where(and(notTestDealCond(), ...orgFilter))
+      : transactionStatsBase.where(notTestDealCond());
 
     const quoteStatsBase = db
       .select({ total: sql<number>`count(*)` })
@@ -37,8 +38,8 @@ export const dashboardRepository = {
     const quoteStatsScoped = orgId
       ? quoteStatsBase
           .innerJoin(clientTable, eq(transaction.client_id, clientTable.id))
-          .where(and(isNull(quote.deleted_at), eq(transaction.is_test, false), ...quoteStatsConds(), ...orgFilter))
-      : quoteStatsBase.where(and(isNull(quote.deleted_at), eq(transaction.is_test, false), ...quoteStatsConds()));
+          .where(and(isNull(quote.deleted_at), notTestDealCond(), ...quoteStatsConds(), ...orgFilter))
+      : quoteStatsBase.where(and(isNull(quote.deleted_at), notTestDealCond(), ...quoteStatsConds()));
 
     const revenueStatsBase = db
       .select({
@@ -51,8 +52,8 @@ export const dashboardRepository = {
     const revenueStatsScoped = orgId
       ? revenueStatsBase
           .innerJoin(clientTable, eq(transaction.client_id, clientTable.id))
-          .where(and(isNull(quote.deleted_at), eq(transaction.is_test, false), ...quoteStatsConds(), ...orgFilter))
-      : revenueStatsBase.where(and(isNull(quote.deleted_at), eq(transaction.is_test, false), ...quoteStatsConds()));
+          .where(and(isNull(quote.deleted_at), notTestDealCond(), ...quoteStatsConds(), ...orgFilter))
+      : revenueStatsBase.where(and(isNull(quote.deleted_at), notTestDealCond(), ...quoteStatsConds()));
 
     const [clientCount, transactionStats, quoteStats, revenueStats] = await Promise.all([
       clientCountQuery,
@@ -96,8 +97,8 @@ export const dashboardRepository = {
     const bookingProfitScoped = orgId
       ? bookingProfitBase
           .innerJoin(clientTable, eq(transaction.client_id, clientTable.id))
-          .where(and(gte(booking.date_created, weekStart), eq(transaction.is_test, false), ...orgFilter))
-      : bookingProfitBase.where(and(gte(booking.date_created, weekStart), eq(transaction.is_test, false)));
+          .where(and(gte(booking.date_created, weekStart), liveBookingCond(), ...orgFilter))
+      : bookingProfitBase.where(and(gte(booking.date_created, weekStart), liveBookingCond()));
 
     // Upsell commission is recognised by `added_at` (the period it was added),
     // independent of when the booking was created — so it is aggregated from
@@ -115,8 +116,8 @@ export const dashboardRepository = {
     const upsellProfitScoped = orgId
       ? upsellProfitBase
           .innerJoin(clientTable, eq(transaction.client_id, clientTable.id))
-          .where(and(eq(booking_upsell.is_active, true), eq(transaction.is_test, false), eq(transaction.is_active, true), ...orgFilter))
-      : upsellProfitBase.where(and(eq(booking_upsell.is_active, true), eq(transaction.is_test, false), eq(transaction.is_active, true)));
+          .where(and(eq(booking_upsell.is_active, true), liveBookingCond(), ...orgFilter))
+      : upsellProfitBase.where(and(eq(booking_upsell.is_active, true), liveBookingCond()));
 
     const bookingMonthBase = db
       .select({
@@ -132,13 +133,13 @@ export const dashboardRepository = {
           .where(and(
             gte(booking.date_created, monthStart),
             sql`${booking.date_created} < ${monthEnd.toISOString()}`,
-            eq(transaction.is_test, false),
+            liveBookingCond(),
             ...orgFilter,
           ))
       : bookingMonthBase.where(and(
           gte(booking.date_created, monthStart),
           sql`${booking.date_created} < ${monthEnd.toISOString()}`,
-          eq(transaction.is_test, false),
+          liveBookingCond(),
         ));
 
     const openQuoteBase = db
@@ -157,7 +158,9 @@ export const dashboardRepository = {
             sql`${quote.date_created} < ${monthEnd.toISOString()}`,
             sql`(${quote.is_active} IS NULL OR ${quote.is_active} = true)`,
             sql`(${quote.quote_status} IS NULL OR UPPER(${quote.quote_status}::text) NOT IN ('BOOKED', 'BOOKING_CONFIRMED', 'LOST'))`,
-            eq(transaction.is_test, false),
+
+            noLiveBookingOnDealCond(),
+            notTestDealCond(),
             ...quoteStatsConds(),
             ...orgFilter,
           ))
@@ -166,7 +169,9 @@ export const dashboardRepository = {
           sql`${quote.date_created} < ${monthEnd.toISOString()}`,
           sql`(${quote.is_active} IS NULL OR ${quote.is_active} = true)`,
           sql`(${quote.quote_status} IS NULL OR UPPER(${quote.quote_status}::text) NOT IN ('BOOKED', 'BOOKING_CONFIRMED', 'LOST'))`,
-          eq(transaction.is_test, false),
+
+          noLiveBookingOnDealCond(),
+          notTestDealCond(),
           ...quoteStatsConds(),
         ));
 
@@ -191,14 +196,14 @@ export const dashboardRepository = {
           .where(and(
             gte(booking.date_created, monthStart),
             sql`${booking.date_created} < ${monthEnd.toISOString()}`,
-            eq(transaction.is_test, false),
+            liveBookingCond(),
             ...orgFilter,
           ))
           .groupBy(transaction.user_id)
       : agentBookingBase.where(and(
           gte(booking.date_created, monthStart),
           sql`${booking.date_created} < ${monthEnd.toISOString()}`,
-          eq(transaction.is_test, false),
+          liveBookingCond(),
         )).groupBy(transaction.user_id);
 
     // Per-agent upsell revenue/commission, recognised by `added_at` this month
@@ -221,8 +226,7 @@ export const dashboardRepository = {
             eq(booking_upsell.is_active, true),
             gte(booking_upsell.added_at, monthStart),
             sql`${booking_upsell.added_at} < ${monthEnd.toISOString()}`,
-            eq(transaction.is_test, false),
-            eq(transaction.is_active, true),
+            liveBookingCond(),
             ...orgFilter,
           ))
           .groupBy(transaction.user_id)
@@ -230,8 +234,7 @@ export const dashboardRepository = {
           eq(booking_upsell.is_active, true),
           gte(booking_upsell.added_at, monthStart),
           sql`${booking_upsell.added_at} < ${monthEnd.toISOString()}`,
-          eq(transaction.is_test, false),
-          eq(transaction.is_active, true),
+          liveBookingCond(),
         )).groupBy(transaction.user_id);
 
     const agentQuoteBase = db
@@ -249,7 +252,7 @@ export const dashboardRepository = {
             gte(quote.date_created, monthStart),
             sql`${quote.date_created} < ${monthEnd.toISOString()}`,
             sql`(${quote.is_active} IS NULL OR ${quote.is_active} = true)`,
-            eq(transaction.is_test, false),
+            notTestDealCond(),
             ...quoteStatsConds(),
             ...orgFilter,
           ))
@@ -258,7 +261,7 @@ export const dashboardRepository = {
           gte(quote.date_created, monthStart),
           sql`${quote.date_created} < ${monthEnd.toISOString()}`,
           sql`(${quote.is_active} IS NULL OR ${quote.is_active} = true)`,
-          eq(transaction.is_test, false),
+          notTestDealCond(),
           ...quoteStatsConds(),
         )).groupBy(transaction.user_id);
 
@@ -357,7 +360,6 @@ export const dashboardRepository = {
     // agent's own numbers match what admins see (organization-overview
     // getAgentsPerformance): full commission (package + line items), exclude
     // test/inactive bookings, and bound the month window with `< monthEnd`.
-    const bookingActiveCond = sql`(${booking.is_active} IS NULL OR ${booking.is_active} = true)`;
     const commission = totalBookingCommissionExpr(booking.id);
 
     const [bookingAgg, openQuoteAgg, upsellAgg] = await Promise.all([
@@ -376,9 +378,7 @@ export const dashboardRepository = {
         .leftJoin(clientTable, eq(transaction.client_id, clientTable.id))
         .where(and(
           eq(transaction.user_id, userId),
-          eq(transaction.is_test, false),
-          eq(transaction.is_active, true),
-          bookingActiveCond,
+          liveBookingCond(),
         )),
 
       db.select({
@@ -391,6 +391,8 @@ export const dashboardRepository = {
           eq(transaction.user_id, userId),
           sql`(${quote.is_active} IS NULL OR ${quote.is_active} = true)`,
           sql`(${quote.quote_status} IS NULL OR UPPER(${quote.quote_status}::text) NOT IN ('BOOKED', 'BOOKING_CONFIRMED'))`,
+
+          noLiveBookingOnDealCond(),
           ...quoteStatsConds(),
         )),
 
@@ -409,9 +411,7 @@ export const dashboardRepository = {
         .innerJoin(transaction, eq(booking.transaction_id, transaction.id))
         .where(and(
           eq(transaction.user_id, userId),
-          eq(transaction.is_test, false),
-          eq(transaction.is_active, true),
-          bookingActiveCond,
+          liveBookingCond(),
           sql`${booking_upsell.is_active} = true`,
         )),
     ]);
@@ -468,12 +468,9 @@ export const dashboardRepository = {
           .where(
             and(
               eq(transaction.user_id, userId),
-              eq(transaction.is_test, false),
-              // A deactivated transaction (e.g. one a lost quote wrongly
-              // deactivated) must not contribute commission — same rule as
-              // getAgentStats / getAgentsPerformance.
-              eq(transaction.is_active, true),
-              sql`(${booking.is_active} IS NULL OR ${booking.is_active} = true)`,
+              // Live booking only (see utils/live-booking.ts): the booking's own row decides, a
+              // deactivated deal (a lost quote switches it off) does not drop a live booking.
+              liveBookingCond(),
               gte(booking.date_created, startOfMonth),
               lt(booking.date_created, monthEnd)
             )
@@ -493,12 +490,8 @@ export const dashboardRepository = {
           .where(
             and(
               eq(transaction.user_id, userId),
-              eq(transaction.is_test, false),
-              // Mirrors the booking aggregate above: an inactive transaction
-              // must not contribute upsell commission either, or the two halves
-              // of this figure disagree.
-              eq(transaction.is_active, true),
-              sql`(${booking.is_active} IS NULL OR ${booking.is_active} = true)`,
+              // Mirrors the booking aggregate above: an upsell counts only on a live booking.
+              liveBookingCond(),
               sql`${booking_upsell.is_active} = true`,
               gte(booking_upsell.added_at, startOfMonth),
               lt(booking_upsell.added_at, monthEnd)

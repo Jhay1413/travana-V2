@@ -1,4 +1,5 @@
 import { db } from "../../config/database";
+import { notTestDealCond } from "../../utils/live-booking";
 import { publicClientColumns } from "../neon-client/neon-client.serializer";
 import { transaction, tickets, enquiry_table, quote, booking, clientTable, user, enquiry_destination, enquiry_resorts, enquiry_accomodation, enquiry_board_basis, enquiry_departure_airport, enquiry_passenger, destination, package_type, deal_images, quoteImages, bookingImages, accommodation_images, lodge_images, booking_accomodation, booking_flights, booking_transfers, booking_car_hire, booking_attraction_ticket, booking_lounge_pass, booking_airport_parking, park, quote_accomodation, accomodation_list, board_basis, room_type, quote_flights, airport, tour_operator, resorts, country, quote_transfers, quote_car_hire, quote_attraction_ticket, quote_lounge_pass, quote_airport_parking, notes, tasks, favorites } from "@shared/schema";
 import type { Transaction, TaskPriority, InsertTransaction, InsertEnquiryTable, InsertQuote, InsertBooking, InsertQuoteFlight, InsertQuoteAccomodation, InsertBookingFlight, InsertBookingAccomodation } from "@shared/schema";
@@ -592,7 +593,7 @@ function buildPipelineConditions(scope: Scope | undefined, column: string, agent
   // Base conditions shared by every column.
   const conditions: SQL[] = [
     sql`${transaction.client_id} IS NOT NULL`,
-    eq(transaction.is_test, false),
+    notTestDealCond(),
     ...buildTxnScopeConds(scope),
   ];
   if (agentId) conditions.push(eq(transaction.user_id, agentId));
@@ -943,7 +944,7 @@ export const transactionRepository = {
   },
 
   async findAllLightweight(scope?: Scope) {
-    const conds: SQL[] = [eq(transaction.is_test, false), ...buildTxnScopeConds(scope)];
+    const conds: SQL[] = [notTestDealCond(), ...buildTxnScopeConds(scope)];
     const txns = await db.select().from(transaction).where(and(...conds)).orderBy(desc(transaction.created_at));
     return enrichTransactionsLightweight(txns);
   },
@@ -1166,7 +1167,7 @@ export const transactionRepository = {
 
     const conditions: SQL[] = [
       eq(transaction.is_active, true),
-      eq(transaction.is_test, false),
+      notTestDealCond(),
       eq(transaction.status, 'on_quote'),
       eq(quote.is_active, true),
       // NB: expiry is decided by the date window below, NOT by the stored

@@ -1,5 +1,5 @@
 import { cn } from "@/lib/utils";
-import { roleDisplay } from "../../lib/role-permissions";
+import { roleDisplay } from "../../lib/role-display";
 
 export function RolePill({ role, className }: { role: string | null | undefined; className?: string }) {
   const d = roleDisplay(role);

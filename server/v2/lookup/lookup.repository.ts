@@ -126,9 +126,12 @@ export const lookupRepository = {
   },
 
   async getPackageTypes() {
-    const allowedNames = ['Package Holiday', 'Cruise Package', 'Hot Tub Break', 'Others'];
+    const allowedNames = ['Package Holiday', 'Cruise Package', 'Hot Tub Break', 'Hotel Only', 'Flight Only', 'Others'];
+    // Compare trimmed, lower-cased and single-spaced, the same way the client matches type names.
+    const normalise = (name: string) => name.trim().toLowerCase().replace(/\s+/g, ' ');
+    const allowed = new Set(allowedNames.map(normalise));
     const rows = await db.select().from(package_type).orderBy(package_type.name);
-    return rows.filter((r) => allowedNames.includes(r.name));
+    return rows.filter((r) => allowed.has(normalise(r.name)));
   },
 
   async getAccommodationTypes() {

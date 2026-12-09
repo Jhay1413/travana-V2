@@ -243,9 +243,11 @@ test.describe("invite and accept", () => {
 
     await expectToast(page, "1 invite sent");
     await expect(page).toHaveURL(/\/agency\/team$/);
-    await expect(page.getByText(email)).toBeVisible();
-
+    // The Teams & Roles table lists a pending person by name (the row no longer shows the email), with the Invite sent status.
     const created = await findUser(email);
+    await expect(page.getByTestId(`team-name-${created?.id}`)).toHaveText("Una Interface");
+    await expect(page.getByTestId(`team-status-${created?.id}`)).toHaveAttribute("data-status", "invited");
+
     expect(created?.orgRole).toBe("agent");
     expect(created?.firstName).toBe("Una");
     expect(created?.orgId).toBe(agency.orgId);

@@ -24,3 +24,11 @@ export function requestErrorStatus(err: unknown): number | undefined {
   const status = e.status ?? e.response?.status;
   return typeof status === "number" ? status : undefined;
 }
+
+/** The server's machine-readable error `code` (interceptor Error `.code`, or a raw axios response body). */
+export function requestErrorCode(err: unknown): string | undefined {
+  if (typeof err !== "object" || err === null) return undefined;
+  const e = err as { code?: unknown; data?: { code?: unknown }; response?: { data?: { code?: unknown } } };
+  const code = e.code ?? e.data?.code ?? e.response?.data?.code;
+  return typeof code === "string" ? code : undefined;
+}

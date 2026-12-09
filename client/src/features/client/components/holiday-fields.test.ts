@@ -189,3 +189,162 @@ describe("transferPillLabel", () => {
     expect(transferPillLabel("Private Transfer")).toBe("Private Transfer");
   });
 });
+
+describe("buildQuoteLikeFields: Hotel Only", () => {
+  const hotel = (over: Record<string, unknown> = {}) =>
+    quote({
+      packageType: "Hotel Only",
+      travelDate: "2026-12-21",
+      checkInDate: "2026-12-21",
+      checkInTime: "15:00",
+      nights: 1,
+      destinationName: "Dublin",
+      accommodation: { property: "The Fitzwilliam Hotel", roomType: "Deluxe Room", board: "Bed & Breakfast", notes: "" },
+      passengers: { adults: 2, children: 0, childAges: [] },
+      passengersInfants: 0,
+      ...over,
+    });
+
+  it("shows exactly the ten facts in the reference order, with the reference icons and values", () => {
+    const rows = flat(buildQuoteLikeFields(hotel(), 4));
+    expect(rows.map((r) => [r.label, r.value])).toEqual([
+      ["Hotel name", "The Fitzwilliam Hotel"],
+      ["Destination", "Dublin"],
+      ["Star rating", "4 star"],
+      ["Board type", "Bed & Breakfast"],
+      ["Room type", "Deluxe Room"],
+      ["Check-in date", "Mon 21 Dec 2026"],
+      ["Check-in time", "15:00"],
+      ["Check-out date", "Tue 22 Dec 2026"],
+      ["Nights", "1 night"],
+      ["Passengers", "2 Adults"],
+    ]);
+    expect(rows.map((r) => r.icon)).toEqual(["bed-double", "map-pin", "star", "coffee", "key-round", "calendar-days", "clock", "log-out", "moon-star", "users"]);
+    expect(buildQuoteLikeFields(hotel(), 4).right).toEqual([]);
+  });
+
+  it("has no country, resort, travel date, departure airport, transfer or flight facts", () => {
+    const keys = flat(buildQuoteLikeFields(hotel(), 4)).map((r) => r.key);
+    for (const banned of ["travel-date", "departure-airport", "transfer-type", "country", "resort", "no-nights", "hotel"]) expect(keys).not.toContain(banned);
+  });
+
+  it("leaves the star rating value empty without a rating", () => {
+    expect(byKey(flat(buildQuoteLikeFields(hotel())), "star-rating")?.value).toBeNull();
+    expect(byKey(flat(buildQuoteLikeFields(hotel(), null)), "star-rating")?.value).toBeNull();
+  });
+
+  it("leaves the check-in time empty when there is none", () => {
+    expect(byKey(flat(buildQuoteLikeFields(hotel({ checkInTime: "" }), 4)), "check-in-time")?.value).toBeNull();
+  });
+
+  it("works out the check-out date across a month and year end", () => {
+    const rows = flat(buildQuoteLikeFields(hotel({ checkInDate: "2026-12-30", nights: 3 }), 4));
+    expect(byKey(rows, "check-out-date")?.value).toBe("Sat 2 Jan 2027");
+    expect(byKey(rows, "nights")?.value).toBe("3 nights");
+  });
+
+  it("only uses icon keys that have a lucide mapping", () => {
+    for (const row of flat(buildQuoteLikeFields(hotel(), 4))) expect(FIELD_ICONS[row.icon]).toBeDefined();
+  });
+
+  it("matches the type name regardless of case", () => {
+    expect(flat(buildQuoteLikeFields(hotel({ packageType: " hotel only " }), 3)).map((r) => r.key)[0]).toBe("hotel-name");
+  });
+});
+
+describe("buildQuoteLikeFields: Flight Only", () => {
+  const leg = (over: Record<string, unknown>) => ({ from: "", to: "", flightNo: "", departDate: "", departTime: "", ...over });
+  const flight = (over: Record<string, unknown> = {}) =>
+    quote({
+      packageType: "Flight Only",
+      destinationName: "Tenerife",
+      passengers: { adults: 2, children: 0, childAges: [] },
+      passengersInfants: 0,
+      flights: {
+        outbound: leg({ from: "Manchester (MAN)", to: "Tenerife (TFS)", flightNo: "BA1", departDate: "2026-12-21", departTime: "07:10" }),
+        inbound: leg({ from: "Tenerife (TFS)", to: "Manchester (MAN)", flightNo: "BA2", departDate: "2026-12-28", departTime: "16:45" }),
+        outboundConnecting: [],
+        inboundConnecting: [],
+      },
+      ...over,
+    });
+
+  it("lists the ten facts for a return flight", () => {
+    const rows = flat(buildQuoteLikeFields(flight()));
+    expect(rows.map((r) => [r.label, r.value])).toEqual([
+      ["Departure airport", "Manchester (MAN)"],
+      ["Arrival airport", "Tenerife (TFS)"],
+      ["Destination", "Tenerife"],
+      ["Outbound date", "Mon 21 Dec 2026"],
+      ["Outbound time", "07:10"],
+      ["Flight number", "BA1"],
+      ["Return date", "Mon 28 Dec 2026"],
+      ["Return time", "16:45"],
+      ["Return flight number", "BA2"],
+      ["Passengers", "2 Adults"],
+    ]);
+  });
+
+  it("shows the arrival airport as the destination when there is no hotel destination, or no row when nothing is known", () => {
+    const dest = (q: ReturnType<typeof flight>) => flat(buildQuoteLikeFields(q)).find((r) => r.key === "destination")?.value;
+    expect(dest(flight({ destinationName: "" }))).toBe("Tenerife (TFS)");
+    const none = flight({ destinationName: "", flights: { outbound: leg({ from: "MAN" }), inbound: leg({}), outboundConnecting: [], inboundConnecting: [] } });
+    expect(dest(none) ?? null).toBeNull();
+  });
+
+  it("leaves out the three return facts for a one-way", () => {
+    const oneWay = flight({ flights: { outbound: leg({ from: "MAN", to: "TFS", flightNo: "BA1", departDate: "2026-12-21", departTime: "07:10" }), inbound: leg({}), outboundConnecting: [], inboundConnecting: [] } });
+    const keys = flat(buildQuoteLikeFields(oneWay)).map((r) => r.key);
+    expect(keys).toEqual(["departure-airport", "arrival-airport", "destination", "outbound-date", "outbound-time", "flight-number", "passengers"]);
+  });
+
+  it("has no hotel, board or transfer facts and only known icons", () => {
+    const rows = flat(buildQuoteLikeFields(flight()));
+    for (const banned of ["hotel", "board-basis", "board-type", "room-type", "transfer-type", "no-nights"]) expect(rows.map((r) => r.key)).not.toContain(banned);
+    for (const row of rows) expect(FIELD_ICONS[row.icon]).toBeDefined();
+  });
+});
+
+describe("buildQuoteLikeFields: package regression", () => {
+  it("is unchanged for a Package Holiday whatever the star rating argument", () => {
+    const q = quote({ packageType: "Package Holiday" });
+    expect(buildQuoteLikeFields(q, 5)).toEqual(buildQuoteLikeFields(q));
+    expect(flat(buildQuoteLikeFields(q)).map((r) => r.key)).toEqual([
+      "travel-date", "departure-airport", "hotel", "board-basis", "room-type", "no-nights", "no-passengers", "transfer-type",
+    ]);
+  });
+
+  it("treats an unknown type like a package", () => {
+    expect(flat(buildQuoteLikeFields(quote({ packageType: "Something new" }))).map((r) => r.key)).toContain("transfer-type");
+    expect(flat(buildQuoteLikeFields(quote({ packageType: "" }))).map((r) => r.key)).toContain("departure-airport");
+  });
+});
+
+describe("buildEnquiryFields: Hotel Only and Flight Only", () => {
+  const withType = (holiday_type_name: string) =>
+    enquiry({
+      holiday_type_name,
+      airports: [{ airport_name: "Manchester" }],
+      boardBases: [{ board_basis_name: "Bed & Breakfast" }],
+      resorts: [{ resort_name: "Temple Bar" }],
+      accom_min_star_rating: "4",
+    });
+  const keysWithValue = (e: EnquiryTable) => flat(buildEnquiryFields(e, null)).filter((r) => r.value).map((r) => r.key);
+
+  it("Hotel Only reuses the package layout without the departure airport", () => {
+    const keys = keysWithValue(withType("Hotel Only"));
+    expect(keys).not.toContain("departure-airport");
+    expect(keys).toEqual(expect.arrayContaining(["board-basis", "star-rating", "resort", "no-passengers", "no-nights"]));
+  });
+
+  it("Flight Only reuses the package layout without accommodation or board facts", () => {
+    const keys = keysWithValue(withType("Flight Only"));
+    expect(keys).toContain("departure-airport");
+    for (const banned of ["board-basis", "star-rating", "resort"]) expect(keys).not.toContain(banned);
+  });
+
+  it("Package Holiday still shows airport, board, stars and resort", () => {
+    const keys = keysWithValue(withType("Package Holiday"));
+    expect(keys).toEqual(expect.arrayContaining(["departure-airport", "board-basis", "star-rating", "resort"]));
+  });
+});

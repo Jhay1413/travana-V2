@@ -125,3 +125,14 @@ export const removeMemberSchema = z.object({
     confirm: z.literal('REMOVE', { errorMap: () => ({ message: 'Type REMOVE to confirm' }) }),
   }),
 });
+
+/** `limit` is optional (the service defaults it); when present it must be a whole number 1..50. */
+export const teamHistoryQuerySchema = z.object({
+  query: z.object({
+    limit: z
+      .string()
+      .regex(/^\d+$/, 'limit must be a whole number')
+      .refine((v) => Number(v) >= 1 && Number(v) <= 50, 'limit must be between 1 and 50')
+      .optional(),
+  }),
+});

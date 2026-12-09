@@ -1,4 +1,5 @@
 import { and, eq, gte, isNotNull, isNull, lt, sql, type SQL } from "drizzle-orm";
+import { liveBookingCond, notTestDealCond } from "../../utils/live-booking";
 import { db } from "../../config/database";
 import { booking, enquiry_table, quote, transaction } from "@shared/schema";
 import { quoteStatsConds } from "../../utils/quote-conditions";
@@ -43,7 +44,7 @@ export interface PipelineStatsRow {
 // Every level here is closed: 'all' has no filter, 'org'/'branch'/'own' are
 // always org-scoped plus (for branch/own) an explicit branch/user filter.
 function buildAnalyticsScopeConds(resolvedScope: ResolvedAnalyticsScope): SQL[] {
-  const conds: SQL[] = [eq(transaction.is_test, false)];
+  const conds: SQL[] = [notTestDealCond()];
   if (resolvedScope.level === "all") return conds;
 
   if (resolvedScope.orgId) conds.push(eq(transaction.org_id, resolvedScope.orgId));
@@ -115,7 +116,7 @@ export const internalChatAnalyticsRepository = {
           and(
             gte(booking.date_created, from),
             lt(booking.date_created, to),
-            sql`(${booking.is_active} IS NULL OR ${booking.is_active} = true)`,
+            liveBookingCond(),
             isNotNull(transaction.client_id),
             ...scopeConds,
           ),

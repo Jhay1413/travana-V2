@@ -31,7 +31,9 @@ export const bookingController = {
     // The validator guarantees non-empty strings; validate() does not write the trimmed values back.
     const haysRef = String(req.body.haysRef).trim();
     const supplierRef = String(req.body.supplierRef).trim();
-    const b = await bookingService.convertQuoteToBooking(quoteId, haysRef, supplierRef, scope);
+    const b = await bookingService.convertQuoteToBooking(quoteId, haysRef, supplierRef, scope, {
+      confirmSeparateDeal: req.body.confirmSeparateDeal === true,
+    });
     return successResponse(res, b, "Quote converted to booking successfully", 201);
   }),
 

@@ -192,10 +192,9 @@ describe("org lookups", () => {
 });
 
 describe("findClientBookings: test deals", () => {
-  it("leaves out bookings on a TEST deal (the live-booking rule includes transaction.is_test = false)", async () => {
+  it("leaves out bookings on a TEST deal (the live-booking rule: transaction.is_test IS NOT TRUE)", async () => {
     await portalRepository.findClientBookings("c1");
     const { text, values } = last();
-    expect(text).toContain(`"transaction"."is_test" = $`);
-    expect(values).toContain(false);
+    expect(text).toContain(`"transaction"."is_test" IS NOT TRUE`);
   });
 });

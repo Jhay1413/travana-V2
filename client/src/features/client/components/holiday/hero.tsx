@@ -1,5 +1,6 @@
 import { AlertTriangle, BedDouble, CalendarDays, Check, Eye, Users } from "lucide-react";
 import { StatusPill } from "@/components/shared/status-pill";
+import { cn } from "@/lib/utils";
 import { formatUKDate, type QuoteDisplay } from "@/features/quote/components/quote-types";
 import { QuoteExpiryPill } from "@/features/quote/components/QuoteExpiryPill";
 import { useLiveNow } from "@/features/quote/components/hooks";
@@ -10,6 +11,7 @@ import type { EnrichedBooking, EnrichedQuote } from "@/features/quote/types";
 import { formatQuotePassengers, transferPillLabel } from "@/features/client/components/holiday-fields";
 import { gbp2 } from "@/features/client/lib/holiday-format";
 import { quotePerPerson, quoteTotal } from "@/features/quote/lib/quote-money";
+import { heroVariant, starRatingOf } from "@/features/client/lib/holiday-variant";
 import type { MosaicImage } from "@/features/client/lib/hero-mosaic";
 import { RefChips } from "@/features/client/components/holiday/ref-chips";
 import { HeroMosaic } from "@/features/client/components/holiday/hero-mosaic";
@@ -68,20 +70,30 @@ export function Hero({ display, raw, mode, photos, stars, readOnly = false, onOp
   const total = quoteTotal(raw);
   const perPerson = quotePerPerson(total, display.passengers?.adults, display.passengers?.children);
   const nightsLine = [display.nights ? `${display.nights} nights` : null, display.accommodation.board || null].filter(Boolean).join(", ");
+  // Hotel Only / Flight Only get their own badge, title, summary strip and chips; every other type is unchanged.
+  const variant = heroVariant(display, stars ?? starRatingOf(raw), pax, title);
 
   return (
     <section className="overflow-hidden rounded-2xl border border-social-border bg-card" aria-labelledby="holiday-hero-title" data-testid="holiday-hero">
       <HeroMosaic
         photos={photos}
-        title={title}
-        place={place}
+        title={variant?.title ?? title}
+        place={variant?.place ?? place}
         operatorName={raw.main_tour_operator_name ?? null}
         operatorLogoUrl={raw.main_tour_operator_logo_url ?? null}
-        stars={stars}
+        stars={variant ? variant.stars : stars}
+        typeBadge={variant?.badge}
         onOpenPhoto={onOpenPhoto}
       />
       <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-6 gap-y-4 px-[22px] pb-[22px] pt-5 max-[620px]:grid-cols-1 max-[620px]:px-4">
         <div className="min-w-0">
+          {variant ? (
+            <div className="flex flex-wrap gap-x-5 gap-y-2 text-sm text-[#374151]" data-testid="holiday-hero-strip">
+              {variant.strip.map((text) => (
+                <span key={text}>{text}</span>
+              ))}
+            </div>
+          ) : (
           <div className="flex flex-wrap gap-x-4 gap-y-1.5 text-sm text-qp-muted">
             {display.travelDate && (
               <span className="inline-flex items-center gap-1.5">
@@ -102,9 +114,20 @@ export function Hero({ display, raw, mode, photos, stars, readOnly = false, onOp
               </span>
             )}
           </div>
+          )}
           <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
-            {display.packageType && <StatusPill tone="plain">{display.packageType}</StatusPill>}
-            <StatusPill tone="plain">{transferPillLabel(display.transferType)}</StatusPill>
+            {variant ? (
+              variant.chips.map((chip) => (
+                <StatusPill key={chip} tone="plain">
+                  {chip}
+                </StatusPill>
+              ))
+            ) : (
+              <>
+                {display.packageType && <StatusPill tone="plain">{display.packageType}</StatusPill>}
+                <StatusPill tone="plain">{transferPillLabel(display.transferType)}</StatusPill>
+              </>
+            )}
             {display.isCopyQuote && <StatusPill tone="info">Copy quote</StatusPill>}
             {isLost && <StatusPill tone="bad">Lost</StatusPill>}
             {quote && (
@@ -120,10 +143,11 @@ export function Hero({ display, raw, mode, photos, stars, readOnly = false, onOp
           {!isQuote && <RefChips booking={raw as EnrichedBooking} readOnly={readOnly} />}
         </div>
         <div className="flex flex-col items-end gap-1 text-right max-[620px]:items-start max-[620px]:text-left">
-          <span className="text-[32px] font-semibold leading-none tabular-nums text-social-navy">{gbp2(total)}</span>
+          <span className={cn("font-semibold leading-none tabular-nums text-social-navy", variant ? "text-[30px]" : "text-[32px]")}>{gbp2(total)}</span>
           {perPerson > 0 && (
             <span className="text-sm text-qp-muted" data-testid="holiday-hero-per-person">
               <b className="font-semibold text-foreground">{gbp2(perPerson)}</b> per person{pax ? ` · ${pax}` : ""}
+              {variant?.priceSuffix}
             </span>
           )}
           {!isQuote && (

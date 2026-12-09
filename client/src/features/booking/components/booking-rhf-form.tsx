@@ -39,6 +39,12 @@ import { countExtras } from "@/features/quote/lib/form-extras";
 import { extrasCustomerTotal, formFinalTotal, formTotalProfit, quoteMarginPercent } from "@/features/quote/lib/quote-money";
 import { departureDatesForCheckIn } from "@/features/quote/lib/departure-dates";
 import { formSectionDomId } from "@/features/quote/lib/quote-section-ids";
+import {
+  holidayFieldFlags,
+  shouldSeedFlightExtra,
+  typeSwitchWarning,
+  withMinimumNights,
+} from "@/features/quote/lib/holiday-kind-rules";
 import { fmInputClass, fmLabelClass } from "@/features/quote/components/fm-classes";
 import {
   bookingSectionState,
@@ -85,9 +91,14 @@ export function BookingRHFForm({
   clientId,
   title = "Add booking",
   subtitle,
+  isExisting = false,
+  initialSection,
 }: BookingRHFFormProps) {
+  // Flight Only has no nights field, so the "nights at least 1" rule must not block saving it.
+  const flightOnlyRef = useRef(false);
+  const baseResolver = zodResolver(bookingFormSchema);
   const form = useForm<BookingFormValues>({
-    resolver: zodResolver(bookingFormSchema),
+    resolver: (values, context, options) => baseResolver(withMinimumNights(values, flightOnlyRef.current), context, options),
     defaultValues: { ...defaultBookingFormValues, ...defaultValues },
   });
 
@@ -170,7 +181,22 @@ export function BookingRHFForm({
 
   const isHotTubBreak = packageTypeName === "Hot Tub Break";
   const isCruise = packageTypeName === "Cruise Package";
-  const showFlights = !isHotTubBreak && !(isCruise && cruiseOnly);
+  const holidayKind = holidayKindFromName(packageTypeName);
+  flightOnlyRef.current = holidayKind === "flight-only";
+  const isFlightOnly = holidayKind === "flight-only";
+  const flightExtra = useWatch({ control, name: "flightExtra" });
+  const fieldFlags = holidayFieldFlags(holidayKind, flightExtra === true);
+  const showFlights = !isHotTubBreak && holidayKind !== "hotel-only" && !(isCruise && cruiseOnly);
+
+  // An existing Hotel Only record that already has flight rows shows them as the Flight extra.
+  const didSeedFlightExtra = useRef(false);
+  useEffect(() => {
+    if (didSeedFlightExtra.current || !packageTypesData) return;
+    didSeedFlightExtra.current = true;
+    if (shouldSeedFlightExtra(holidayKind, form.getValues())) {
+      setValue("flightExtra", true);
+    }
+  }, [packageTypesData]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Default new records to "Package Holiday" ──────────────────────────────
   // On create the package type starts empty; default it to the standard
@@ -255,6 +281,8 @@ export function BookingRHFForm({
       isDepartureFirstRun.current = false;
       return;
     }
+    // Flight Only has no hotel stay or nights to work the flight dates out from.
+    if (flightOnlyRef.current) return;
     const arrival = outboundArrivalOf(form.getValues());
     const update = departureDatesForCheckIn({
       checkInDate,
@@ -298,7 +326,6 @@ export function BookingRHFForm({
   const dealImport = useDealCaptureImport(prepareJsonImport);
 
   // ── Side menu + footer state ──────────────────────────────────────────────
-  const holidayKind = holidayKindFromName(packageTypeName);
   const sectionInputs: BookingSectionInputs = {
     haysRef,
     supplierRef,
@@ -320,7 +347,9 @@ export function BookingRHFForm({
     inboundDepartDate,
     price,
     imageCount: imageItems.length,
-    extrasCount: countExtras({ transfers, carHires, attractionTickets, loungePasses, airportParkings, extraAccommodations }),
+    extrasCount:
+      countExtras({ transfers, carHires, attractionTickets, loungePasses, airportParkings, extraAccommodations }) +
+      (holidayKind === "hotel-only" && flightExtra ? 1 : 0),
     upsellCount: (upsells ?? []).length,
     walletCreditAmount,
     tagCount: (tags ?? []).length,
@@ -343,6 +372,24 @@ export function BookingRHFForm({
   const importBar = useQuoteImportBar({ onPageCaptureImport: dealImport.importCapture, pending: dealImport.isPending });
   const hasImportFeedback = hasImportPanel(dealImport.validation, dealImport.aiFilled) || !!dealImport.picks;
   const has = (key: BookingSectionKey) => sectionState.some((s) => s.key === key);
+
+  // Open at a requested section (e.g. "extras") once the body has rendered.
+  // Waits for the package types so the sections for the record's type have mounted.
+  const didJumpToSection = useRef(false);
+  useEffect(() => {
+    if (!initialSection || !packageTypesData || didJumpToSection.current) return;
+    didJumpToSection.current = true;
+    const frame = requestAnimationFrame(() => jump(formSectionDomId(initialSection)));
+    return () => cancelAnimationFrame(frame);
+  }, [initialSection, packageTypesData]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Existing bookings ask before a type change that will remove flights or the hotel on save.
+  const askBeforeTypeChange = isExisting
+    ? (nextTypeId: string) => {
+        const nextName = packageTypesData?.find((p: { id: string; name: string }) => p.id === nextTypeId)?.name ?? nextTypeId;
+        return typeSwitchWarning(holidayKind, holidayKindFromName(nextName), form.getValues(), "booking");
+      }
+    : undefined;
 
   // ── Render ────────────────────────────────────────────────────────────────
   return (
@@ -466,8 +513,13 @@ export function BookingRHFForm({
                   />
                 </div>
               </FormSection>
-              <QuoteDrawerOverview titleLabel="Booking title" showQuoteLink={false} />
-              <QuoteDrawerTravelSection showCruiseStay={isCruise} />
+              <QuoteDrawerOverview titleLabel="Booking title" showQuoteLink={false} typeSwitchWarning={askBeforeTypeChange} />
+              <QuoteDrawerTravelSection
+                showCruiseStay={isCruise}
+                showFlightExtras={holidayKind === "hotel-only" ? fieldFlags.showFlightExtras : true}
+                showNights={fieldFlags.showNights}
+                showTransfer={fieldFlags.showTransfer}
+              />
               {has("lodge") && (
                 <FormSection id={formSectionDomId("lodge")} title="Lodge details" icon={<Hotel size={16} color="#D97706" aria-hidden="true" />} data-testid="drawer-section-lodge">
                   <QuoteLodgeDetailsSection />
@@ -478,8 +530,8 @@ export function BookingRHFForm({
                   <QuoteCruiseDetailsSection />
                 </FormSection>
               )}
-              {has("hotel") && <QuoteDestinationAccomSection />}
-              {showFlights && <QuoteDrawerFlightsSection />}
+              {has("hotel") && <QuoteDestinationAccomSection showStarRating={fieldFlags.showStarRating} />}
+              {showFlights && <QuoteDrawerFlightsSection returnDateFromNights={!isFlightOnly} />}
               {/* Cruise pre/post-stay rows are managed by an effect inside the
                   extras section, so it must stay mounted for cruises. */}
               <FormSection id={formSectionDomId("extras")} title="Extras" icon={<PackagePlus size={16} color="#D97706" aria-hidden="true" />} data-testid="drawer-section-extras">
@@ -488,6 +540,7 @@ export function BookingRHFForm({
                   initialAccomLabels={initialExtraAccomLabels}
                   mainTourOperatorId={tourOperatorId ?? ""}
                   isCruise={isCruise}
+                  allowFlightExtra={fieldFlags.offerFlightExtra}
                 />
               </FormSection>
               <FormSection id={formSectionDomId("upsells")} title="Upsells" icon={<ShoppingBag size={16} color="#D97706" aria-hidden="true" />} data-testid="drawer-section-upsells">
@@ -549,7 +602,7 @@ export function BookingRHFForm({
           }
         >
           {handleCancel ? <FormButton onClick={handleCancel} disabled={isLoading}>Cancel</FormButton> : null}
-          <FormButton type="submit" tone="primary" disabled={isLoading} data-testid="form-drawer-submit">
+          <FormButton type="submit" tone="primary" disabled={isLoading || !packageTypesData} data-testid="form-drawer-submit">
             {isLoading ? "Saving..." : submitLabel}
           </FormButton>
         </FormFooter>

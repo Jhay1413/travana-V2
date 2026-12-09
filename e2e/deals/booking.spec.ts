@@ -216,14 +216,14 @@ test.describe("HAYS Ref normalising and length", () => {
 });
 
 test.describe("one booking per deal", () => {
-  test("a second booking for the same deal is refused with 400 'Transaction already has a booking', whichever way it is made", async ({ page }) => {
+  test("converting the same quote again is a 409 QUOTE_ALREADY_CONVERTED, a manual second booking is a 400 'Transaction already has a booking'", async ({ page }) => {
     const d = await agentWithQuote(page);
     const first = await page.request.post(`/api/v2/bookings/convert/${d.quoteId}`, { data: { haysRef: "HAY-1234567", supplierRef: SUPPLIER_REF } });
     expect(first.status(), await first.text()).toBe(201);
 
     const second = await page.request.post(`/api/v2/bookings/convert/${d.quoteId}`, { data: { haysRef: "HAY-7654321", supplierRef: "OTHER" } });
-    expect(second.status()).toBe(400);
-    expect((await second.json()).message).toBe("Transaction already has a booking");
+    expect(second.status()).toBe(409);
+    expect((await second.json()).code).toBe("QUOTE_ALREADY_CONVERTED"); // the same quote cannot be converted twice
 
     const manual = await page.request.post("/api/v2/bookings", {
       data: { transaction_id: d.transactionId, holiday_type_id: d.agency.ref.packageType, travel_date: "2027-06-14", hays_ref: "HAY-1111111", supplier_ref: "X" },

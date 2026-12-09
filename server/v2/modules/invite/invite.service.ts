@@ -273,7 +273,13 @@ export const inviteService = {
       await inviteRepository.deletePendingUser(userId, actor.orgId);
     }
     // The user row is gone, so the id goes in metadata (the audit FK would reject it as a target).
-    await audit(actor, 'invite.revoke', null, { revokedUserId: userId, email: found.email });
+    // Name is kept too: the row is deleted, so this is the only record of who was revoked.
+    await audit(actor, 'invite.revoke', null, {
+      revokedUserId: userId,
+      email: found.email,
+      ...(found.firstName ? { firstName: found.firstName } : {}),
+      ...(found.lastName ? { lastName: found.lastName } : {}),
+    });
   },
 
   async sendInviteEmail(email: string, orgName: string, token: string, requestOrigin?: string | null) {

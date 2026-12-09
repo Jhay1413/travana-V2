@@ -53,3 +53,19 @@ describe("withoutProtectedKeys", () => {
     expect(withoutProtectedKeys({ flight_number: "X", id: "a", quote_id: "b", booking_id: "c", leg_order: 3 })).toEqual({ flight_number: "X" });
   });
 });
+
+describe("accommodation star_rating", () => {
+  it("accepts 1..5, null and absent; rejects 0, 6 and fractions", () => {
+    for (const star_rating of [1, 3, 5, null]) {
+      expect(ok(addAccommodationValidator, { params: { id: Q }, body: { star_rating } })).toBe(true);
+    }
+    expect(ok(addAccommodationValidator, { params: { id: Q }, body: {} })).toBe(true);
+    for (const star_rating of [0, 6, 2.5]) {
+      expect(ok(addAccommodationValidator, { params: { id: Q }, body: { star_rating } })).toBe(false);
+    }
+  });
+
+  it("accepts no_of_nights 0", () => {
+    expect(ok(addAccommodationValidator, { params: { id: Q }, body: { no_of_nights: 0 } })).toBe(true);
+  });
+});

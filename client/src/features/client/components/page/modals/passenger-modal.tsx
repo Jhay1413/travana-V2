@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
 import {
   AlertDialog,
@@ -16,6 +16,10 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
+import { downscalePassportPhoto } from "@/lib/passport-image";
+import { requestErrorMessage } from "@/lib/request-error";
+import { clientPassengerApi } from "@/features/client/api/client-passenger.api";
+import { PASSPORT_SCANNED_MESSAGE, applyPassportRead } from "@/features/client/lib/passport-scan";
 import type { ClientPassenger } from "@/features/client/api/client-passenger.api";
 import { useClientPassengerMutations } from "@/features/client/api/use-client-passengers";
 import {
@@ -62,7 +66,9 @@ export function PassengerModal({ clientId, open, onOpenChange, passenger, nextDe
   const [confirmDelete, setConfirmDelete] = useState(false);
   const isLead = !!passenger?.isLead;
   const isEdit = !!passenger && !isLead;
-  const pending = saveLead.isPending || create.isPending || update.isPending || remove.isPending;
+  const [scanning, setScanning] = useState(false);
+  const scanInput = useRef<HTMLInputElement>(null);
+  const pending = saveLead.isPending || create.isPending || update.isPending || remove.isPending || scanning;
   // Add and edit (lead passport included) need all six fields and a valid passport; the server enforces the same rules.
   const errors = passengerDraftErrors(draft, { nextDeparture, isLead });
   const blockedReason = passengerSaveBlockedReason(errors);
@@ -106,6 +112,21 @@ export function PassengerModal({ clientId, open, onOpenChange, passenger, nextDe
       }
     } catch (err) {
       failed(serverMessage(err) ?? "Failed to save passenger");
+    }
+  };
+
+  // Reads a passport photo and fills only the empty fields. Nothing is saved until staff press Save.
+  const scan = async (file: File) => {
+    setScanning(true);
+    try {
+      const photo = await downscalePassportPhoto(file);
+      const read = await clientPassengerApi.readPassport(clientId, photo);
+      setDraft((d) => applyPassportRead(d, read, { isLead }));
+      toast({ title: PASSPORT_SCANNED_MESSAGE });
+    } catch (err) {
+      toast({ title: "Couldn't read that passport", description: requestErrorMessage(err, "Try a clearer photo, or type the details in."), variant: "destructive" });
+    } finally {
+      setScanning(false);
     }
   };
 
@@ -270,7 +291,23 @@ export function PassengerModal({ clientId, open, onOpenChange, passenger, nextDe
                   </Button>
                 )}
               </div>
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
+                <input
+                  ref={scanInput}
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  className="hidden"
+                  data-testid="input-scan-passport"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = "";
+                    if (file) void scan(file);
+                  }}
+                />
+                <Button type="button" variant="outline" disabled={pending} onClick={() => scanInput.current?.click()} data-testid="button-scan-passport">
+                  {scanning && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                  {scanning ? "Reading…" : "Scan passport"}
+                </Button>
                 <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
                   Cancel
                 </Button>

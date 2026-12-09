@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import type { Request, Response } from "express";
 
 vi.mock("./client-passenger.service", () => ({
-  clientPassengerService: { list: vi.fn(), setLeadPassport: vi.fn(), create: vi.fn(), update: vi.fn(), remove: vi.fn() },
+  clientPassengerService: { list: vi.fn(), setLeadPassport: vi.fn(), create: vi.fn(), update: vi.fn(), remove: vi.fn(), readPassport: vi.fn() },
 }));
 
 import { clientPassengerController } from "./client-passenger.controller";
@@ -67,5 +67,29 @@ describe("client passenger controller", () => {
     await clientPassengerController.remove(req(undefined, { passengerId: "p1" }), res as unknown as Response, vi.fn());
     expect(res.status).toHaveBeenCalledWith(204);
     expect(res.send).toHaveBeenCalled();
+  });
+});
+
+describe("client passenger controller: passport scan", () => {
+  const scanReq = (file?: { buffer: Buffer }) =>
+    ({ params: { clientId: "c1" }, body: {}, file, orgId: "org1", orgRole: "agent", orgRoles: ["agent"], branchId: null, user: { id: "u1" } }) as unknown as Request;
+
+  it("without a photo it is a 400 and nothing is read", async () => {
+    const next = vi.fn();
+    clientPassengerController.readPassport(scanReq(), { ...mockRes(), on: vi.fn() } as unknown as Response, next);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 400 }));
+    expect(clientPassengerService.readPassport).not.toHaveBeenCalled();
+  });
+
+  it("passes the photo bytes and a disconnect signal, and answers 200 in the envelope", async () => {
+    const data = { surname: "Smith" };
+    vi.mocked(clientPassengerService.readPassport).mockResolvedValue(data as never);
+    const res = { ...mockRes(), on: vi.fn() };
+    const buffer = Buffer.from("x");
+    clientPassengerController.readPassport(scanReq({ buffer }), res as unknown as Response, vi.fn());
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(clientPassengerService.readPassport).toHaveBeenCalledWith("c1", buffer, expect.objectContaining({ orgId: "org1" }), expect.any(AbortSignal));
+    expect(res.json).toHaveBeenCalledWith({ success: true, message: expect.any(String), data });
   });
 });

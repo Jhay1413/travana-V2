@@ -28,6 +28,7 @@ import { buildCreateGeneralPayload, generalEmptyReason, isGeneralDeal, GENERAL_P
 import { PostContentForm } from "./post-content-form";
 import { InternalNameField } from "./internal-name-field";
 import { createOnce } from "@/features/social/lib/create-once";
+import { createEditorSeed } from "@/features/social/lib/editor-seed";
 import { FacebookOptionsCard } from "./facebook-options-card";
 import { PlatformPicker } from "./platform-picker";
 import {
@@ -74,6 +75,7 @@ export function SocialPostEditorDialog({
   const scheduleOnOnlySocials = useScheduleOnOnlySocials();
   const rescheduleOnOnlySocials = useRescheduleOnOnlySocials();
   const postRef = useRef<HTMLDivElement>(null);
+  const editorSeed = useRef(createEditorSeed());
   const previewFrame = useRef(0);
   const [scheduleOn, setScheduleOn] = useState(true);
   const [scheduleDate, setScheduleDate] = useState("");
@@ -125,24 +127,25 @@ export function SocialPostEditorDialog({
 
   useEffect(() => {
     if (!travelDeal || isGenerating) return;
-    if (postRef.current) {
-      postRef.current.innerHTML = postToEditorHtml(travelDeal.post || "");
-    }
     const { date, time } = splitLocal(scheduleToLocal(travelDeal.postSchedule));
     // An already-scheduled post keeps its own date; otherwise use the date the post was dropped on.
     const prefill = date || initialScheduleDate || "";
     setScheduleDate(prefill);
     setScheduleTime(time || DEFAULT_TIME);
-    const post = currentPost();
-    setPreviewHtml(post);
     const name = isGeneralDeal(travelDeal) ? travelDeal.title : "";
     setInternalName(name);
     createRunner.current.reset();
-    baseline.current = {
-      post,
-      name,
-      schedule: prefill ? `${prefill}T${time || DEFAULT_TIME}` : "",
-    };
+    // The editor may not be mounted yet (a general post opens the portalled dialog in this same commit), so the
+    // text is written, and the baseline/preview read back, as soon as the editable element exists.
+    editorSeed.current.request(postToEditorHtml(travelDeal.post || ""), () => {
+      const post = currentPost();
+      setPreviewHtml(post);
+      baseline.current = {
+        post,
+        name,
+        schedule: prefill ? `${prefill}T${time || DEFAULT_TIME}` : "",
+      };
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [travelDeal, isGenerating]);
 
@@ -449,6 +452,7 @@ export function SocialPostEditorDialog({
                   {isGeneral && <InternalNameField value={internalName} onChange={setInternalName} />}
                   <PostContentForm
                     postRef={postRef}
+                    onEditorMount={editorSeed.current.attach}
                     onEditorInput={handleEditorInput}
                     previewHtml={previewHtml}
                     onRegenerate={isGeneral ? undefined : onRegenerate}

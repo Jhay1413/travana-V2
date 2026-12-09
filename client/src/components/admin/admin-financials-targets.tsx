@@ -1,4 +1,5 @@
 import { useState, useMemo, useCallback, useEffect } from "react";
+import { requestErrorMessage } from "@/lib/request-error";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -337,6 +338,8 @@ export default function AdminFinancialsTargets({
   }, [agents, wizardAgentDefaults]);
 
   const [editMonth, setEditMonth] = useState<string | null>(null);
+  // The server can refuse a save (e.g. a shop figure below what is set by hand): its plain message is shown here.
+  const [editError, setEditError] = useState("");
   const [editDrafts, setEditDrafts] = useState<{ shop: string; agents: Record<string, string> }>({ shop: "", agents: {} });
 
   const [overviewHorizon, setOverviewHorizon] = useState<12 | 18 | 24>(12);
@@ -389,6 +392,7 @@ export default function AdminFinancialsTargets({
         return acc;
       }, {} as Record<string, string>),
     });
+    setEditError("");
     setEditMonth(monthKey);
   }, [shopTargets, agentTargets, agents]);
 
@@ -399,7 +403,8 @@ export default function AdminFinancialsTargets({
     // MONTHS — overview rows can be earlier than MONTHS' current-month start.
     const monthData = parseMonthKey(editMonth);
     if (!monthData) return;
-
+    setEditError("");
+    try {
     // Update shop target
     const shopVal = parseInt(editDrafts.shop, 10);
     if (!hideShopTarget && !isNaN(shopVal) && shopVal >= 0) {
@@ -442,6 +447,9 @@ export default function AdminFinancialsTargets({
     }
     
     setEditMonth(null);
+    } catch (error) {
+      setEditError(requestErrorMessage(error, "Couldn't save these targets. Please try again."));
+    }
   }, [editMonth, editDrafts, agents, agentTargets, upsertShopMutation, upsertAgentMutation, hideShopTarget]);
 
   const applyWizard = useCallback(async () => {
@@ -889,6 +897,12 @@ export default function AdminFinancialsTargets({
                 ))}
               </div>
             </div>
+
+            {editError && (
+              <p role="alert" className="rounded-xl bg-red-50 p-3 text-xs font-medium text-red-700" data-testid="targets-sheet-error">
+                {editError}
+              </p>
+            )}
 
             {editMonthValidation && (
               <>

@@ -8,7 +8,7 @@ import type { DepartureCheckKey, DepartureRow } from "../../types";
 import { FilterSelect, LIST_CARD, ListEmptyState, ListHead, SearchBox, TH, TH_CENTER, Toolbar } from "../shared/list-bits";
 import { BalanceCard, BalanceRow } from "./balance-row";
 
-/** The Balances tab: one row per booking with a Fully paid tick. */
+/** The Balances tab: one row per upcoming booking with a Fully paid tick; balance due now first, then soonest departure. */
 export function BalancesList({
   rows,
   onCheck,
@@ -23,7 +23,7 @@ export function BalancesList({
   const today = todayKey();
 
   const suppliers = useMemo(() => distinctSorted(rows.map((r) => r.operatorName)), [rows]);
-  const counts = balanceCounts(rows, today);
+  const counts = balanceCounts(rows);
   const filters = { show, query, supplier };
   const shown = filterBalances(rows, filters);
 
@@ -57,7 +57,7 @@ export function BalancesList({
       ) : (
         <div className="overflow-x-auto">
           <table className="w-full min-w-[940px] border-collapse">
-            <caption className="sr-only">Balances for each booking, sorted by departure date</caption>
+            <caption className="sr-only">Balances for each booking, balance due now first, then by departure date</caption>
             <thead>
               <tr>
                 <th scope="col" className={TH}>HAY Ref no.</th>

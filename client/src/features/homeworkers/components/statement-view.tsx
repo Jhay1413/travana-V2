@@ -12,6 +12,7 @@ import {
   type MonthRef,
 } from "../lib/statement";
 import { formatProfitShare } from "../lib/profit-share";
+import { formatLondonDate } from "../lib/statement";
 import type { StatementResult } from "../statement-types";
 
 export function MonthPicker({ month, onChange }: { month: MonthRef; onChange: (m: MonthRef) => void }) {
@@ -65,7 +66,8 @@ export function StatementSummary({ result }: { result: StatementResult }) {
 
 export function StatementLines({ result }: { result: StatementResult }) {
   const { bookings, upsells } = groupLines(result.lines);
-  if (bookings.length === 0 && upsells.length === 0) {
+  const excluded = result.excludedLines ?? [];
+  if (bookings.length === 0 && upsells.length === 0 && excluded.length === 0) {
     return <div className="py-6 text-center text-sm text-muted-foreground">No bookings in this period.</div>;
   }
   return (
@@ -120,8 +122,42 @@ export function StatementLines({ result }: { result: StatementResult }) {
           </Table>
         </div>
       )}
+      {excluded.length > 0 && (
+        <div data-testid="statement-excluded">
+          <div className="mb-1 text-sm font-semibold">Lost or cancelled – not paid</div>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Client / reference</TableHead>
+                <TableHead>Date</TableHead>
+                <TableHead>Status</TableHead>
+                <TableHead className="text-right">Would have carried</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {excluded.map((l, i) => (
+                <TableRow key={`x-${l.type}-${l.bookingId}-${i}`} className="text-muted-foreground" data-testid={`row-statement-excluded-${l.bookingId}`}>
+                  <TableCell>
+                    {[l.clientName, l.haysRef].filter(Boolean).join(" · ") || "–"}
+                    {l.type === "upsell" ? ` · Upsell${l.upsellType ? ` (${l.upsellType})` : ""}` : ""}
+                  </TableCell>
+                  <TableCell>{formatLondonDate(l.type === "upsell" ? l.addedAt : l.dateCreated)}</TableCell>
+                  <TableCell>{l.reason === "lost" ? "Lost – not counted" : "Cancelled – not counted"}</TableCell>
+                  <TableCell className="text-right line-through">{formatMoney(l.net)}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
+      )}
     </div>
   );
+}
+
+function formatDate(value: string | null): string {
+  if (!value) return "–";
+  const d = new Date(value);
+  return Number.isNaN(d.getTime()) ? "–" : d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 }
 
 export function StatementBody({ result, isLoading, isError }: { result: StatementResult | undefined; isLoading: boolean; isError: boolean }) {

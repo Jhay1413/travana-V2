@@ -2,6 +2,7 @@ import { Request, Response } from "express";
 import { clientFileService } from "./client-file.service";
 import { successResponse } from "../../utils/response";
 import { getScope } from "../../utils/scope";
+import type { UpdateFileBody } from "./client-file.validator";
 
 export const clientFileController = {
   async list(req: Request, res: Response) {
@@ -22,6 +23,23 @@ export const clientFileController = {
       getScope(req),
     );
     return successResponse(res, row, "File uploaded", 201);
+  },
+
+  async uploadToBooking(req: Request, res: Response) {
+    const files = Array.isArray(req.files) ? req.files : [];
+    const data = await clientFileService.uploadToBooking(
+      req.params.clientId as string,
+      req.params.bookingId as string,
+      files,
+      (req.body as { section?: unknown } | undefined)?.section,
+      getScope(req),
+    );
+    return successResponse(res, data, "Files uploaded", 201);
+  },
+
+  async update(req: Request, res: Response) {
+    const data = await clientFileService.updateFile(req.params.id as string, req.body as UpdateFileBody, getScope(req));
+    return successResponse(res, data, "File updated");
   },
 
   async download(req: Request, res: Response) {

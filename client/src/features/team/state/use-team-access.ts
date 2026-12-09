@@ -11,7 +11,7 @@ import { INVITABLE_ROLES, type BranchOption, type ValidationContext } from "../l
 export function useTeamAccess() {
   const { orgRole, can } = useRole();
   const { data: currentUser } = useCurrentUser();
-  const { data: members = [], isLoading: membersLoading } = useOrgMembers();
+  const { data: members = [], isLoading: membersLoading, error: membersError } = useOrgMembers();
   const { data: branches = [] } = useBranches();
   const { data: pending = [] } = usePendingInvites();
 
@@ -55,6 +55,7 @@ export function useTeamAccess() {
     allowed,
     members,
     membersLoading,
+    membersError,
     branchOptions,
     lockedBranchId,
     allowedRoles,

@@ -353,6 +353,18 @@ describe("inviteService resend / revoke audit", () => {
     });
   });
 
+  it("keeps the invitee's name in the revoke audit when known", async () => {
+    vi.mocked(inviteRepository.findById).mockResolvedValue({ id: "u5", orgId: "o1", inviteToken: "t", email: "a@b.com", firstName: "Ann", lastName: "Lee" } as never);
+    vi.mocked(inviteRepository.findOwnedHomeworkerBranch).mockResolvedValue(null);
+
+    await inviteService.revoke("u5", ADMIN);
+
+    expect(organizationAuditService.record).toHaveBeenCalledWith({
+      actor: REQUEST_ACTOR, action: "invite.revoke", orgId: "o1", targetUserId: null,
+      metadata: { revokedUserId: "u5", email: "a@b.com", firstName: "Ann", lastName: "Lee" },
+    });
+  });
+
   it("does not audit a failed revoke", async () => {
     vi.mocked(inviteRepository.findById).mockResolvedValue({ id: "u5", orgId: "o1", inviteToken: null } as never);
     await expect(inviteService.revoke("u5", ADMIN)).rejects.toMatchObject({ statusCode: 400 });

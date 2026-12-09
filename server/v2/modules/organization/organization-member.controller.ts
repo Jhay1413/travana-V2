@@ -2,14 +2,17 @@ import { Request, Response } from 'express';
 import { asyncHandler } from '../../utils/async-handler';
 import { successResponse } from '../../utils/response';
 import { AppError } from '../../utils/error-handler';
+import { NO_ORGANISATION_CODE } from '../../utils/no-organisation';
 import { getRequestActor } from '../../utils/request-actor';
 import { orgMemberService } from './organization-member.service';
 import { organizationMemberRemovalService } from './organization-member-removal.service';
 import { organizationSeatService } from './organization-seat.service';
+import { organizationTeamService, DEFAULT_TEAM_HISTORY_LIMIT } from './organization-team.service';
+import { getScope } from '../../utils/scope';
 import type { MemberProfilePatch } from './organization.types';
 
 function requireOrgId(req: Request): string {
-  if (!req.orgId) throw new AppError('No organisation context', 403);
+  if (!req.orgId) throw new AppError('No organisation context', 403, true, NO_ORGANISATION_CODE);
   return req.orgId;
 }
 
@@ -21,6 +24,25 @@ function userIdParam(req: Request): string {
 export const orgMemberController = {
   list: asyncHandler(async (req: Request, res: Response) => {
     const data = await orgMemberService.list(requireOrgId(req));
+    successResponse(res, data);
+  }),
+
+  teamOverview: asyncHandler(async (req: Request, res: Response) => {
+    const scope = getScope(req);
+    const data = await organizationTeamService.getOverview({
+      orgId: requireOrgId(req),
+      orgRole: scope.orgRole,
+      branchId: scope.branchId,
+      branchType: scope.branchType,
+    });
+    successResponse(res, data);
+  }),
+
+  // validate() does not replace req.query, so the (already validated) limit is read here.
+  teamHistory: asyncHandler(async (req: Request, res: Response) => {
+    const raw = req.query.limit;
+    const limit = typeof raw === 'string' ? Number(raw) : DEFAULT_TEAM_HISTORY_LIMIT;
+    const data = await organizationTeamService.getHistory(requireOrgId(req), limit);
     successResponse(res, data);
   }),
 

@@ -512,6 +512,34 @@
       "when": 1796381998867,
       "tag": "0072_perpetual_young_avengers",
       "breakpoints": true
+    },
+    {
+      "idx": 73,
+      "version": "7",
+      "when": 1796696735383,
+      "tag": "0073_clean_ben_urich",
+      "breakpoints": true
+    },
+    {
+      "idx": 74,
+      "version": "7",
+      "when": 1796707998612,
+      "tag": "0074_boring_scarecrow",
+      "breakpoints": true
+    },
+    {
+      "idx": 75,
+      "version": "7",
+      "when": 1796792285933,
+      "tag": "0075_puzzling_dragon_man",
+      "breakpoints": true
+    },
+    {
+      "idx": 76,
+      "version": "7",
+      "when": 1796798642023,
+      "tag": "0076_soft_malcolm_colcord",
+      "breakpoints": true
     }
   ]
 }

@@ -18,6 +18,8 @@ export const PORTAL_ENDPOINTS = {
   /** The public share page records a share here (the same call the public quote page makes). */
   bookings: "/api/v2/portal/bookings",
   booking: (id: string) => `/api/v2/portal/bookings/${encodeURIComponent(id)}`,
+  /** The booking checklist: passports, tickets, check in, pick up and ready to travel, as the server derives them. */
+  bookingChecklist: (id: string) => `/api/v2/portal/bookings/${encodeURIComponent(id)}/checklist`,
   /** "My documents": the files on the customer's profile (optional `?bookingId=`), and one file's short-lived download link. */
   documents: "/api/v2/portal/documents",
   documentDownload: (id: string) => `/api/v2/portal/documents/${encodeURIComponent(id)}/download`,

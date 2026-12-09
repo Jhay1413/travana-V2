@@ -362,6 +362,7 @@ export interface QuoteAccommodation {
   commission: string | null;
   accomodation_id: string | null;
   quote_id: string | null;
+  star_rating?: number | null;
 }
 
 export interface QuoteTransfer {
@@ -533,6 +534,8 @@ export interface EnrichedQuoteCruise extends QuoteCruise {
 }
 
 export interface EnrichedQuote extends Quote {
+  /** The booking this quote's deal already has (live, lost or cancelled), or null. Drives the info banner and the convert prompt. */
+  deal_booking?: import("@/features/quote/lib/deal-booking").DealBooking | null;
   /** False when the deal is readable but belongs to another shop (writes would be refused with 403). Absent = editable. */
   can_edit?: boolean;
   // Backend-computed customer total = sales_price − discounts + service_charge + extras not included in the package.
@@ -664,6 +667,7 @@ export interface AccommodationRelationData {
   check_in_date_time?: string;
   is_included_in_package?: boolean;
   is_primary?: boolean;
+  star_rating?: number | null;
   room_type?: string;
   stay_type?: string;
   booking_ref?: string;

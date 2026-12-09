@@ -24,6 +24,8 @@ vi.mock("./quote.repository", () => ({
     upsertFlightByType: vi.fn(),
     replaceConnectingLegs: vi.fn(),
     upsertPrimaryAccommodation: vi.fn(),
+    deleteFlightsByType: vi.fn(),
+    deletePrimaryAccommodation: vi.fn(),
     replaceTransfers: vi.fn(),
     replaceCarHires: vi.fn(),
     replaceAttractionTickets: vi.fn(),
@@ -62,6 +64,7 @@ vi.mock("../tour-operator/org-tour-operator.repository", () => ({
 vi.mock("../transaction/transaction.repository", () => ({
   transactionRepository: { findById: vi.fn(), update: vi.fn(), create: vi.fn() },
 }));
+vi.mock("../booking/booking.repository", () => ({ bookingRepository: { findByTransactionId: vi.fn() } }));
 vi.mock("./quote-image.repository", () => ({ quoteImageRepository: { addImages: vi.fn(), getByQuoteId: vi.fn() } }));
 vi.mock("../notification/push-notification.service", () => ({ pushNotificationService: { sendToOrg: vi.fn() } }));
 vi.mock("../tag/tag.service", () => ({ tagService: { addQuoteTags: vi.fn(), updateQuoteTags: vi.fn(), detachQuoteTag: vi.fn() } }));
@@ -83,6 +86,7 @@ import { taskService } from "../task/task.service";
 import { enquiryTableRepository } from "../enquiry/enquiry.repository";
 import { orgTourOperatorRepository } from "../tour-operator/org-tour-operator.repository";
 import { tagService } from "../tag/tag.service";
+import { bookingRepository } from "../booking/booking.repository";
 
 const TRUSTED = { orgId: null } as const;
 
@@ -99,6 +103,32 @@ beforeEach(() => {
   vi.mocked(newQuoteRepository.countActiveSiblings).mockResolvedValue(0 as never);
   // Default: the deal has no main quote yet.
   vi.mocked(newQuoteRepository.findCurrentPrimary).mockResolvedValue(undefined as never);
+});
+
+describe("newQuoteService.getQuoteWithDetails - deal_booking (the deal already has a booking)", () => {
+  const base = { id: "q1", transaction_id: "t1", sales_price: "1", adult: 1, child: 0 };
+
+  it("is null when the deal has no booking", async () => {
+    vi.mocked(newQuoteRepository.findWithDetails).mockResolvedValue(base as never);
+    vi.mocked(bookingRepository.findByTransactionId).mockResolvedValue(undefined as never);
+    expect((await newQuoteService.getQuoteWithDetails("q1", TRUSTED)).deal_booking).toBeNull();
+  });
+
+  it("carries the booking's id, reference and status, and says when another quote was the one converted", async () => {
+    vi.mocked(newQuoteRepository.findWithDetails).mockResolvedValue(base as never);
+    vi.mocked(bookingRepository.findByTransactionId).mockResolvedValue({
+      id: "b1", hays_ref: "HAY-1234567", supplier_ref: "S1", booking_status: "LOST", is_active: true, quote_id: "other",
+    } as never);
+    expect((await newQuoteService.getQuoteWithDetails("q1", TRUSTED)).deal_booking).toEqual({
+      id: "b1", hays_ref: "HAY-1234567", supplier_ref: "S1", booking_status: "LOST", is_active: true, from_this_quote: false,
+    });
+  });
+
+  it("a cancelled (not active) booking still counts as an existing booking", async () => {
+    vi.mocked(newQuoteRepository.findWithDetails).mockResolvedValue(base as never);
+    vi.mocked(bookingRepository.findByTransactionId).mockResolvedValue({ id: "b1", hays_ref: "H", supplier_ref: "S", booking_status: null, is_active: false, quote_id: "q1" } as never);
+    expect((await newQuoteService.getQuoteWithDetails("q1", TRUSTED)).deal_booking).toMatchObject({ is_active: false, from_this_quote: true });
+  });
 });
 
 describe("newQuoteService.getQuoteWithDetails — price math", () => {
@@ -1530,5 +1560,72 @@ describe("newQuoteService.sendPortalPush: only the deal's own agency is notified
     vi.mocked(newQuoteRepository.findTitleAndPortalVisibilityById).mockResolvedValue({ title: "Deal A", show_on_portal: true, agencyName: "Agency A", orgId: "org-a" } as never);
     await expect(newQuoteService.sendPortalPush("q1", TRUSTED)).rejects.toThrow("push service down");
     await expect(newQuoteService.sendPortalPush("q1", TRUSTED)).resolves.toBe(1);
+  });
+});
+
+describe("newQuoteService.updateQuote - hidden sections (null = delete, absent = untouched)", () => {
+  beforeEach(() => {
+    vi.mocked(newQuoteRepository.findById).mockResolvedValue({ id: "q1", transaction_id: "t1", quote_status: "quoted", isFreeQuote: false } as never);
+    vi.mocked(newQuoteRepository.findWithDetails).mockResolvedValue({ id: "q1" } as never);
+  });
+
+  it("explicit null outboundFlight and inboundFlight delete every flight row of that direction", async () => {
+    await newQuoteService.updateQuote("q1", { outboundFlight: null, inboundFlight: null } as never, TRUSTED);
+    expect(newQuoteRepository.deleteFlightsByType).toHaveBeenCalledWith("q1", "outbound");
+    expect(newQuoteRepository.deleteFlightsByType).toHaveBeenCalledWith("q1", "inbound");
+    expect(newQuoteRepository.upsertFlightByType).not.toHaveBeenCalled();
+    expect(newQuoteRepository.replaceConnectingLegs).not.toHaveBeenCalled();
+  });
+
+  it("empty connecting-leg arrays (and null) delete the connecting legs", async () => {
+    await newQuoteService.updateQuote("q1", { outboundConnectingLegs: [], inboundConnectingLegs: null } as never, TRUSTED);
+    expect(newQuoteRepository.replaceConnectingLegs).toHaveBeenCalledWith("q1", "outbound", []);
+    expect(newQuoteRepository.replaceConnectingLegs).toHaveBeenCalledWith("q1", "inbound", []);
+  });
+
+  it("explicit null primaryAccommodation deletes the primary accommodation only", async () => {
+    await newQuoteService.updateQuote("q1", { primaryAccommodation: null } as never, TRUSTED);
+    expect(newQuoteRepository.deletePrimaryAccommodation).toHaveBeenCalledWith("q1");
+    expect(newQuoteRepository.upsertPrimaryAccommodation).not.toHaveBeenCalled();
+    expect(newQuoteRepository.replaceExtraAccommodations).not.toHaveBeenCalled();
+  });
+
+  it("absent keys leave flights, legs and accommodation untouched", async () => {
+    await newQuoteService.updateQuote("q1", { title: "x" } as never, TRUSTED);
+    expect(newQuoteRepository.deleteFlightsByType).not.toHaveBeenCalled();
+    expect(newQuoteRepository.deletePrimaryAccommodation).not.toHaveBeenCalled();
+    expect(newQuoteRepository.upsertFlightByType).not.toHaveBeenCalled();
+    expect(newQuoteRepository.replaceConnectingLegs).not.toHaveBeenCalled();
+    expect(newQuoteRepository.upsertPrimaryAccommodation).not.toHaveBeenCalled();
+  });
+
+  it("one-way: an outbound flight with no inbound key saves only the outbound row", async () => {
+    await newQuoteService.updateQuote("q1", { outboundFlight: { flight_number: "BA1" } } as never, TRUSTED);
+    expect(newQuoteRepository.upsertFlightByType).toHaveBeenCalledTimes(1);
+    expect(newQuoteRepository.upsertFlightByType).toHaveBeenCalledWith("q1", "outbound", { flight_number: "BA1" }, 0);
+    expect(newQuoteRepository.deleteFlightsByType).not.toHaveBeenCalled();
+  });
+
+  it("persists star_rating on the primary accommodation", async () => {
+    await newQuoteService.updateQuote("q1", { primaryAccommodation: { accomodation_id: "a1", star_rating: 4 } } as never, TRUSTED);
+    expect(newQuoteRepository.upsertPrimaryAccommodation).toHaveBeenCalledWith("q1", { accomodation_id: "a1", star_rating: 4 });
+  });
+
+  it("rejects an out-of-range star_rating (400) before any write", async () => {
+    await expect(newQuoteService.updateQuote("q1", { primaryAccommodation: { star_rating: 6 } } as never, TRUSTED)).rejects.toMatchObject({ statusCode: 400 });
+    expect(newQuoteRepository.upsertPrimaryAccommodation).not.toHaveBeenCalled();
+  });
+
+  it("accepts num_of_nights 0 (Flight Only)", async () => {
+    vi.mocked(newQuoteRepository.update).mockResolvedValue({ id: "q1", transaction_id: "t1" } as never);
+    await newQuoteService.updateQuote("q1", { num_of_nights: 0 } as never, TRUSTED);
+    expect(vi.mocked(newQuoteRepository.update).mock.calls[0][1]).toMatchObject({ num_of_nights: 0 });
+  });
+});
+
+describe("newQuoteService.updateQuote - extra accommodation star_rating", () => {
+  it("rejects an out-of-range star_rating on an extra accommodation (400) before any write", async () => {
+    await expect(newQuoteService.updateQuote("q1", { extraAccommodations: [{ star_rating: 9 }] } as never, TRUSTED)).rejects.toMatchObject({ statusCode: 400 });
+    expect(newQuoteRepository.replaceExtraAccommodations).not.toHaveBeenCalled();
   });
 });

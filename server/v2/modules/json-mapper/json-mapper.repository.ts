@@ -1,6 +1,6 @@
 import { db } from '../../config/database';
 import { country, destination, resorts, accomodation_list, board_basis, tour_operator, airport, room_type, lodges, park } from '@shared/schema';
-import { ilike, and, eq, sql, type SQL } from 'drizzle-orm';
+import { ilike, and, eq, inArray, sql, type SQL } from 'drizzle-orm';
 import { AppError } from '../../utils/error-handler';
 
 // ILIKE treats %, _ and \ as pattern syntax; escape them so a name like
@@ -23,9 +23,22 @@ async function exactThenContains<T>(run: (pattern: string) => Promise<T[]>, name
 }
 
 export const jsonMapperRepository = {
-  async findCountryByName(name: string) {
-    if (!name) return null;
-    return exactThenContains((p) => db.select().from(country).where(ilike(country.country_name, p)).limit(1), name);
+  // Exact (case-insensitive) match only: a substring match is wrong for countries
+  // ("Oman" would hit "Romania"). Candidates are in priority order (canonical
+  // name first, then aliases); the first candidate that has a row wins.
+  async findCountryByNames(names: string[]) {
+    const candidates = names.map((n) => n.trim().toLowerCase()).filter((n) => n.length > 0);
+    if (candidates.length === 0) return null;
+    const rows = await db
+      .select()
+      .from(country)
+      .where(inArray(sql`lower(trim(${country.country_name}))`, candidates))
+      .orderBy(country.id);
+    for (const candidate of candidates) {
+      const hit = rows.find((r) => r.country_name.trim().toLowerCase() === candidate);
+      if (hit) return hit;
+    }
+    return null;
   },
 
   async findDestinationByName(name: string, countryId?: string) {

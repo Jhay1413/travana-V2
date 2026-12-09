@@ -16,14 +16,12 @@ import type { Page } from "@playwright/test";
 import { addDaysToKey, londonDayKey } from "../../client/src/lib/london-day";
 import { apiCreateClient, dataOf, openActionsMenu, openHoliday, signIn } from "../helpers/deals";
 import { expect, expectToast, test } from "../helpers/fixtures";
-import { londonAt, pinLondonHelpers } from "../helpers/london";
+import { londonAt } from "../helpers/london";
 import { bookedDeal, boardWorld, enquiryDeal, quoteDeal } from "../helpers/pipeline";
 import { queryRows, seedQuoteTask } from "../helpers/seed";
 import { shopsWorld } from "../helpers/shops";
 import { chooseOption, chooseSearchable, dismissNotificationsPanel } from "../helpers/ui";
 import { apiCreateTask, dbTask, expectStatus, workWorld } from "../helpers/work";
-
-pinLondonHelpers("day", "dateTime");
 
 const HOUR = 3600_000;
 const OTHER_SHOP = "This deal belongs to another shop";

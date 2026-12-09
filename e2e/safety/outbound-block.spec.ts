@@ -18,13 +18,13 @@ const root = fileURLToPath(new URL("../..", import.meta.url));
  * for real inside the server) ends as a failed row with no connection attempt.
  */
 test.describe("outbound block", () => {
-  test("the running server loaded the outbound block before the app, and the log has no refused connections", async () => {
+  test("the running server loaded the outbound block before the app, and the log has no refused connections", { tag: "@smoke" }, async () => {
     const serverLog = readFileSync(path.join(root, "test-results", "e2e-server.log"), "utf8");
     expect(serverLog).toContain("[e2e outbound block] active: only loopback connections are allowed");
     expect(readOutboundAttempts(OUTBOUND_LOG)).toEqual([]);
   });
 
-  test("the canary connection made by the server at start-up was refused (the block really bites)", async () => {
+  test("the canary connection made by the server at start-up was refused (the block really bites)", { tag: "@smoke" }, async () => {
     // The preload writes this after trying to reach 203.0.113.1 from inside the server process.
     await expect.poll(() => existsSync(CANARY_FILE), { timeout: 15_000 }).toBe(true);
     const canary = JSON.parse(readFileSync(CANARY_FILE, "utf8")) as { refused: boolean; code: string };
@@ -34,11 +34,11 @@ test.describe("outbound block", () => {
     expect(readOutboundAttempts(BROWSER_LOG)).toEqual([]);
   });
 
-  test("no SendSeven, WhatsApp or mailbox settings exist anywhere in the test database", async () => {
+  test("no SendSeven, WhatsApp or mailbox settings exist anywhere in the test database", { tag: "@smoke" }, async () => {
     expect(await countMessagingConfigRows()).toEqual({ sendseven_integrations: 0, org_whatsapp_settings: 0, email_accounts: 0, facebook_pages: 0 });
   });
 
-  test("a booking conversion's SMS trigger runs in the server, is NOT delivered, and makes no outbound connection", async ({ page }) => {
+  test("a booking conversion's SMS trigger runs in the server, is NOT delivered, and makes no outbound connection", { tag: "@smoke" }, async ({ page }) => {
     const agency = await seedDealsAgency();
     const userId = await signIn(page, agency.agentEmail);
 

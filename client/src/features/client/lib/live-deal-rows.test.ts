@@ -147,3 +147,30 @@ describe("groupDealRows", () => {
     expect(g.lost.map((r) => r.id)).toEqual(["lost"]);
   });
 });
+
+describe("Hotel Only / Flight Only rail rows", () => {
+  it("gives a Hotel Only quote the HOTEL badge and 'Hotel only' in place of the airport code", () => {
+    const [r] = buildQuoteRows([quote({ id: "h", holiday_type_name: "Hotel Only", departing_airport_code: "MAN", travel_date: "2026-12-21", num_of_nights: 1 })], new Set());
+    expect(r.badgeText).toBe("HOTEL");
+    expect(r.dateLine).toBe("Hotel only · 21/12/2026 → 22/12/2026");
+  });
+
+  it("gives a Flight Only quote the FLIGHT badge and 'Flight only'", () => {
+    const [r] = buildQuoteRows([quote({ id: "f", holiday_type_name: "Flight Only", travel_date: "2026-12-21", num_of_nights: 7 })], new Set());
+    expect(r.badgeText).toBe("FLIGHT");
+    expect(r.dateLine).toBe("Flight only · 21/12/2026 → 28/12/2026");
+  });
+
+  it("does the same for bookings", () => {
+    const [h] = buildBookingRows([{ id: "b", sales_price: "1", holiday_type_name: "Hotel Only", travel_date: "2026-12-21", num_of_nights: 1 } as unknown as HolidayBooking]);
+    expect(h).toMatchObject({ badgeText: "HOTEL", dateLine: "Hotel only · 21/12/2026 → 22/12/2026" });
+  });
+
+  it("leaves package, hot tub and unknown types exactly as before (no badge, airport code first)", () => {
+    for (const holiday_type_name of ["Package Holiday", "Hot Tub Break", "Something new", undefined]) {
+      const [r] = buildQuoteRows([quote({ id: "p", holiday_type_name, departing_airport_code: "MAN", travel_date: "2026-12-21", num_of_nights: 7 })], new Set());
+      expect(r.badgeText).toBeUndefined();
+      expect(r.dateLine).toBe("MAN · 21/12/2026 → 28/12/2026");
+    }
+  });
+});

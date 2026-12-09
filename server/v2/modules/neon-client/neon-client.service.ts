@@ -12,6 +12,7 @@ import type { Scope } from '../../utils/scope';
 import { stripOwnershipFields } from '../../utils/ownership-fields';
 import { branchRepository } from '../branch/branch.repository';
 import { fireAutoTriggerForClient } from '../sms/sms.service';
+import { bookingChecklistSync, staffActor } from '../booking-checklist/booking-checklist-sync.service';
 import { isPhoneChanged, isValidPhoneNumber, PHONE_ERROR_MESSAGE, withNormalizedPhone } from '@shared/phone';
 import { stripSystemManagedFields, assertValidReferrer } from './neon-client.guards';
 import bcrypt from 'bcryptjs';
@@ -104,6 +105,10 @@ export const neonClientService = {
     const safe = await stripOwnershipFields(clean, scope, async (b, o) => !!(await branchRepository.findById(b, o)));
     const client = await neonClientRepository.update(id, safe, scope);
     if (!client) throw new AppError('Client not found', 404);
+    // A new title, name or date of birth can change whether passport details are complete (best effort).
+    if (['title', 'firstName', 'surename', 'DOB'].some((k) => k in safe)) {
+      await bookingChecklistSync.syncClient(id, await staffActor(scope));
+    }
     return client;
   },
 
@@ -192,7 +197,10 @@ export const neonClientService = {
       throw new AppError('Clients must belong to the same organization', 400);
     }
 
-    return clientRepository.mergeAtomic(source, target, scope.userId);
+    const merged = await clientRepository.mergeAtomic(source, target, scope.userId);
+    // The target now owns the source's bookings and passengers (best effort).
+    await bookingChecklistSync.syncClient(targetId, await staffActor(scope));
+    return merged;
   },
 
   async listDuplicatePhoneGroups(

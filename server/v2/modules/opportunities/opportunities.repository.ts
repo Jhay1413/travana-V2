@@ -1,4 +1,5 @@
 import { db } from '../../config/database';
+import { notTestDealCond } from "../../utils/live-booking";
 import { enquiry_table, quote, booking, transaction, clientTable, user, branchMembers } from '@shared/schema';
 import { eq, and, sql, ilike, or, gte, lte, count, isNull, type SQL } from 'drizzle-orm';
 import type { Scope } from '../../utils/scope';
@@ -51,7 +52,7 @@ export const opportunitiesRepository = {
   async findEnquiries(filters: OpportunityFilters) {
     const { page, limit, status, search, dateRange, agentId, sortBy = 'newest', scope } = filters;
     const offset = (page - 1) * limit;
-    const conditions: any[] = [isNull(enquiry_table.deleted_at), eq(transaction.is_active, true), eq(transaction.is_test, false), ...buildOpportunityScopeConds(scope)];
+    const conditions: any[] = [isNull(enquiry_table.deleted_at), eq(transaction.is_active, true), notTestDealCond(), ...buildOpportunityScopeConds(scope)];
     if (status && status !== 'all') conditions.push(sql`${enquiry_table.status} = ${status}`);
     if (agentId && agentId !== 'all') conditions.push(eq(transaction.user_id, agentId));
     if (dateRange && dateRange !== 'all-time') conditions.push(...buildDateConditions(enquiry_table.date_created, dateRange));
@@ -66,7 +67,7 @@ export const opportunitiesRepository = {
   async findQuotes(filters: OpportunityFilters) {
     const { page, limit, status, search, dateRange, agentId, sortBy = 'newest', scope } = filters;
     const offset = (page - 1) * limit;
-    const conditions: any[] = [eq(transaction.is_active, true), eq(transaction.is_test, false), eq(quote.isFreeQuote, false), isNull(quote.deleted_at), ...buildOpportunityScopeConds(scope)];
+    const conditions: any[] = [eq(transaction.is_active, true), notTestDealCond(), eq(quote.isFreeQuote, false), isNull(quote.deleted_at), ...buildOpportunityScopeConds(scope)];
     if (status && status !== 'all') conditions.push(sql`${quote.quote_status} = ${status}`);
     if (agentId && agentId !== 'all') conditions.push(eq(transaction.user_id, agentId));
     if (dateRange && dateRange !== 'all-time') conditions.push(...buildDateConditions(quote.date_created, dateRange));
@@ -81,7 +82,7 @@ export const opportunitiesRepository = {
   async findBookings(filters: OpportunityFilters) {
     const { page, limit, status, search, dateRange, agentId, sortBy = 'newest', scope } = filters;
     const offset = (page - 1) * limit;
-    const conditions: any[] = [eq(transaction.is_active, true), eq(transaction.is_test, false), ...buildOpportunityScopeConds(scope)];
+    const conditions: any[] = [eq(transaction.is_active, true), notTestDealCond(), ...buildOpportunityScopeConds(scope)];
     if (status && status !== 'all') conditions.push(sql`${booking.booking_status} = ${status}`);
     if (agentId && agentId !== 'all') conditions.push(eq(transaction.user_id, agentId));
     if (dateRange && dateRange !== 'all-time') conditions.push(...buildDateConditions(booking.date_created, dateRange));

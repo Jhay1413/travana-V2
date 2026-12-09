@@ -1,6 +1,6 @@
 import { db } from "../../config/database";
 import { clientFiles, user, booking, quote, enquiry_table, transaction, InsertClientFile, ClientFile } from "@shared/schema";
-import { and, eq, desc, getTableColumns } from "drizzle-orm";
+import { and, eq, desc, getTableColumns, inArray, sql } from "drizzle-orm";
 
 export type ClientFileWithUploader = ClientFile & { uploadedByName: string | null };
 
@@ -36,6 +36,27 @@ export const clientFileRepository = {
   async create(data: InsertClientFile): Promise<ClientFile> {
     const [row] = await db.insert(clientFiles).values(data).returning();
     return row;
+  },
+
+  /**
+   * Files linked to any of these bookings (allocation "booking", compared lower-cased and trimmed like the portal does),
+   * newest first. The caller keeps only rows whose client is the booking's own client.
+   */
+  async findByBookingIds(bookingIds: string[]): Promise<ClientFile[]> {
+    if (bookingIds.length === 0) return [];
+    return db
+      .select()
+      .from(clientFiles)
+      .where(and(
+        sql`lower(trim(${clientFiles.allocationType})) = 'booking'`,
+        inArray(sql`lower(trim(${clientFiles.allocationId}))`, bookingIds.map((id) => id.toLowerCase())),
+      ))
+      .orderBy(desc(clientFiles.createdAt));
+  },
+
+  async update(id: string, patch: Partial<Pick<InsertClientFile, "clientVisible" | "category">>): Promise<ClientFile | null> {
+    const [row] = await db.update(clientFiles).set(patch).where(eq(clientFiles.id, id)).returning();
+    return row ?? null;
   },
 
   async remove(id: string): Promise<void> {

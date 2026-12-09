@@ -77,7 +77,7 @@ function whatsappText(href: string | null): string {
 }
 
 test.describe("quote link: Send by WhatsApp or SMS", () => {
-  test("by WhatsApp (template path) sends exactly one template and no SMS; switching to SMS sends exactly one SMS and no further WhatsApp", async ({ page }) => {
+  test("by WhatsApp (template path) sends exactly one template and no SMS; switching to SMS sends exactly one SMS and no further WhatsApp", { tag: "@smoke" }, async ({ page }) => {
     const agency = await whatsappAgency();
     const { clientId } = await openShareDialog(page, agency);
 

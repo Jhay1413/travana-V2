@@ -7,15 +7,20 @@ import type { ListQuery, PatchCheckBody, SummaryQuery } from "./departures.valid
 
 export const departuresController = {
   list: asyncHandler(async (req: Request, res: Response) => {
-    const { from, to } = req.query as unknown as ListQuery;
-    const data = await departuresService.list(getScope(req), from, to);
+    const { from, to, branchId, limit } = req.query as unknown as ListQuery;
+    const data = await departuresService.list(getScope(req), from, to, undefined, branchId, limit === undefined ? undefined : Number(limit));
     return successResponse(res, data, "Departures retrieved successfully");
   }),
 
   summary: asyncHandler(async (req: Request, res: Response) => {
     // validate() does not write parsed values back, so convert here.
-    const { days } = req.query as unknown as SummaryQuery;
-    const data = await departuresService.summary(getScope(req), days === undefined ? undefined : Number(days));
+    const { days, branchId } = req.query as unknown as SummaryQuery;
+    const data = await departuresService.summary(
+      getScope(req),
+      days === undefined ? undefined : Number(days),
+      undefined,
+      branchId,
+    );
     return successResponse(res, data, "Departure summary retrieved successfully");
   }),
 

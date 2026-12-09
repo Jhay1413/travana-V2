@@ -3,6 +3,7 @@ import { ukAddDays, ukDateString } from "../../utils/london-dates";
 
 const DAY_MS = 86_400_000;
 const MAX_SPAN_DAYS = 400;
+const MAX_LIMIT = 50;
 const YMD = /^\d{4}-\d{2}-\d{2}$/;
 
 /** A real calendar date written YYYY-MM-DD (rejects 2026-02-30). */
@@ -33,8 +34,19 @@ function addLoneBoundIssues(q: { from?: string; to?: string }, ctx: z.Refinement
   }
 }
 
+const branchId = z.string().uuid("branchId must be a valid id").optional();
+
 export const listQuery = z
-  .object({ from: ymd.optional(), to: ymd.optional() })
+  .object({
+    from: ymd.optional(),
+    to: ymd.optional(),
+    branchId,
+    limit: z
+      .string()
+      .regex(/^\d{1,3}$/, "limit must be a whole number")
+      .refine((v) => Number(v) >= 1 && Number(v) <= MAX_LIMIT, `limit must be between 1 and ${MAX_LIMIT}`)
+      .optional(),
+  })
   .strict()
   .superRefine((q, ctx) => {
     addLoneBoundIssues(q, ctx, new Date());
@@ -55,6 +67,7 @@ export const summaryValidator = z.object({
       .regex(/^\d{1,3}$/, "days must be a whole number")
       .refine((v) => Number(v) >= 1 && Number(v) <= MAX_SPAN_DAYS, `days must be between 1 and ${MAX_SPAN_DAYS}`)
       .optional(),
+    branchId,
   }).strict(),
 });
 

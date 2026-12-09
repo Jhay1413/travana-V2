@@ -28,7 +28,7 @@ async function seedNoteAndTask(page: import("@playwright/test").Page, o: ShopsWo
 }
 
 test.describe("write scope on the remaining deal writes", () => {
-  test("a shop-1 agent gets 403 on quote portal / featured, booking tags and upsells, enquiry writes, and deal notes and tasks of shop 2", async ({ page }) => {
+  test("a shop-1 agent gets 403 on quote portal / featured, booking tags and upsells, enquiry writes, and deal notes and tasks of shop 2", { tag: "@smoke" }, async ({ page }) => {
     const o = await shopsWorld(page);
     const seeded = await seedNoteAndTask(page, o);
     // A booking upsell by shop 2's own agent, to try to edit and delete.

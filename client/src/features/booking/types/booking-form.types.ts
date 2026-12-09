@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { FormImageItem } from "@/features/quote/lib/form-images";
 import type { SharedHolidayFormValues } from "@/features/quote/types/quote-form.types";
+import type { BookingSectionKey } from "@/features/booking/lib/booking-form-sections";
 
 export const flightLegSchema = z.object({
   departAirportId: z.string().default(""),
@@ -42,6 +43,10 @@ export const bookingFormSchema = z.object({
   checkInDate: z.string().default(""),
   checkInTime: z.string().default(""),
   roomType: z.string().default(""),
+  // Hotel Only: 1-5 star rating of the primary hotel ("" = not set).
+  starRating: z.string().default(""),
+  // Client-only: the Flight add-on in Extras is on (Hotel Only). Never sent to the API.
+  flightExtra: z.boolean().default(false),
 
   outboundDepartAirportId: z.string().default(""),
   outboundArriveAirportId: z.string().default(""),
@@ -247,6 +252,8 @@ export const defaultBookingFormValues: BookingFormValues = {
   // object it merges over these defaults, so it always wins over "15:00".
   checkInTime: "15:00",
   roomType: "",
+  starRating: "",
+  flightExtra: false,
   outboundDepartAirportId: "",
   outboundArriveAirportId: "",
   outboundDepartDate: "",
@@ -315,6 +322,10 @@ export interface BookingRHFFormProps {
   title?: string;
   /** Muted line under the heading. */
   subtitle?: string;
+  /** True when editing a saved booking: changing the holiday type may ask for confirmation first. */
+  isExisting?: boolean;
+  /** Section to open scrolled to, e.g. "extras". Defaults to the top. */
+  initialSection?: BookingSectionKey;
 }
 
 export interface BookingCreateDialogProps {
@@ -331,4 +342,6 @@ export interface BookingUpdateDialogProps {
   onOpenChange: (open: boolean) => void;
   onSuccess?: () => void;
   clientId?: string;
+  /** Section to open scrolled to, e.g. "extras". Defaults to the top. */
+  initialSection?: BookingSectionKey;
 }

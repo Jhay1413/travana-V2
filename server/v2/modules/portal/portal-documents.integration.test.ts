@@ -11,6 +11,7 @@ vi.mock("../client/client-file.service", () => ({
   },
 }));
 
+import { eq } from "drizzle-orm";
 import { db } from "../../config/database";
 import { clientFiles, enquiry_table, noteAttachments, notes } from "@shared/schema";
 import { truncateAll, makeOrg, makeUser, makeClient, makeTransaction, makeBooking, makeQuote, makePackageType } from "../../test/factories";
@@ -192,5 +193,32 @@ describe("in-app viewing follows exactly the same visibility as the download", (
     const bookingB = await makeBooking({ transaction_id: tB.id, title: "B's", booking_status: "BOOKED" });
     const fileB = await makeFile(customerB.id, { allocationType: "Booking", allocationId: bookingB.id });
     await expect(portalDocumentsService.getView(customerA.id, fileB.id)).rejects.toMatchObject({ statusCode: 404, message: "Document not found" });
+  });
+});
+
+describe("files marked Team only never reach the customer", () => {
+  it("a hidden file is absent from the list and the booking filter, and is a 404 on download and on view; making it visible again restores all three", async () => {
+    const t1 = await deal(customerA.id);
+    const booking = await makeBooking({ transaction_id: t1.id, title: "Rome", booking_status: "BOOKED" });
+    const shown = await makeFile(customerA.id, { allocationType: "Booking", allocationId: booking.id, category: "Tickets" });
+    const hidden = await makeFile(customerA.id, { allocationType: "Booking", allocationId: booking.id, category: "Tickets", clientVisible: false });
+
+    expect((await portalDocumentsService.list(customerA.id)).map((d) => d.id)).toEqual([shown.id]);
+    expect((await portalDocumentsService.list(customerA.id, booking.id)).map((d) => d.id)).toEqual([shown.id]);
+    await expect(portalDocumentsService.getDownload(customerA.id, hidden.id)).rejects.toMatchObject({ statusCode: 404, message: "Document not found" });
+    await expect(portalDocumentsService.getView(customerA.id, hidden.id)).rejects.toMatchObject({ statusCode: 404, message: "Document not found" });
+    expect((await portalDocumentsService.list(customerA.id))[0]).toMatchObject({ section: "tickets" });
+
+    await db.update(clientFiles).set({ clientVisible: true }).where(eq(clientFiles.id, hidden.id));
+    expect((await portalDocumentsService.list(customerA.id)).map((d) => d.id).sort()).toEqual([shown.id, hidden.id].sort());
+    expect((await portalDocumentsService.getDownload(customerA.id, hidden.id)).kind).toBe("link");
+  });
+
+  it("files that existed before the column was added (default) stay visible", async () => {
+    const t1 = await deal(customerA.id);
+    const booking = await makeBooking({ transaction_id: t1.id, title: "Rome", booking_status: "BOOKED" });
+    const legacy = await makeFile(customerA.id, { allocationType: "Booking", allocationId: booking.id });
+    expect(legacy.clientVisible).toBe(true);
+    expect((await portalDocumentsService.list(customerA.id)).map((d) => d.id)).toEqual([legacy.id]);
   });
 });

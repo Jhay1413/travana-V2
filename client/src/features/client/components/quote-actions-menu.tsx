@@ -17,6 +17,8 @@ import { useQuoteConvert, useQuoteDelete, useQuoteToFormValues } from "@/feature
 import { QuoteEditDialog } from "@/features/quote/components/quote-edit-dialog";
 import { QuoteCreateDialog } from "@/features/quote/components/quote-create-dialog";
 import { QuoteConvertDialog } from "@/features/quote/components/QuoteConvertDialog";
+import { SeparateDealDialog } from "@/features/quote/components/SeparateDealDialog";
+import { QuoteAlreadyConvertedDialog } from "@/features/quote/components/QuoteAlreadyConvertedDialog";
 import { QuoteDeleteDialog } from "@/features/quote/components/QuoteDeleteDialog";
 import { AddTaskModal } from "@/components/shared/add-task-modal";
 import { CreateTicketDialog } from "@/features/tickets";
@@ -48,6 +50,7 @@ export function QuoteActionsMenu({
   hideItems,
   copySuccessToast = "Quote copied successfully",
   editOpen,
+  editSection,
   onEditOpenChange,
   copyOpen,
   onCopyOpenChange,
@@ -76,6 +79,8 @@ export function QuoteActionsMenu({
   copySuccessToast?: string;
   /** Optional controlled dialog state, so the page can open a dialog this menu owns. */
   editOpen?: boolean;
+  /** Section the edit dialog opens at (passed to the dialog as `initialSection`). */
+  editSection?: "extras";
   onEditOpenChange?: (open: boolean) => void;
   copyOpen?: boolean;
   onCopyOpenChange?: (open: boolean) => void;
@@ -103,6 +108,8 @@ export function QuoteActionsMenu({
     convertHaysRef, setConvertHaysRef,
     convertTourRef, setConvertTourRef,
     convertToBookingMutation, confirmConvert,
+    separateDealPrompt, confirmSeparateDeal, cancelSeparateDeal,
+    alreadyConverted, closeAlreadyConverted, openConvertedBooking,
   } = useQuoteConvert(quoteId, clientId);
 
   const {
@@ -271,6 +278,7 @@ export function QuoteActionsMenu({
         quoteId={quoteId}
         open={showEditDialog}
         onOpenChange={setShowEditDialog}
+        initialSection={editSection}
         onSuccess={() => queryClient.invalidateQueries({ queryKey: ["quotes"] })}
       />
 
@@ -295,6 +303,21 @@ export function QuoteActionsMenu({
           }}
         />
       )}
+
+      <QuoteAlreadyConvertedDialog
+        open={alreadyConverted !== null}
+        haysRef={alreadyConverted?.haysRef ?? null}
+        onOpenBooking={openConvertedBooking}
+        onClose={closeAlreadyConverted}
+      />
+
+      <SeparateDealDialog
+        open={separateDealPrompt !== null}
+        existingRef={separateDealPrompt?.existingRef ?? null}
+        isPending={convertToBookingMutation.isPending}
+        onConfirm={confirmSeparateDeal}
+        onCancel={cancelSeparateDeal}
+      />
 
       <QuoteConvertDialog
         open={showConvertDialog}

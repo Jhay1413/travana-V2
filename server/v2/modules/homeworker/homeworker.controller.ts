@@ -42,7 +42,7 @@ export const homeworkerController = {
   }),
 
   update: asyncHandler(async (req: Request, res: Response) => {
-    const data = await homeworkerService.update(req.params.branchId as string, requireOrgId(req), req.body);
+    const data = await homeworkerService.update(req.params.branchId as string, requireOrgId(req), req.body, getRequestActor(req));
     successResponse(res, data, 'Homeworker updated');
   }),
 
@@ -65,7 +65,7 @@ export const homeworkerController = {
   }),
 
   archive: asyncHandler(async (req: Request, res: Response) => {
-    const data = await homeworkerService.archive(req.params.branchId as string, requireOrgId(req));
+    const data = await homeworkerService.archive(req.params.branchId as string, requireOrgId(req), getRequestActor(req));
     successResponse(res, data, 'Homeworker archived');
   }),
 };

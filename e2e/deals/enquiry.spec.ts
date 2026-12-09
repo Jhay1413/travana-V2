@@ -59,7 +59,7 @@ async function fillFullEnquiry(page: Page, title: string): Promise<FilledEnquiry
 }
 
 test.describe("enquiry drawer", () => {
-  test("a full enquiry from a client is saved with every value, shows on the client page and in the pipeline's Enquiries column", async ({
+  test("a full enquiry from a client is saved with every value, shows on the client page and in the pipeline's Enquiries column", { tag: "@smoke" }, async ({
     page,
   }) => {
     const agency = await seedDealsAgency();

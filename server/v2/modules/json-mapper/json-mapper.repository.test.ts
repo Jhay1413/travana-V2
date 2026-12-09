@@ -27,7 +27,7 @@ function primeDb(results: unknown[][]) {
       where: (clause: SQL) => {
         whereClauses.push(clause);
         const limit = async () => primedResults.shift() ?? [];
-        return { limit, orderBy: () => ({ limit }) };
+        return { limit, orderBy: () => ({ limit, then: (res: (v: unknown) => unknown, rej: (e: unknown) => unknown) => limit().then(res, rej) }) };
       },
     }),
   }));
@@ -64,6 +64,46 @@ describe("findAccommodationByName", () => {
     expect(whereClauses).toHaveLength(2);
     expect(paramsOf(whereClauses[0])).toEqual(["Cala Nova", "resort-1"]);
     expect(paramsOf(whereClauses[1])).toEqual(["%Cala Nova%", "resort-1"]);
+  });
+});
+
+describe("findCountryByNames", () => {
+  it("is exact-only: binds lower-cased candidates with no wildcards", async () => {
+    primeDb([[]]);
+    const row = await jsonMapperRepository.findCountryByNames(["Oman"]);
+    expect(row).toBeNull();
+    expect(whereClauses).toHaveLength(1);
+    expect(paramsOf(whereClauses[0])).toEqual(["oman"]);
+  });
+
+  it("generates an exact comparison: IN on lower(trim(...)), no ILIKE, no wildcard", async () => {
+    primeDb([[]]);
+    await jsonMapperRepository.findCountryByNames(["USA", "United States"]);
+    const { sql: text, params } = dialect.sqlToQuery(whereClauses[0]);
+    expect(text.toLowerCase()).not.toContain("ilike");
+    expect(text.toLowerCase()).not.toContain(" like ");
+    expect(text.toLowerCase()).toContain("lower(trim(");
+    expect(text.toLowerCase()).toContain(" in (");
+    expect(params.some((p) => typeof p === "string" && p.includes("%"))).toBe(false);
+  });
+
+  it("returns the first row in candidate priority order, not DB order", async () => {
+    primeDb([[{ id: "c-alias", country_name: "United States" }, { id: "c-canon", country_name: "USA" }]]);
+    const row = await jsonMapperRepository.findCountryByNames(["USA", "United States"]);
+    expect(row).toEqual({ id: "c-canon", country_name: "USA" });
+    expect(paramsOf(whereClauses[0])).toEqual(["usa", "united states"]);
+  });
+
+  it("falls back to an alias row when the canonical name has none", async () => {
+    primeDb([[{ id: "c-alias", country_name: "United States" }]]);
+    const row = await jsonMapperRepository.findCountryByNames(["USA", "United States"]);
+    expect(row).toEqual({ id: "c-alias", country_name: "United States" });
+  });
+
+  it("does not query for empty input", async () => {
+    primeDb([]);
+    expect(await jsonMapperRepository.findCountryByNames(["", "  "])).toBeNull();
+    expect(whereClauses).toHaveLength(0);
   });
 });
 

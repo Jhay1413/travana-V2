@@ -32,7 +32,7 @@ export default defineConfig({
     baseURL: BASE_URL,
     timezoneId: "Europe/London",
     trace: "on-first-retry",
-    video: "retain-on-failure",
+    video: "off",
     screenshot: "only-on-failure",
     actionTimeout: 15_000,
     navigationTimeout: 30_000,

@@ -93,7 +93,7 @@ describe("homeworkerRepository.getStatementTotals", () => {
     expect(render(fields.orgShare).text).toContain("(s.g - ROUND(s.g");
 
     // The scoping lives inside the scalar subqueries of the derived gross.
-    expect(gross).toContain('COALESCE("transaction"."is_test", false) = false');
+    expect(gross).toContain('"transaction"."is_test" IS NOT TRUE');
     expect(gross).toContain('"booking_table"."date_created" >=');
     expect(gross).toContain('"booking_table"."date_created" <');
     expect(render(from as SQL).params).toEqual(expect.arrayContaining(["o1", "hb1", true]));
@@ -152,7 +152,7 @@ describe("homeworkerRepository.getStatementLines", () => {
     expect(render(fields.net).text).not.toContain("booking_upsell");
     const cond = render(where as SQL).text;
     expect(cond).toContain('"transaction"."branch_id" =');
-    expect(cond).toContain('COALESCE("transaction"."is_test", false) = false');
+    expect(cond).toContain('"transaction"."is_test" IS NOT TRUE');
     expect(cond).toContain('"booking_table"."date_created" >=');
     expect(orderBy).toHaveLength(2);
   });
@@ -172,7 +172,7 @@ describe("homeworkerRepository.getStatementUpsellLines", () => {
     expect(cond.text).toContain('"booking_upsell"."added_at" <');
     expect(cond.text).toContain('"booking_upsell"."is_active" =');
     expect(cond.text).not.toContain("date_created");
-    expect(cond.text).toContain('COALESCE("transaction"."is_test", false) = false');
+    expect(cond.text).toContain('"transaction"."is_test" IS NOT TRUE');
     expect(cond.params).toEqual(expect.arrayContaining(["o1", "hb1"]));
     expect(orderBy).toHaveLength(2);
   });

@@ -50,7 +50,16 @@ export function HolidayLink({ row, current, nested = false, pills, expiryLabel, 
       )}
       data-testid={`holiday-link-${row.id}`}
     >
-      <OperatorTile name={row.operatorName ?? row.title} logoUrl={row.operatorLogoUrl} size={32} />
+      {row.badgeText ? (
+        <span
+          className="grid size-8 place-items-center rounded-[10px] bg-[#EEF2FF] text-[10px] font-semibold text-[#3730A3]"
+          data-testid="holiday-link-kind-badge"
+        >
+          {row.badgeText}
+        </span>
+      ) : (
+        <OperatorTile name={row.operatorName ?? row.title} logoUrl={row.operatorLogoUrl} size={32} />
+      )}
       <div className="min-w-0">
         {/* Title -> Copy badge (copies only) -> sales price in grey. */}
         <div className="flex min-w-0 items-center gap-1.5">

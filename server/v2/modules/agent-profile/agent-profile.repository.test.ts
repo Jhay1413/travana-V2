@@ -7,6 +7,7 @@ vi.mock("../../config/database", async () => {
 
 import { agentProfileRepository } from "./agent-profile.repository";
 import { renderOrderBy, renderWhere, resetCapture, setRows } from "../../test/capture-db";
+import { expectLiveBookingRule } from "../../test/live-booking-assertions";
 
 beforeEach(() => resetCapture());
 
@@ -18,7 +19,7 @@ const ORG_ONLY = { orgId: "o1" };
 function expectOrgFirst(index: number) {
   const { text, params } = renderWhere(index);
   expect(text.startsWith('("client_table"."org_id" = ')).toBe(true);
-  expect(text).toContain('"transaction"."is_test" = ');
+  expect(text).toMatch(/"transaction"."is_test"( = | IS NOT TRUE)/);
   expect(params[0]).toBe("o1");
 }
 
@@ -103,5 +104,24 @@ describe("user, membership and organisation reads", () => {
     expect(text).toContain('"branch_members"."org_id" = ');
     expect(text).toContain('"user"."id" = ');
     expect(params).toEqual(expect.arrayContaining(["o1", "u1"]));
+  });
+});
+
+describe("booking figures use the live-booking rule (lost / inactive / test out, NULL in, deal flag ignored)", () => {
+  it("lifetime profit, window totals, biggest deals and departures", async () => {
+    setRows([{ profit: "0", bookings: "0", sales: "0" }]);
+    await agentProfileRepository.getLifetimeProfit(SUBJECT);
+    await agentProfileRepository.getWindowTotals(SUBJECT, W);
+    await agentProfileRepository.listBiggestDeals(SUBJECT, 3);
+    await agentProfileRepository.listDepartures(SUBJECT, "2026-10-19", "2026-10-26");
+    expectLiveBookingRule(4);
+    // org first, still
+    expectOrgFirst(0);
+  });
+
+  it("quote counts keep the deal's is_active flag (quote-based figures are unchanged)", async () => {
+    setRows([{ quotesSent: "0", quotedDeals: "0" }]);
+    await agentProfileRepository.getQuoteWindowCounts(SUBJECT, W);
+    expect(renderWhere(0).text).toContain('"transaction"."is_active" = ');
   });
 });

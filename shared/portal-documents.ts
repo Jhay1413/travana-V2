@@ -1,3 +1,5 @@
+import type { BookingDocSection } from "./booking-checklist";
+
 /** What the customer portal's "My documents" endpoints return (shared so the client and the server cannot drift). */
 
 /** What the in-app viewer can show: a PDF (rendered page by page) or a picture. */
@@ -10,6 +12,8 @@ export interface PortalDocument {
   name: string;
   /** Plain label ("Passport", "Tickets"...), or null when the agent gave none. */
   category: string | null;
+  /** Which booking document section the file sits in ("other" for anything that is not one of the four). */
+  section: BookingDocSection;
   /** Short type label: "PDF", "Image", "Word document"... */
   kind: string;
   sizeBytes: number;

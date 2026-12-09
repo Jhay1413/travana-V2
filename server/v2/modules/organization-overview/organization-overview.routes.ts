@@ -5,9 +5,15 @@ import { validate } from "../../middlewares/validation.middleware";
 import {
   getStatsValidator,
   getPerformanceValidator,
-  getCompareValidator,
-  getProfitSourcesValidator,
 } from "./organization-overview.validator";
+import { organizationOverviewTeamController as team } from "./organization-overview-team.controller";
+import {
+  headlineValidator,
+  profitTrendValidator,
+  teamActivityValidator,
+  teamSalesExportValidator,
+  teamSalesValidator,
+} from "./organization-overview-team.validator";
 
 // platform_admin passes requireOrgRole, but the service fails closed (403) without an org context.
 const router = Router();
@@ -34,17 +40,38 @@ router.get(
 );
 
 router.get(
-  "/compare",
+  "/headline",
   requireOrgRole(["org_admin", "platform_admin"]),
-  validate(getCompareValidator),
-  organizationOverviewController.getCompare,
+  validate(headlineValidator),
+  team.getHeadline,
 );
 
 router.get(
-  "/profit-sources",
+  "/team-sales",
   requireOrgRole(["org_admin", "platform_admin"]),
-  validate(getProfitSourcesValidator),
-  organizationOverviewController.getProfitSources,
+  validate(teamSalesValidator),
+  team.getTeamSales,
+);
+
+router.get(
+  "/team-sales/export",
+  requireOrgRole(["org_admin", "platform_admin"]),
+  validate(teamSalesExportValidator),
+  team.exportTeamSales,
+);
+
+router.get(
+  "/profit-trend",
+  requireOrgRole(["org_admin", "platform_admin"]),
+  validate(profitTrendValidator),
+  team.getProfitTrend,
+);
+
+router.get(
+  "/team-activity",
+  requireOrgRole(["org_admin", "platform_admin"]),
+  validate(teamActivityValidator),
+  team.getTeamActivity,
 );
 
 export default router;

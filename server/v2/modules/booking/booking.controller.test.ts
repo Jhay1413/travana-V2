@@ -80,7 +80,7 @@ describe("bookingController.convertQuoteToBooking", () => {
       vi.fn(),
     );
 
-    expect(bookingService.convertQuoteToBooking).toHaveBeenCalledWith("q1", "H1", "S1", expect.objectContaining({ orgId: "o1" }));
+    expect(bookingService.convertQuoteToBooking).toHaveBeenCalledWith("q1", "H1", "S1", expect.objectContaining({ orgId: "o1" }), { confirmSeparateDeal: false });
     expect(res.status).toHaveBeenCalledWith(201);
   });
 
@@ -93,7 +93,16 @@ describe("bookingController.convertQuoteToBooking", () => {
       vi.fn(),
     );
 
-    expect(bookingService.convertQuoteToBooking).toHaveBeenCalledWith("q1", "H1", "S1", expect.anything());
+    expect(bookingService.convertQuoteToBooking).toHaveBeenCalledWith("q1", "H1", "S1", expect.anything(), { confirmSeparateDeal: false });
+  });
+
+  it("passes the agent's confirmation to the service only when it is exactly true", async () => {
+    await bookingController.convertQuoteToBooking(
+      req({ params: { quoteId: "q1" }, body: { haysRef: "H1", supplierRef: "S1", confirmSeparateDeal: true } }),
+      mockRes(),
+      vi.fn(),
+    );
+    expect(bookingService.convertQuoteToBooking).toHaveBeenCalledWith("q1", "H1", "S1", expect.anything(), { confirmSeparateDeal: true });
   });
 });
 

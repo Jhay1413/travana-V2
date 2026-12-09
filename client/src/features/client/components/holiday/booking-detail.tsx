@@ -7,11 +7,12 @@ import { transformQuoteData } from "@/features/quote/components/quote-types";
 import { buildQuoteLikeFields } from "@/features/client/components/holiday-fields";
 import { isPrimaryQuote } from "@/features/client/components/client-types";
 import { factRows } from "@/features/client/lib/holiday-facts";
+import { starRatingOf } from "@/features/client/lib/holiday-variant";
 import { ActivityCard } from "@/features/client/components/holiday/activity-card";
 import { FactsCard } from "@/features/client/components/holiday/facts-card";
 import { Hero } from "@/features/client/components/holiday/hero";
 import { HolidayMessage, HolidayPageShell } from "@/features/client/components/holiday/holiday-page-shell";
-import { firstNameOf, type HolidayDetailBaseProps } from "@/features/client/components/holiday/holiday-detail.types";
+import { firstNameOf, type EditSection, type HolidayDetailBaseProps } from "@/features/client/components/holiday/holiday-detail.types";
 import { StageBox } from "@/features/client/components/holiday/stage-box";
 import { TopBar } from "@/features/client/components/holiday/top-bar";
 import { TripCostingsCard } from "@/features/client/components/holiday/trip-costings-card";
@@ -31,6 +32,7 @@ export function BookingDetail(props: HolidayDetailBaseProps) {
   const display = useMemo(() => (raw ? transformQuoteData(raw) : null), [raw]);
   const photos = useHolidayPhotos(raw);
   const [editOpen, setEditOpen] = useState(false);
+  const [editSection, setEditSection] = useState<EditSection | undefined>(undefined);
   const [viewerIndex, setViewerIndex] = useState<number | null>(null);
 
   // The booking links to the quote it came from; fall back to the deal's quote when it does not.
@@ -41,7 +43,11 @@ export function BookingDetail(props: HolidayDetailBaseProps) {
   }, [raw, quotes]);
   const sourceQuoteId = raw?.quote_id || fallbackQuoteId;
   const { data: sourceQuote } = useQuote(sourceQuoteId);
-  const openEdit = () => setEditOpen(true);
+  // Only "extras" is a known section; anything else (e.g. a click event) opens the dialog normally.
+  const openEdit = (section?: EditSection) => {
+    setEditSection(section === "extras" ? "extras" : undefined);
+    setEditOpen(true);
+  };
 
   const topBar = (
     <TopBar
@@ -56,7 +62,11 @@ export function BookingDetail(props: HolidayDetailBaseProps) {
       sourceQuoteToken={sourceQuote?.quote_token ?? null}
       readOnly={readOnly}
       editOpen={editOpen}
-      onEditOpenChange={setEditOpen}
+      editSection={editSection}
+      onEditOpenChange={(open) => {
+        setEditOpen(open);
+        if (!open) setEditSection(undefined);
+      }}
       onConvert={() => undefined}
       onOpenExpiryDialog={onOpenExpiryDialog}
       onDeleted={onDeleted}
@@ -96,9 +106,9 @@ export function BookingDetail(props: HolidayDetailBaseProps) {
             <Hero display={display} raw={raw} mode="booking" photos={photos} readOnly={readOnly} onOpenPhoto={setViewerIndex} />
             {/* Bookings have no supplier link of their own; use the one on the quote it came from. */}
             <FactsCard
-              fields={factRows(buildQuoteLikeFields(display))}
+              fields={factRows(buildQuoteLikeFields(display, starRatingOf(raw)))}
               readOnly={readOnly}
-              onEdit={openEdit}
+              onEdit={() => openEdit()}
               supplierUrl={sourceQuote?.quote_ref}
             />
             {hasCruise && display.cruise && <CruiseItinerary itinerary={display.cruise.itinerary} />}

@@ -24,6 +24,8 @@ import {
   homeworkerShareFromGross,
   orgShareFromGross,
   statementBookingConds,
+  statementExcludedConds,
+  statementExcludedUpsellConds,
   statementUpsellConds,
   toWindow,
   upsellAmountExpr,
@@ -38,6 +40,7 @@ import type {
   StatementBookingRow,
   StatementTotals,
   StatementUpsellRow,
+  StatementExcludedRow,
   OrgHomeworkerDefaults,
 } from './homeworker.types';
 
@@ -239,6 +242,56 @@ export const homeworkerRepository = {
       .leftJoin(clientTable, eq(transaction.client_id, clientTable.id))
       .where(statementBookingConds(orgId, branchId, w))
       .orderBy(asc(booking.date_created), asc(booking.id));
+  },
+
+  /** Bookings created in the window that are LOST or cancelled (not active), oldest first. Not counted anywhere. */
+  async getStatementExcludedLines(orgId: string, branchId: string, from: string, to: string): Promise<StatementExcludedRow[]> {
+    const w = toWindow(from, to);
+    return db
+      .select({
+        type: sql<'booking'>`'booking'`,
+        bookingId: booking.id,
+        transactionId: transaction.id,
+        clientName: sql<string | null>`NULLIF(TRIM(CONCAT_WS(' ', ${clientTable.firstName}, ${clientTable.surename})), '')`,
+        haysRef: booking.hays_ref,
+        dateCreated: booking.date_created,
+        net: sql<string>`CAST(ROUND(${bookingNetExpr()}, 2) AS TEXT)`,
+        addedAt: sql<Date | null>`NULL`,
+        upsellType: sql<string | null>`NULL`,
+        reason: sql<'lost' | 'cancelled'>`CASE WHEN ${booking.is_active} = false THEN 'cancelled' ELSE 'lost' END`,
+      })
+      .from(booking)
+      .innerJoin(transaction, eq(booking.transaction_id, transaction.id))
+      .leftJoin(clientTable, eq(transaction.client_id, clientTable.id))
+      .where(statementExcludedConds(orgId, branchId, w))
+      .orderBy(asc(booking.date_created), asc(booking.id));
+  },
+
+  /**
+   * Upsells added in the window on a lost or cancelled booking: the other half of "Lost or cancelled - not
+   * paid", so that everything the live statement leaves out (bookings and upsells) is listed.
+   */
+  async getStatementExcludedUpsellLines(orgId: string, branchId: string, from: string, to: string): Promise<StatementExcludedRow[]> {
+    const w = toWindow(from, to);
+    return db
+      .select({
+        type: sql<'upsell'>`'upsell'`,
+        bookingId: booking.id,
+        transactionId: transaction.id,
+        clientName: sql<string | null>`NULLIF(TRIM(CONCAT_WS(' ', ${clientTable.firstName}, ${clientTable.surename})), '')`,
+        haysRef: booking.hays_ref,
+        dateCreated: booking.date_created,
+        net: sql<string>`CAST(ROUND(${upsellAmountExpr()}, 2) AS TEXT)`,
+        addedAt: booking_upsell.added_at,
+        upsellType: booking_upsell.upsell_type,
+        reason: sql<'lost' | 'cancelled'>`CASE WHEN ${booking.is_active} = false THEN 'cancelled' ELSE 'lost' END`,
+      })
+      .from(booking_upsell)
+      .innerJoin(booking, eq(booking_upsell.booking_id, booking.id))
+      .innerJoin(transaction, eq(booking.transaction_id, transaction.id))
+      .leftJoin(clientTable, eq(transaction.client_id, clientTable.id))
+      .where(statementExcludedUpsellConds(orgId, branchId, w))
+      .orderBy(asc(booking_upsell.added_at), asc(booking_upsell.id));
   },
 
   /** One row per active upsell added in the window on any booking of the branch, oldest first. */

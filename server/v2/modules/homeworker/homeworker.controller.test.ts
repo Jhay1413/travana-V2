@@ -110,7 +110,7 @@ describe("homeworkerController", () => {
 
     await homeworkerController.update(req({ params: { branchId: "b1" }, body: { name: "X" } }), res as never, vi.fn());
 
-    expect(homeworkerService.update).toHaveBeenCalledWith("b1", "o1", { name: "X" });
+    expect(homeworkerService.update).toHaveBeenCalledWith("b1", "o1", { name: "X" }, expect.objectContaining({ userId: "admin1" }));
     expect(res.status).toHaveBeenCalledWith(200);
   });
 
@@ -118,7 +118,7 @@ describe("homeworkerController", () => {
     vi.mocked(homeworkerService.archive).mockResolvedValueOnce({ id: "b1" } as never);
     const res = mockRes();
     await homeworkerController.archive(req({ params: { branchId: "b1" } }), res as never, vi.fn());
-    expect(homeworkerService.archive).toHaveBeenCalledWith("b1", "o1");
+    expect(homeworkerService.archive).toHaveBeenCalledWith("b1", "o1", expect.objectContaining({ userId: "admin1" }));
     expect(res.status).toHaveBeenCalledWith(200);
 
     vi.mocked(homeworkerService.archive).mockRejectedValueOnce(new AppError("Homeworker is already archived", 409));

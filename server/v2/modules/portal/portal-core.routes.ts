@@ -4,6 +4,7 @@ import { noResponseLog } from '../../middlewares/no-response-log';
 import { validate } from '../../middlewares/validation.middleware';
 import { portalController } from './portal.controller';
 import { portalAuth, portalAuthAllowingPinChange, portalErrorHandler } from './portal.middleware';
+import { portalBookingChecklistController } from './portal-booking-checklist.controller';
 import { portalBookingDetailController } from './portal-booking-detail.controller';
 import { portalBookingDetailValidator } from './portal-booking-detail.validator';
 import {
@@ -80,5 +81,6 @@ portalCoreRouter.get('/deals', validate(listPortalDealsValidator), portalControl
 // ── Bookings ────────────────────────────────────────────────────────────────
 portalCoreRouter.get('/bookings', portalAuth, portalController.bookings);
 portalCoreRouter.get('/bookings/:id', portalAuth, validate(portalBookingDetailValidator), portalBookingDetailController.detail);
+portalCoreRouter.get('/bookings/:id/checklist', portalAuth, validate(portalBookingDetailValidator), portalBookingChecklistController.get);
 
 portalCoreRouter.use(portalErrorHandler);

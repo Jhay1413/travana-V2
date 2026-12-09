@@ -35,7 +35,7 @@ const scrollWidth = (page: Page) => page.evaluate(() => document.documentElement
 const bodyText = (page: Page) => page.evaluate(() => document.body.innerText);
 
 test.describe("customer portal: bookings list", () => {
-  test("lists an upcoming and a past booking with price and references, and leaves out a LOST one", async ({ page }) => {
+  test("lists an upcoming and a past booking with price and references, and leaves out a LOST one", { tag: "@smoke" }, async ({ page }) => {
     const { upcoming, past, lost } = await fixture(page);
     await page.goto("/portal/bookings");
 

@@ -24,6 +24,9 @@ export interface AcceptInvitePayload {
 export interface PendingInvite {
   userId:            string;
   email:             string;
+  /** Set when the inviter gave a name; null or absent on older invites. */
+  firstName?:        string | null;
+  lastName?:         string | null;
   orgRole:           string | null;
   invitedAt:         string | null;
   inviteTokenExpiry: string | null;

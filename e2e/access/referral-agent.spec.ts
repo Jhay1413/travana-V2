@@ -88,7 +88,7 @@ const CALLS: Call[] = [
 ];
 
 test.describe("referral agents and deals", () => {
-  test("a referral agent gets 403 on every deal and client endpoint, and nothing changes", async ({ page }) => {
+  test("a referral agent gets 403 on every deal and client endpoint, and nothing changes", { tag: "@smoke" }, async ({ page }) => {
     const f = await build(page);
     await signIn(page, f.referral.email);
     for (const [name, run] of CALLS) {

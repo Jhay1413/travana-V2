@@ -57,6 +57,8 @@ export interface VipTransactionRow {
   bookingCommission: string | null;
   bookingStatus: string | null;
   bookingHaysRef: string | null;
+  /** Paid (or in the wallet) before the booking was lost / cancelled: kept, never clawed back. */
+  paidBeforeBookingLost?: boolean;
   isDue: boolean;
 }
 
