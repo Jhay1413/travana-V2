@@ -108,8 +108,16 @@ describe("toPortalDocument", () => {
 
   it("exposes exactly the allowlisted keys", () => {
     expect(Object.keys(toPortalDocument(row, null)).sort()).toEqual(
-      ["bookingId", "category", "dealId", "id", "kind", "name", "sizeBytes", "uploadedAt", "viewKind", "viewable"].sort(),
+      ["bookingId", "category", "dealId", "id", "kind", "name", "section", "sizeBytes", "uploadedAt", "viewKind", "viewable"].sort(),
     );
+  });
+  it("puts a file in its booking document section from its category (anything else is 'other')", () => {
+    expect(toPortalDocument({ ...row, category: "Tickets" }, null).section).toBe("tickets");
+    expect(toPortalDocument({ ...row, category: " boarding PASSES " }, null).section).toBe("boarding");
+    expect(toPortalDocument({ ...row, category: "Hotel vouchers" }, null).section).toBe("vouchers");
+    expect(toPortalDocument({ ...row, category: "Booking confirmation" }, null).section).toBe("confirmation");
+    expect(toPortalDocument({ ...row, category: "Visa" }, null).section).toBe("other");
+    expect(toPortalDocument({ ...row, category: null }, null).section).toBe("other");
   });
   it("falls back to the original name when the title is blank, and uses the title when set", () => {
     expect(toPortalDocument(row, null).name).toBe("scan.pdf");
@@ -120,6 +128,7 @@ describe("toPortalDocument", () => {
       id: "f1",
       name: "scan.pdf",
       category: "Visa",
+      section: "other",
       kind: "PDF",
       sizeBytes: 1234,
       uploadedAt: "2026-11-20T10:00:00.000Z",

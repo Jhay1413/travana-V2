@@ -143,75 +143,6 @@ describe("organizationOverviewRepository stored business target ignores £0 rows
   });
 });
 
-describe("organizationOverviewRepository.getCompareTotals", () => {
-  const windows = {
-    now: { from: new Date("2026-10-01T00:00:00Z"), to: new Date("2026-10-17T12:00:00Z") },
-    other: { from: new Date("2026-09-01T00:00:00Z"), to: new Date("2026-09-17T12:00:00Z") },
-  };
-
-  it("scopes both queries by org, test deals and branch, bounded by the earliest window start", async () => {
-    setRows([]);
-
-    await organizationOverviewRepository.getCompareTotals("o1", windows, "b1");
-
-    expect(whereCalls).toHaveLength(2);
-    const bookings = renderWhere(0);
-    expect(bookings.params).toEqual(
-      expect.arrayContaining(["o1", "b1", false, windows.other.from.toISOString()]),
-    );
-    expect(bookings.text).toContain('"booking_upsell"."added_at" >=');
-    const quotes = renderWhere(1);
-    expect(quotes.text).toContain('"quote_table"."deleted_at" is null');
-    expect(quotes.text).toContain('"quote_table"."isFreeQuote"');
-    expect(quotes.params).toEqual(expect.arrayContaining(["o1", "b1", false]));
-    expect(quotes.params.map(String).some((p) => p.includes("2026-09-01"))).toBe(true);
-  });
-
-  it("omits the branch condition when no branch is chosen", async () => {
-    setRows([]);
-    await organizationOverviewRepository.getCompareTotals("o1", windows);
-    expect(renderWhere(0).text).not.toContain('"transaction"."branch_id"');
-  });
-
-  it("maps numeric strings into window totals and defaults to zero", async () => {
-    setRows([
-      { nowProfit: "1200.50", nowBookings: "4", otherProfit: "500", otherBookings: "5", nowQuoted: "8", otherQuoted: "2" },
-    ]);
-    expect(await organizationOverviewRepository.getCompareTotals("o1", windows)).toEqual({
-      now: { profit: 1200.5, bookings: 4, quotedDeals: 8 },
-      other: { profit: 500, bookings: 5, quotedDeals: 2 },
-    });
-
-    setRows([]);
-    expect(await organizationOverviewRepository.getCompareTotals("o1", windows)).toEqual({
-      now: { profit: 0, bookings: 0, quotedDeals: 0 },
-      other: { profit: 0, bookings: 0, quotedDeals: 0 },
-    });
-  });
-});
-
-describe("organizationOverviewRepository.getProfitSourceTotals", () => {
-  const monthStart = new Date("2026-09-30T23:00:00Z");
-  const monthEnd = new Date("2026-10-31T00:00:00Z");
-
-  it("restricts to the org and bookings touched since the month start", async () => {
-    setRows([]);
-
-    await organizationOverviewRepository.getProfitSourceTotals("o1", monthStart, monthEnd, "b1");
-
-    const { text, params } = renderWhere(0);
-    expect(params).toEqual(expect.arrayContaining(["o1", "b1", false, monthStart.toISOString()]));
-    expect(text).toContain('"booking_upsell"."added_at" >=');
-  });
-
-  it("maps rows to numbers", async () => {
-    setRows([{ source: "FACEBOOK", profit: "250.25", bookings: "3" }]);
-    expect(await organizationOverviewRepository.getProfitSourceTotals("o1", monthStart, monthEnd)).toEqual([
-      { source: "FACEBOOK", profit: 250.25, bookings: 3 },
-    ]);
-  });
-});
-
 describe("organizationOverviewRepository.getOpenDealCounts", () => {
   it("counts distinct deals with an open quote, excluding booked/lost, scoped to org and branch", async () => {
     setRows([{ agentId: "u1", count: "2" }, { agentId: null, count: "9" }]);
@@ -222,7 +153,7 @@ describe("organizationOverviewRepository.getOpenDealCounts", () => {
     const { text, params } = renderWhere(0);
     expect(text).toContain("'BOOKED', 'BOOKING_CONFIRMED', 'LOST'");
     expect(text).toContain('"quote_table"."deleted_at" is null');
-    expect(params).toEqual(expect.arrayContaining(["o1", "b1", false]));
+    expect(params).toEqual(expect.arrayContaining(["o1", "b1"]));
   });
 
   it("narrows to one owning agent when a userId is given", async () => {
@@ -272,5 +203,85 @@ describe("organizationOverviewRepository.getAgentsPerformance ppb and openDeals"
     const result = await organizationOverviewRepository.getAgentsPerformance("o1", "month");
 
     expect(result.rows[0]).toMatchObject({ ppb: 0, openDeals: 0, avgPerBooking: 0 });
+  });
+});
+
+describe("organizationOverviewRepository.getTeamRoster", () => {
+  function mockRoles(opts: { agents: string[]; homeworkers?: string[]; suspended?: string[] }) {
+    vi.spyOn(userOrgRolesRepository, "findSalesAgentUserIds").mockResolvedValue(opts.agents);
+    vi.spyOn(userOrgRolesRepository, "findHomeworkerUserIds").mockResolvedValue(opts.homeworkers ?? []);
+    vi.spyOn(userOrgRolesRepository, "findSuspendedUserIds").mockResolvedValue(new Set(opts.suspended ?? []));
+  }
+  const person = (id: string) => ({
+    id, name: id, firstName: id, lastName: null, email: `${id}@x`, image: null, userId: id, code: null, amount: "100",
+  });
+
+  it("returns only sellers, drops suspended users and flags homeworkers, with the summed month target", async () => {
+    mockRoles({ agents: ["u1", "u3"], homeworkers: ["u2"], suspended: ["u3"] });
+    setRows([person("u1"), person("u2"), person("u3"), person("u4")]);
+
+    const roster = await organizationOverviewRepository.getTeamRoster("o1");
+
+    expect(roster.map((p) => p.id).sort()).toEqual(["u1", "u2"]);
+    expect(roster.find((p) => p.id === "u2")?.isHomeworker).toBe(true);
+    expect(roster.find((p) => p.id === "u1")?.isHomeworker).toBe(false);
+    // capture-db hands the same rows to the target query: u1 appears once with 100
+    expect(roster.find((p) => p.id === "u1")?.target).toBe(100);
+  });
+
+  it("with a branch, lists only that branch's active members", async () => {
+    mockRoles({ agents: ["u1", "u2"] });
+    // The same rows answer the branch-member query: only entries carrying a userId count as members.
+    setRows([person("u1"), { ...person("u2"), userId: undefined }]);
+
+    const roster = await organizationOverviewRepository.getTeamRoster("o1", "b1");
+
+    expect(roster.map((p) => p.id)).toEqual(["u1"]);
+  });
+
+  it("agents-performance and the roster return the same people for the same mocked data", async () => {
+    mockRoles({ agents: ["u1", "u3"], homeworkers: ["u2"], suspended: ["u3"] });
+    setRows([person("u1"), person("u2"), person("u3"), person("u4")]);
+
+    const roster = await organizationOverviewRepository.getTeamRoster("o1");
+    const perf = await organizationOverviewRepository.getAgentsPerformance("o1", "month");
+
+    expect(perf.rows.map((r) => r.id).sort()).toEqual(roster.map((p) => p.id).sort());
+    for (const p of roster) {
+      const row = perf.rows.find((r) => r.id === p.id);
+      expect(row).toMatchObject({
+        name: p.name, firstName: p.firstName, isHomeworker: p.isHomeworker, target: p.target, branches: p.branches,
+      });
+    }
+  });
+});
+
+describe("organizationOverviewRepository.getActivityCounts follow-ups scope", () => {
+  const window = { from: new Date("2026-12-01T00:00:00Z"), to: new Date("2027-01-01T00:00:00Z") };
+  const TASKS_WHERE = 2; // enquiries, quotes, tasks
+
+  it("org-wide: scoped to the org only, no branch condition on tasks", async () => {
+    await organizationOverviewRepository.getActivityCounts("o1", window);
+    const { text, params } = renderWhere(TASKS_WHERE);
+    expect(text).toContain('"tasks"."org_id" = ');
+    expect(text).not.toContain('"tasks"."branch_id"');
+    expect(params).toContain("o1");
+  });
+
+  it("branch view: branch_id = branch OR (branch_id is null AND the task user is on the branch roster)", async () => {
+    await organizationOverviewRepository.getActivityCounts("o1", window, "b1", ["u1", "u2"]);
+    const { text, params } = renderWhere(TASKS_WHERE);
+    expect(text).toContain('"tasks"."branch_id" = ');
+    expect(text).toContain('"tasks"."branch_id" is null');
+    expect(text).toContain('"tasks"."user_id" in (');
+    expect(text).toMatch(/or/);
+    expect(params).toEqual(expect.arrayContaining(["o1", "b1", "u1", "u2"]));
+  });
+
+  it("branch view with an empty roster only matches the stamped branch", async () => {
+    await organizationOverviewRepository.getActivityCounts("o1", window, "b1", []);
+    const { text } = renderWhere(TASKS_WHERE);
+    expect(text).toContain('"tasks"."branch_id" = ');
+    expect(text).not.toContain('"tasks"."branch_id" is null');
   });
 });

@@ -15,12 +15,9 @@ import { ukAddDays, ukMonthEnd, ukStartOfDay, ukStartOfMonth, ukStartOfWeek, ukY
 import { addDaysToKey, londonDayKey } from "../../client/src/lib/london-day";
 import { apiCreateClient, dataOf, signIn } from "../helpers/deals";
 import { expect, test } from "../helpers/fixtures";
-import { pinLondonHelpers } from "../helpers/london";
 import { boardWorld, bookedDeal, column, enquiryDeal, openBoard, quoteDeal } from "../helpers/pipeline";
 import { queryRows } from "../helpers/seed";
 import { apiCreateTicket, seedBooking, seedUpsell, ticketSubject, workWorld } from "../helpers/work";
-
-pinLondonHelpers("day", "week", "month");
 
 const MIN = 60_000;
 const gbp = (n: number) => new Intl.NumberFormat("en-GB", { style: "currency", currency: "GBP", maximumFractionDigits: 0 }).format(n);
@@ -53,7 +50,7 @@ function expectFor(win: Window, bookings: Array<{ at: Date; commission: number }
 }
 
 test.describe("profit tiles", () => {
-  test("Today, This week and This month show booking + line-item + upsell commission in UK windows; old, inactive, other people's and removed items stay out", async ({ page }) => {
+  test("Today, This week and This month show booking + line-item + upsell commission in UK windows; old, inactive, other people's and removed items stay out", { tag: "@smoke" }, async ({ page }) => {
     const w = await workWorld(page);
     const world = { agency: w.agency, userId: w.agent.id, clientId: "", clientSurname: "" };
     await signIn(page, w.agent.email);

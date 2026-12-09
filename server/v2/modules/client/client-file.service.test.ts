@@ -6,11 +6,14 @@ vi.mock("./client-file.repository", () => ({
   clientFileRepository: { findById: vi.fn(), findByClientId: vi.fn(), create: vi.fn(), remove: vi.fn(), recordBelongsToClient: vi.fn() },
 }));
 vi.mock("../neon-client/neon-client.repository", () => ({ neonClientRepository: { findById: vi.fn(), findByIdIncludingDeleted: vi.fn() } }));
+vi.mock("../booking-checklist/booking-checklist.access", () => ({ assertCanEditChecklist: vi.fn() }));
 
 import { clientFileService, resolveLocalUploadPath } from "./client-file.service";
 import { clientFileRepository } from "./client-file.repository";
 import { neonClientRepository } from "../neon-client/neon-client.repository";
 import { s3Client } from "../../config/s3";
+import { assertCanEditChecklist } from "../booking-checklist/booking-checklist.access";
+import { AppError } from "../../utils/error-handler";
 import type { Scope } from "../../utils/scope";
 
 const SCOPE: Scope = {
@@ -141,6 +144,44 @@ describe("upload allocation is validated", () => {
     await clientFileService.upload("c1", MULTER, {}, SCOPE);
     expect(vi.mocked(clientFileRepository.create).mock.calls[1][0]).toMatchObject({ allocationType: null, allocationId: null });
     expect(clientFileRepository.recordBelongsToClient).not.toHaveBeenCalled();
+  });
+});
+
+describe("files on a booking need the booking write rule", () => {
+  const REC = "11111111-1111-4111-8111-111111111111";
+  const ON_BOOKING = { ...FILE, allocationType: "Booking", allocationId: REC };
+
+  beforeEach(() => {
+    vi.mocked(assertCanEditChecklist).mockReset();
+    vi.mocked(clientFileRepository.recordBelongsToClient).mockResolvedValue(true);
+    vi.mocked(clientFileRepository.create).mockResolvedValue(FILE as never);
+  });
+
+  it("delete checks the booking edit rule first and removes nothing when refused", async () => {
+    vi.mocked(clientFileRepository.findById).mockResolvedValue(ON_BOOKING as never);
+    vi.mocked(assertCanEditChecklist).mockRejectedValue(new AppError("Forbidden", 403));
+    await expect(clientFileService.delete("f1", SCOPE)).rejects.toMatchObject({ statusCode: 403 });
+    expect(assertCanEditChecklist).toHaveBeenCalledWith(SCOPE, REC);
+    expect(s3Client.send).not.toHaveBeenCalled();
+    expect(clientFileRepository.remove).not.toHaveBeenCalled();
+  });
+
+  it("delete of a file that is not on a booking does not run the booking rule", async () => {
+    await clientFileService.delete("f1", SCOPE);
+    expect(assertCanEditChecklist).not.toHaveBeenCalled();
+  });
+
+  it("the single upload checks the booking edit rule and stores nothing when refused", async () => {
+    vi.mocked(assertCanEditChecklist).mockRejectedValue(new AppError("Forbidden", 403));
+    await expect(clientFileService.upload("c1", MULTER, { allocationType: "Booking", allocationId: REC }, SCOPE)).rejects.toMatchObject({ statusCode: 403 });
+    expect(assertCanEditChecklist).toHaveBeenCalledWith(SCOPE, REC);
+    expect(s3Client.send).not.toHaveBeenCalled();
+    expect(clientFileRepository.create).not.toHaveBeenCalled();
+  });
+
+  it("a quote allocation does not run the booking rule", async () => {
+    await clientFileService.upload("c1", MULTER, { allocationType: "Quote", allocationId: REC }, SCOPE);
+    expect(assertCanEditChecklist).not.toHaveBeenCalled();
   });
 });
 

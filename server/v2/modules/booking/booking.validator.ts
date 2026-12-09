@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { flightBody, accommodationBody } from "../quote/quote-child.validator";
+import { flightBody, accommodationBody, starRatingSchema } from "../quote/quote-child.validator";
 import { HAYS_REF_MESSAGE, isValidHaysRef } from "@shared/booking-refs";
 
 export const addImagesValidator = z.object({
@@ -27,11 +27,18 @@ export const reorderImagesValidator = z.object({
 // does the actual trimming.
 const bookingRefField = z.string({ invalid_type_error: "Reference cannot be empty" }).trim().min(1, "Reference cannot be empty").optional();
 
+// outboundFlight / inboundFlight / primaryAccommodation: an object saves the row, an explicit null
+// deletes it, an absent key leaves it untouched. star_rating is bounded 1..5 (or null to clear).
+const sectionRow = z.object({}).passthrough().nullable().optional();
+
 export const updateBookingValidator = z.object({
   body: z
     .object({
       hays_ref: bookingRefField,
       supplier_ref: bookingRefField,
+      outboundFlight: sectionRow,
+      inboundFlight: sectionRow,
+      primaryAccommodation: z.object({ star_rating: starRatingSchema }).passthrough().nullable().optional(),
     })
     .passthrough(),
 });
@@ -47,6 +54,8 @@ export const convertQuoteToBookingValidator = z.object({
       .min(1, "HAYS ref is required")
       .refine(isValidHaysRef, HAYS_REF_MESSAGE),
     supplierRef: z.string({ required_error: "Supplier ref is required" }).trim().min(1, "Supplier ref is required"),
+    // The agent confirmed the prompt: the quote's deal already has a booking, so convert it on a separate new deal.
+    confirmSeparateDeal: z.boolean().optional(),
   }),
 });
 

@@ -10,6 +10,7 @@ import { useMarkQuoteSent } from "@/features/quote/api/use-quote-share-queries";
 import type { EnrichedQuote } from "@/features/quote/types";
 import { AssignedAgentButton } from "@/features/client/components/assigned-agent-button";
 import { QuoteActionsMenu } from "@/features/client/components/quote-actions-menu";
+import type { EditSection } from "@/features/client/components/holiday/holiday-detail.types";
 import { HOLIDAY_BTN, HOLIDAY_BTN_PRIMARY } from "@/features/client/components/holiday/holiday-styles";
 import { TopBarIconButton, TopBarPinButton } from "@/features/client/components/holiday/top-bar-parts";
 import { useQuotePreview } from "@/features/client/components/holiday/use-quote-preview";
@@ -24,6 +25,7 @@ export interface QuoteTopActionsProps {
   quoteData: EnrichedQuote;
   readOnly: boolean;
   editOpen: boolean;
+  editSection?: EditSection;
   onEditOpenChange: (open: boolean) => void;
   onConvert: () => void;
   onOpenExpiryDialog: (dateExpiry: string | Date | null | undefined) => void;
@@ -39,6 +41,7 @@ export function QuoteTopActions({
   quoteData,
   readOnly,
   editOpen,
+  editSection,
   onEditOpenChange,
   onConvert,
   onOpenExpiryDialog,
@@ -107,6 +110,7 @@ export function QuoteTopActions({
             hideItems={["convert", "duplicate"]}
             copySuccessToast={COPY_TOAST}
             editOpen={editOpen}
+            editSection={editSection}
             onEditOpenChange={onEditOpenChange}
             copyOpen={copyOpen}
             onCopyOpenChange={setCopyOpen}

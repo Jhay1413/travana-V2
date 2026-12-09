@@ -39,6 +39,31 @@ describe("departuresRepository.listRows", () => {
   });
 });
 
+describe("departuresRepository.listBalanceCandidates", () => {
+  it("is org first, upcoming, live and only bookings not ticked fully paid", async () => {
+    await departuresRepository.listBalanceCandidates({ orgId: "o1", branchId: "b1", fromYmd: "2026-10-20", toExclYmd: null });
+    const { text, params } = renderWhere(0);
+    expect(text).toContain('"client_table"."org_id" = ');
+    expect(text).toContain('"transaction"."branch_id" = ');
+    expect(text).toContain("<> 'LOST'");
+    expect(text).toContain('"booking_table"."travel_date" >= ');
+    expect(text).toContain('"booking_departure_checks"."fully_paid" IS NOT TRUE');
+    expect(params).toEqual(expect.arrayContaining(["o1", "b1", "2026-10-20"]));
+  });
+
+  it("returns the date and weeks the database gave", async () => {
+    setRows([{ travelDate: "2027-01-26", balanceDueWeeks: null }]);
+    expect(await departuresRepository.listBalanceCandidates(OPEN)).toEqual([{ travelDate: "2027-01-26", balanceDueWeeks: null }]);
+  });
+});
+
+describe("departuresRepository.listRows limit", () => {
+  it("still returns rows when a limit is set", async () => {
+    setRows([{ bookingId: "bk1" }]);
+    expect(await departuresRepository.listRows({ ...OPEN, limit: 6 })).toEqual([{ bookingId: "bk1" }]);
+  });
+});
+
 describe("departuresRepository.findRow", () => {
   it("filters on the booking id with no date bound, and returns null when nothing matches", async () => {
     setRows([]);

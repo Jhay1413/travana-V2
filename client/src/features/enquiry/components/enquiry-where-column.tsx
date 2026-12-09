@@ -6,6 +6,8 @@ import {
   CRUISE_FLEXIBILITY_OPTIONS,
   FLEXIBILITY_OPTIONS,
   HOT_TUB_FLEXIBILITY_OPTIONS,
+  packageFieldsFor,
+  packageVariant,
   type HolidayKind,
 } from "../lib/enquiry-form";
 import { AirportPicker, FlexibilityChips, NightsChips, type ColumnProps } from "./enquiry-field-parts";
@@ -36,6 +38,7 @@ function TravelDate({ api, chip, error }: Pick<ColumnProps, "api" | "chip"> & { 
 
 function PackageWhere({ api, errors, chip }: ColumnProps) {
   const { form, lookups, edit } = api;
+  const shown = packageFieldsFor(packageVariant(form.holidayTypeName));
   return (
     <>
       <Field label="Countries">
@@ -87,6 +90,7 @@ function PackageWhere({ api, errors, chip }: ColumnProps) {
           addNewLabel="Add Resort"
         />
       </Field>
+      {shown.accommodations && (
       <Field label="Accommodations">
         <MultiSearchableSelect
           variant="fm"
@@ -104,7 +108,8 @@ function PackageWhere({ api, errors, chip }: ColumnProps) {
           addNewLabel="Add Accommodation"
         />
       </Field>
-      <AirportPicker api={api} error={errors.airports} chip={chip("airports")} />
+      )}
+      {shown.airports && <AirportPicker api={api} error={errors.airports} chip={chip("airports")} />}
       <TravelDate api={api} chip={chip} error={errors.travelDate} />
       <Field label="Flexibility" chip={chip("flexibility")}>
         <FlexibilityChips options={FLEXIBILITY_OPTIONS} value={form.flexibility} onChange={(v) => edit("flexibility", { flexibility: v })} />

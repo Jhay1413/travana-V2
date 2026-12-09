@@ -18,8 +18,12 @@ export const bookingApi = {
     return data;
   },
 
-  convertFromQuote: async (quoteId: string, haysRef: string, supplierRef: string): Promise<Booking> => {
-    const { data } = await axiosClient.post<Booking>(`/api/v2/bookings/convert/${quoteId}`, { haysRef, supplierRef });
+  convertFromQuote: async (quoteId: string, haysRef: string, supplierRef: string, confirmSeparateDeal?: boolean): Promise<Booking> => {
+    const { data } = await axiosClient.post<Booking>(`/api/v2/bookings/convert/${quoteId}`, {
+      haysRef,
+      supplierRef,
+      ...(confirmSeparateDeal ? { confirmSeparateDeal: true } : {}),
+    });
     return data;
   },
 

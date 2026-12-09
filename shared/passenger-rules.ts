@@ -120,3 +120,35 @@ export function firstPassengerError(errors: PassengerErrors): string | null {
 }
 
 export const LEAD_IDENTITY_MESSAGE = "Add the client's title and date of birth on the client record before saving the lead passenger's passport";
+
+export interface TripPassportInput {
+  dateOfBirth?: string | null;
+  passportNumber?: string | null;
+  passportExpiry?: string | null;
+  passportNonUk?: boolean | null;
+  nationality?: string | null;
+}
+
+export type TripPassportGap = "dateOfBirth" | "passportNumber" | "passportExpiry" | "expiresBeforeReturn" | "nationality";
+
+/**
+ * What is missing for this passenger to travel (the checklist's Passport info rule): date of birth, a valid passport
+ * number, an expiry strictly AFTER the return date, and a nationality. Pure; names and title are not part of it.
+ * `returnDate` is YYYY-MM-DD (the travel date when no nights are recorded).
+ */
+export function passportGapsForTrip(p: TripPassportInput, returnDate: string): TripPassportGap[] {
+  const gaps: TripPassportGap[] = [];
+  const blank = (v: string | null | undefined) => !(v ?? "").trim();
+  if (blank(p.dateOfBirth)) gaps.push("dateOfBirth");
+  if (passportNumberError(p.passportNumber, !!p.passportNonUk) !== null) gaps.push("passportNumber");
+  const expiry = (p.passportExpiry ?? "").trim().slice(0, 10);
+  if (!expiry) gaps.push("passportExpiry");
+  else if (!(expiry > returnDate.slice(0, 10))) gaps.push("expiresBeforeReturn");
+  if (blank(p.nationality)) gaps.push("nationality");
+  return gaps;
+}
+
+/** True when nothing is missing (see passportGapsForTrip). Expiry equal to the return date is NOT ready. */
+export function passportReadyForTrip(p: TripPassportInput, returnDate: string): boolean {
+  return passportGapsForTrip(p, returnDate).length === 0;
+}

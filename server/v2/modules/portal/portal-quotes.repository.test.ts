@@ -54,7 +54,7 @@ describe("findClientQuotes", () => {
     const { text } = last();
     expect(text).toContain(`"quote_table"."is_active" = ${D}`);
     expect(text).toContain(`"transaction"."is_active" = ${D}`);
-    expect(text).toContain(`"transaction"."is_test" = ${D}`);
+    expect(text).toContain(`"transaction"."is_test" IS NOT TRUE`);
   });
 
   it("hides quotes staff marked lost or archived, and keeps quotes with no status", async () => {
@@ -88,7 +88,7 @@ describe("findAccessByToken", () => {
     expect(values).toContain("TOK1");
     expect(text).toContain(`"quote_table"."is_active" = ${D}`);
     expect(text).toContain(`"transaction"."is_active" = ${D}`);
-    expect(text).toContain(`"transaction"."is_test" = ${D}`);
+    expect(text).toContain(`"transaction"."is_test" IS NOT TRUE`);
   });
 
   it("decides the published-deal flag with the deals-list predicate for the viewer's own agency", async () => {
@@ -154,7 +154,7 @@ describe("findLiveBookingIdsForQuote", () => {
     expect(text).toContain(`"quote_table"."id" = ${D}`);
     expect(text).toContain(`"booking_table"."transaction_id" = "transaction"."id"`);
     expect(text).toContain(`"booking_status" <> 'LOST'`);
-    expect(text).toContain(`"transaction"."is_test" = ${D}`);
+    expect(text).toContain(`"transaction"."is_test" IS NOT TRUE`);
     expect(text).toContain("limit");
   });
 });

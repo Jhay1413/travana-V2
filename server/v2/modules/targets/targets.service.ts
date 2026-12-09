@@ -4,7 +4,14 @@ import { holdsHomeworkerRole, type Scope } from "../../utils/scope";
 import { organizationAuditService, type OrgAuditAction } from "../organization/organization-audit.service";
 import type { RequestActor } from "../../utils/request-actor";
 import { ukYearMonth, ukStartOfYear, ukStartOfNextYear } from "../../utils/london-dates";
+import { toUkWallClock } from "../../utils/uk-time";
+import { deriveBookingsTarget } from "@shared/targets-bookings";
+import { MONTH_NAMES as SPLIT_MONTH_NAMES, NO_SELLERS_MESSAGE, refusalMessage, splitMonth, type SplitSeller } from "@shared/targets-split";
+import { averageWindow, summariseAverage, DEFAULT_STRETCH_PERCENT } from "./targets.math";
 import type {
+  AverageBasisRow,
+  ClearHandSetInput,
+  GridBookingsMetric,
   ShopTargetInput,
   AgentTargetInput,
   TargetsOverview,
@@ -22,7 +29,20 @@ import type {
   MonthsInput,
   OverrideInput,
   MonthAmounts,
+  TargetsGrid,
+  GridRow,
+  GridMetric,
+  GridOverride,
+  GridRowInput,
+  TargetRowKind,
+  TargetMetric,
+  TargetHistory,
+  TargetHistoryItem,
+  TargetHistoryKind,
 } from "./targets.types";
+
+/** Targets pages count results without LOST bookings; other callers of the actuals queries do not. */
+const TARGETS_ACTUALS = { excludeLost: true } as const;
 
 const MONTH_NAMES = [
   "January", "February", "March", "April", "May", "June",
@@ -135,9 +155,26 @@ export async function upsertShopTargets(
     validateYear(t.year);
     validateAmount(t.targetAmount);
   }
-  const saved = await targetsRepository.bulkUpsertShopTargets(branch.branchId, targets);
-  await audit(actor, "targets.shop.set", scope.orgId, { branchId: branch.branchId, months: targets.length });
-  return saved;
+  // A shop figure is shared between the shop's sellers (same rules and refusals as the grid); only the months sent are touched.
+  const sellers = await sellersOf(scope.orgId, branch.branchId);
+  if (sellers.length === 0) throw new AppError(NO_SELLERS_MESSAGE, 400);
+  const actorId = actor?.userId ?? scope.userId ?? null;
+  const years = Array.from(new Set(targets.map((t) => t.year))).sort((a, b) => a - b);
+  await targetsRepository.withTransaction(async (tx) => {
+    await targetsRepository.lockBranchForUpdate(tx, branch.branchId);
+    for (const year of years) {
+      const typed = zeroMonths();
+      const only = new Set<number>();
+      for (const t of targets.filter((x) => x.year === year)) {
+        typed[t.month - 1] = Math.round(parseFloat(t.targetAmount));
+        only.add(t.month);
+      }
+      await shareShopTarget(tx, branch.branchId, year, typed, only, sellers, actorId);
+    }
+  });
+  await audit(actor, "targets.shop.set", scope.orgId, { branchId: branch.branchId, months: targets.length, sellers: sellers.length });
+  const stored = await targetsRepository.getAllShopTargets(branch.branchId);
+  return stored.filter((r) => targets.some((t) => t.year === r.year && t.month === r.month));
 }
 
 export async function getAllAgentTargets(scope: Scope, branchOverride?: string) {
@@ -210,9 +247,31 @@ export async function upsertAgentTargets(
     return targetsRepository.getAgentTargetsByUserId(branchId, ownerId);
   }
 
-  const saved = await targetsRepository.bulkUpsertAgentTargets(branchId, targets);
+  // Shop agents: changed months are set by hand and the shop follows in the same transaction (an admin), or must still
+  // balance with the shop's target (a branch manager) — exactly like the grid and the allocation save.
+  const actorId = actor?.userId ?? scope.userId ?? null;
+  const years = Array.from(new Set(targets.map((t) => t.year))).sort((a, b) => a - b);
+  await targetsRepository.withTransaction(async (tx) => {
+    await targetsRepository.lockBranchForUpdate(tx, branchId);
+    for (const year of years) {
+      const existing = await targetsRepository.getAgentTargetRowsForYear([branchId], year, undefined, tx);
+      const touched = new Set<number>();
+      for (const userId of userIdList) {
+        const entries = targets
+          .filter((t) => t.year === year && t.userId === userId)
+          .map((t) => ({ month: t.month, value: Math.round(parseFloat(t.targetAmount)) }));
+        const writes = agentEntryWrites(branchId, userId, year, entries, existing, actorId);
+        writes.forEach((w) => touched.add(w.month));
+        await targetsRepository.upsertAgentTargetRows(tx, writes);
+      }
+      if (touched.size === 0) continue;
+      if (isAdminRole(scope)) await syncShopTarget(tx, branchId, year, touched);
+      else await assertShopBalanced(tx, branchId, year, touched);
+    }
+  });
   await audit(actor, "targets.agent.set", scope.orgId, { branchId, userIds: userIdList, months: targets.length });
-  return saved;
+  const stored = await targetsRepository.getAllAgentTargets(branchId);
+  return stored.filter((r) => targets.some((t) => t.userId === r.userId && t.year === r.year && t.month === r.month));
 }
 
 export async function getAllAgents(scope: Scope, branchOverride?: string) {
@@ -509,7 +568,11 @@ export async function getTargetsYear(scope: Scope, year: number, now: Date = new
 
   const agentBranchIds = agentBranches.map((b) => b.id);
   const targetBranchIds = [...agentBranchIds, ...visibleHomeworkers.map((b) => b.id)];
-  const actualsFilter = admin ? {} : manager ? { branchIds: agentBranchIds } : { userId: selfUserId };
+  const actualsFilter = admin
+    ? { ...TARGETS_ACTUALS }
+    : manager
+      ? { ...TARGETS_ACTUALS, branchIds: agentBranchIds }
+      : { ...TARGETS_ACTUALS, userId: selfUserId };
 
   const [orgRows, shopRows, agentRows, members, actuals] = await Promise.all([
     admin ? targetsRepository.getOrgTargetsForYear(orgId, year) : Promise.resolve([]),
@@ -523,7 +586,7 @@ export async function getTargetsYear(scope: Scope, year: number, now: Date = new
   const homeworkerActuals =
     admin || homeworkerBranchIds.length === 0
       ? actuals
-      : await targetsRepository.getActualsForYear(orgId, year, { branchIds: homeworkerBranchIds });
+      : await targetsRepository.getActualsForYear(orgId, year, { ...TARGETS_ACTUALS, branchIds: homeworkerBranchIds });
 
   const business = admin ? { months: monthsFromRows(orgRows), actual: actualMonths(actuals) } : null;
 
@@ -731,7 +794,7 @@ export async function revertHomeworkerOverride(
     );
     await targetsRepository.deleteAgentTargetRows(tx, branch.id, userId, year, remove.map((r) => r.month));
   });
-  await audit(actor, "targets.homeworker.revert", orgId, { year, branchId: branch.id }, userId);
+  await audit(actor, "targets.homeworker.revert", orgId, { year, branchId: branch.id, metric: "profit" }, userId);
   return getTargetsYear(scope, year);
 }
 
@@ -783,11 +846,43 @@ export async function saveAllocation(scope: Scope, actor: RequestActor, input: A
     if (userIds.some((id) => !members.has(id))) throw new AppError("Agent not found in this branch", 404);
   }
 
+  // An admin's shop figure is shared out between the shop's sellers like a grid save, so it needs someone to share it with.
+  const sellersByShop = new Map<string, SplitSeller[]>();
+  if (admin) {
+    for (const s of shops) {
+      const sellers = await sellersOf(orgId, s.branchId);
+      if (sellers.length === 0) throw new AppError(NO_SELLERS_MESSAGE, 400);
+      sellersByShop.set(s.branchId, sellers);
+    }
+  }
+  const shopBranchIds = Array.from(new Set([...shops.map((s) => s.branchId), ...agents.map((a) => a.branchId)])).sort();
+
   await targetsRepository.withTransaction(async (tx) => {
     if (input.business) await targetsRepository.upsertOrgTargets(tx, orgId, input.year, input.business.months);
-    for (const s of shops) await targetsRepository.upsertShopTargetMonths(tx, s.branchId, input.year, s.months);
+    // Branch locks in a fixed order, so concurrent saves queue up and never deadlock.
+    for (const id of shopBranchIds) await targetsRepository.lockBranchForUpdate(tx, id);
+    // Agent figures first: months an admin or manager changes here are set by hand, exactly like a grid save.
+    const touched = new Map<string, Set<number>>();
     for (const a of agents) {
-      await targetsRepository.upsertAgentTargetMonths(tx, a.branchId, a.userId, input.year, a.months, actor.userId);
+      const existing = await targetsRepository.getAgentTargetRowsForYear([a.branchId], input.year, a.userId, tx);
+      const set = touched.get(a.branchId) ?? new Set<number>();
+      a.months.forEach((value, i) => {
+        if (wholePounds(existing.find((r) => r.month === i + 1)?.targetAmount ?? 0) !== value) set.add(i + 1);
+      });
+      touched.set(a.branchId, set);
+      await targetsRepository.upsertAgentTargetRows(tx, shopAgentWrites(a.branchId, a.userId, input.year, a.months, existing, actor.userId));
+    }
+    if (admin) {
+      for (const branchId of shopBranchIds) {
+        const shop = shops.find((s) => s.branchId === branchId);
+        // A shop figure is shared over the people not set by hand (the agents just written are set by hand), so shop = sum always holds;
+        // with agents only, the shop follows their sum.
+        if (shop) await shareShopTarget(tx, branchId, input.year, shop.months, null, sellersByShop.get(branchId) ?? [], actor.userId);
+        else await syncShopTarget(tx, branchId, input.year, null);
+      }
+    } else {
+      // A manager divides the shop's target between their agents: the shop total cannot change.
+      for (const [branchId, months] of Array.from(touched.entries())) await assertShopBalanced(tx, branchId, input.year, months);
     }
   });
 
@@ -800,4 +895,776 @@ export async function saveAllocation(scope: Scope, actor: RequestActor, input: A
     });
   }
   return getTargetsYear(scope, input.year);
+}
+
+// ─── Shop agents: set by hand vs shared out automatically ───
+
+/**
+ * A shop agent's year of months. A month whose value changed becomes SET BY HAND ('manual'); an unchanged month keeps
+ * its mark if it had one, otherwise it is automatic ('auto' — rows from before this rule, source 'admin', count as automatic).
+ */
+function shopAgentWrites(
+  branchId: string,
+  userId: string,
+  year: number,
+  months: MonthAmounts,
+  existing: AgentTargetRowData[],
+  actorId: string | null,
+): AgentTargetRowWrite[] {
+  const byMonth = new Map(existing.filter((r) => r.userId === userId).map((r) => [r.month, r] as const));
+  return months.map((value, i) => {
+    const e = byMonth.get(i + 1);
+    const changed = wholePounds(e?.targetAmount ?? 0) !== value;
+    return {
+      branchId,
+      userId,
+      year,
+      month: i + 1,
+      targetAmount: String(value),
+      source: changed || e?.source === "manual" ? "manual" : "auto",
+      selfAmount: e?.selfAmount ?? null,
+      note: e?.note ?? null,
+      updatedBy: actorId,
+    };
+  });
+}
+
+/**
+ * A shop's months = the sum of EVERY agent row of the shop for the year (current sellers plus anyone who still holds a
+ * target), so the shop total always equals what the grid shows under it. Run in the same transaction as the agent
+ * writes. `only` limits it to those months (the others keep their stored shop figure, whatever it is).
+ */
+async function syncShopTarget(tx: targetsRepository.TargetsExecutor, branchId: string, year: number, only: ReadonlySet<number> | null = null): Promise<void> {
+  const rows = await targetsRepository.getAgentTargetRowsForYear([branchId], year, undefined, tx);
+  const sums = zeroMonths();
+  for (const r of rows) {
+    if (r.month >= 1 && r.month <= MONTHS_IN_YEAR) sums[r.month - 1] += wholePounds(r.targetAmount);
+  }
+  let months = sums;
+  if (only) {
+    months = zeroMonths();
+    for (const c of await targetsRepository.getShopTargetsForYear([branchId], year, tx)) {
+      if (c.month >= 1 && c.month <= MONTHS_IN_YEAR) months[c.month - 1] = wholePounds(c.amount);
+    }
+    only.forEach((m) => {
+      months[m - 1] = sums[m - 1];
+    });
+  }
+  await targetsRepository.upsertShopTargetMonths(tx, branchId, year, months);
+}
+
+/**
+ * Shares a shop figure between the shop's sellers: hand-set people keep theirs, people who no longer sell here but
+ * still hold a target are kept, the rest is shared equally in whole pounds (leftovers to the first names) and stored
+ * as automatic. Writes the agent rows and the shop months in the caller's transaction. Refuses (400, nothing written
+ * by this call) when the kept figures exceed the typed figure, or everyone is kept and it differs from their sum.
+ * `only` limits it to those months (1-12).
+ */
+async function shareShopTarget(
+  tx: targetsRepository.TargetsExecutor,
+  branchId: string,
+  year: number,
+  typed: readonly number[],
+  only: ReadonlySet<number> | null,
+  sellers: readonly SplitSeller[],
+  actorId: string | null,
+): Promise<{ autoSplit: number; kept: number }> {
+  const existing = await targetsRepository.getAgentTargetRowsForYear([branchId], year, undefined, tx);
+  const sellerIds = new Set(sellers.map((s) => s.userId));
+  const byKey = new Map(existing.map((r) => [`${r.userId}|${r.month}`, r] as const));
+  const writes: AgentTargetRowWrite[] = [];
+  const autoPeople = new Set<string>();
+  const keptPeople = new Set<string>();
+  for (let month = 1; month <= MONTHS_IN_YEAR; month++) {
+    if (only && !only.has(month)) continue;
+    const hand: Record<string, number> = {};
+    let fixed = 0;
+    for (const r of existing) {
+      if (r.month !== month) continue;
+      if (!sellerIds.has(r.userId)) fixed += wholePounds(r.targetAmount);
+      else if (r.source === "manual") hand[r.userId] = wholePounds(r.targetAmount);
+    }
+    const total = typed[month - 1] ?? 0;
+    const split = splitMonth(total, sellers, hand, fixed);
+    if (!split.ok) throw new AppError(refusalMessage(month, split.reason, total, split.handTotal), 400);
+    for (const s of sellers) {
+      if (hand[s.userId] !== undefined) {
+        keptPeople.add(s.userId);
+        continue;
+      }
+      autoPeople.add(s.userId);
+      const e = byKey.get(`${s.userId}|${month}`);
+      writes.push({ branchId, userId: s.userId, year, month, targetAmount: String(split.amounts[s.userId] ?? 0), source: "auto", selfAmount: e?.selfAmount ?? null, note: e?.note ?? null, updatedBy: actorId });
+    }
+  }
+  await targetsRepository.upsertAgentTargetRows(tx, writes);
+  await syncShopTarget(tx, branchId, year, only);
+  return { autoSplit: autoPeople.size, kept: keptPeople.size };
+}
+
+/**
+ * A branch manager only divides the shop's target between their agents: after their writes, every touched month must
+ * still add up to the stored shop target (the long-standing exact-balance rule, now enforced here, not just on screen).
+ */
+async function assertShopBalanced(tx: targetsRepository.TargetsExecutor, branchId: string, year: number, months: ReadonlySet<number>): Promise<void> {
+  const [rows, shopRows] = await Promise.all([
+    targetsRepository.getAgentTargetRowsForYear([branchId], year, undefined, tx),
+    targetsRepository.getShopTargetsForYear([branchId], year, tx),
+  ]);
+  const ordered = Array.from(months).sort((a, b) => a - b);
+  for (const m of ordered) {
+    const agents = rows.filter((r) => r.month === m).reduce((s, r) => s + wholePounds(r.targetAmount), 0);
+    const shop = shopRows.filter((r) => r.month === m).reduce((s, r) => s + wholePounds(r.amount), 0);
+    if (agents !== shop) {
+      const pounds = (n: number) => "£" + n.toLocaleString("en-GB");
+      throw new AppError(
+        `${SPLIT_MONTH_NAMES[m - 1]}: your agents' targets add up to ${pounds(agents)} but the shop target is ${pounds(shop)}. They have to match: move figures between your agents, the shop total can't change here.`,
+        400,
+      );
+    }
+  }
+}
+
+/** Only the months given: a changed month is set by hand, an unchanged one is left alone. */
+function agentEntryWrites(
+  branchId: string,
+  userId: string,
+  year: number,
+  entries: { month: number; value: number }[],
+  existing: AgentTargetRowData[],
+  actorId: string | null,
+): AgentTargetRowWrite[] {
+  const byMonth = new Map(existing.filter((r) => r.userId === userId).map((r) => [r.month, r] as const));
+  return entries.flatMap(({ month, value }) => {
+    const e = byMonth.get(month);
+    if (wholePounds(e?.targetAmount ?? 0) === value) return [];
+    return [{ branchId, userId, year, month, targetAmount: String(value), source: "manual" as const, selfAmount: e?.selfAmount ?? null, note: e?.note ?? null, updatedBy: actorId }];
+  });
+}
+
+async function sellersOf(orgId: string, branchId: string): Promise<SplitSeller[]> {
+  const rows = await targetsRepository.listSellers(orgId, [branchId]);
+  return rows.map((r) => ({ userId: r.userId, name: r.name })).sort(byName((s) => s.name));
+}
+
+// ─── Targets grid (profit + bookings per person/shop, stretch %, homeworker bonus) ───
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+// Unlike the legacy year view, the grid fails closed with 403 when there is no organisation context.
+function requireGridOrg(scope: Scope): string {
+  if (!scope.orgId) throw new AppError("Organisation context required", 403);
+  return scope.orgId;
+}
+
+function requireGridAdmin(scope: Scope): string {
+  if (!isAdminRole(scope)) throw new AppError("Only an organisation admin can manage targets", 403);
+  return requireGridOrg(scope);
+}
+
+function round2(value: number): number {
+  return Math.round(value * 100) / 100;
+}
+
+function gridKey(kind: TargetRowKind, branchId: string, userId: string | null): string {
+  return `${kind}:${branchId}:${userId ?? ""}`;
+}
+
+/** London day-of-month share of the current month already gone (today counts as gone). */
+function monthElapsedShare(now: Date): number {
+  const w = toUkWallClock(now);
+  const daysInMonth = new Date(Date.UTC(w.year, w.month, 0)).getUTCDate();
+  return w.day / daysInMonth;
+}
+
+function toMonthArray(entries: { month: number; value: number }[]): number[] {
+  const months = zeroMonths();
+  for (const e of entries) {
+    if (e.month >= 1 && e.month <= MONTHS_IN_YEAR) months[e.month - 1] += e.value;
+  }
+  return months;
+}
+
+/** null when every month is 0/unset. */
+function targetOrNull(months: number[]): number[] | null {
+  return months.some((m) => m > 0) ? months : null;
+}
+
+function sameMonths(a: number[], b: number[]): boolean {
+  return a.length === b.length && a.every((v, i) => v === b[i]);
+}
+
+function sumMonths(months: number[]): number {
+  return months.reduce((a, b) => a + b, 0);
+}
+
+function actualArray(rows: ActualRow[]): number[] {
+  return toMonthArray(rows.map((r) => ({ month: r.month, value: r.amount }))).map(round2);
+}
+
+function byName<T>(name: (item: T) => string) {
+  return (a: T, b: T) => name(a).localeCompare(name(b), "en-GB", { sensitivity: "base" });
+}
+
+/**
+ * A homeworker's override state for the editor: their own figure (legacy rows read as their own),
+ * whether an admin override exists, and the note. `isOverridden` is true when ANY month is an admin
+ * override row, even one whose value equals their own figure (a note-only save stores exactly that),
+ * so Undo can remove it. The note is the most recently updated override note, else the lowest month's.
+ */
+function buildOverride(rows: AgentTargetRowData[]): GridOverride {
+  const selfMonths = zeroMonths();
+  let isOverridden = false;
+  let noteRow: AgentTargetRowData | null = null;
+  for (const raw of rows) {
+    const r = normalizeHomeworkerRow(raw);
+    if (r.month < 1 || r.month > MONTHS_IN_YEAR) continue;
+    const self = r.selfAmount !== null ? wholePounds(r.selfAmount) : r.source === "self" ? wholePounds(r.targetAmount) : null;
+    if (self !== null) selfMonths[r.month - 1] = self;
+    if (r.source !== "admin") continue;
+    isOverridden = true;
+    if (r.note !== null && isBetterNote(r, noteRow)) noteRow = r;
+  }
+  const selfTotal = sumMonths(selfMonths);
+  return {
+    isOverridden,
+    selfTotal: selfTotal > 0 ? selfTotal : null,
+    selfMonths: selfTotal > 0 ? selfMonths : null,
+    note: noteRow?.note ?? null,
+  };
+}
+
+/** The note currently displayed for a homeworker's row: the most recently updated override note (ties: lowest month). */
+function displayedOverrideNote(existing: AgentTargetRowData[]): string | null {
+  let noteRow: AgentTargetRowData | null = null;
+  for (const raw of existing) {
+    const r = normalizeHomeworkerRow(raw);
+    if (r.source === "admin" && r.note !== null && isBetterNote(r, noteRow)) noteRow = r;
+  }
+  return noteRow?.note ?? null;
+}
+
+/**
+ * The grid's homeworker profit save. Like applyOverride, but only touches what this save changes:
+ * - a month whose value changes is written as an admin override (self figure kept); it takes the supplied note, else keeps its own;
+ * - a supplied note edits the months that carried the note that was displayed (even if their value is unchanged);
+ * - when nothing changes in value and a note is supplied, the owner's own months are stored as an admin override
+ *   with the same values carrying the note (a note-only save);
+ * - every other month is not written at all, so its note, updated_by and updated_at stay as they were.
+ * `note`: undefined = not supplied, null = clear.
+ */
+function applyGridOverride(
+  branchId: string,
+  userId: string,
+  actorId: string | null,
+  year: number,
+  entries: { month: number; value: number }[],
+  note: string | null | undefined,
+  existing: AgentTargetRowData[],
+): AgentTargetRowWrite[] {
+  const byMonth = indexByMonth(existing);
+  const displayed = displayedOverrideNote(existing);
+  const writes: AgentTargetRowWrite[] = [];
+  const ownUnchanged: { month: number; row: AgentTargetRowData }[] = [];
+  let anyChanged = false;
+  const base = { branchId, userId, year, updatedBy: actorId ?? userId };
+  for (const { month, value } of entries) {
+    const e = byMonth.get(month);
+    if (!e && value === 0) continue;
+    if (!e || wholePounds(e.targetAmount) !== value) {
+      anyChanged = true;
+      writes.push({ ...base, month, targetAmount: String(value), source: "admin", selfAmount: e?.selfAmount ?? null, note: note === undefined ? (e?.note ?? null) : note });
+    } else if (e.source === "admin") {
+      if (note !== undefined && e.note === displayed) {
+        writes.push({ ...base, month, targetAmount: e.targetAmount, source: "admin", selfAmount: e.selfAmount, note });
+      }
+    } else {
+      ownUnchanged.push({ month, row: e });
+    }
+  }
+  if (!anyChanged && typeof note === "string") {
+    for (const { month, row } of ownUnchanged) {
+      if (wholePounds(row.targetAmount) <= 0) continue;
+      writes.push({ ...base, month, targetAmount: row.targetAmount, source: "admin", selfAmount: row.selfAmount ?? row.targetAmount, note });
+    }
+  }
+  return writes;
+}
+
+/**
+ * Builds the admin grid rows. `include` lists row keys that must appear even when they would
+ * normally be hidden (a deactivated member with no target, just saved to zero).
+ */
+async function buildGridRows(
+  scope: Scope,
+  orgId: string,
+  year: number,
+  now: Date,
+  include: Set<string> = new Set(),
+): Promise<GridRow[]> {
+  const { visibleShops, agentBranches, visibleHomeworkers } = await selectTargetBranches(scope, orgId);
+  const shopIds = visibleShops.map((b) => b.id);
+  const agentBranchIds = agentBranches.map((b) => b.id);
+  const homeworkerIds = visibleHomeworkers.map((b) => b.id);
+  const allIds = [...agentBranchIds, ...homeworkerIds];
+  const { year: nowYear } = ukYearMonth(now);
+  const hasActuals = year <= nowYear;
+
+  // The average is always "today": a next-year (or past-year) grid uses the same last-12-months figure.
+  const window = averageWindow(now);
+  const [shopRows, agentRows, members, profitActuals, bookingActuals, settings, bonuses, basis, sellerRecords, breakEvenRows] =
+    await Promise.all([
+      targetsRepository.getShopTargetsForYear(shopIds, year),
+      targetsRepository.getAgentTargetRowsForYear(allIds, year),
+      targetsRepository.listMembers(orgId, agentBranchIds),
+      hasActuals ? targetsRepository.getActualsForYear(orgId, year, { ...TARGETS_ACTUALS }) : Promise.resolve([]),
+      hasActuals ? targetsRepository.getBookingCountsForYear(orgId, year, { ...TARGETS_ACTUALS }) : Promise.resolve([]),
+      targetsRepository.getRowSettingsForYear(Array.from(new Set([...shopIds, ...homeworkerIds, ...agentBranchIds])), year),
+      targetsRepository.getBonusSettingsForYear(homeworkerIds, year),
+      targetsRepository.getAverageBasis(orgId, window.start, window.end),
+      targetsRepository.listSellers(orgId, agentBranchIds),
+      targetsRepository.getShopBreakEvenForYear(shopIds, year),
+    ]);
+  const sellerKeys = new Set(sellerRecords.map((s) => `${s.branchId}|${s.userId}`));
+
+  const stretchFor = (branchId: string, userId: string | null): number | null =>
+    settings.find((s) => s.branchId === branchId && s.userId === userId && s.metric === "profit")?.stretchPercent ?? null;
+
+  const profitMetric = (target: number[], actual: number[], branchId: string, userId: string | null): GridMetric => ({
+    target: targetOrNull(target),
+    actual,
+    stretchPercent: stretchFor(branchId, userId),
+  });
+
+  /** Results are counted; the target is the profit target over this row's own average profit per booking. */
+  const bookingsMetric = (profitTarget: number[], actual: number[], basisRows: AverageBasisRow[]): GridBookingsMetric => {
+    const average = summariseAverage(basisRows, window);
+    const derived = deriveBookingsTarget(targetOrNull(profitTarget), average.profitPerBooking);
+    return { target: derived ? derived.months : null, yearTarget: derived ? derived.year : null, actual, stretchPercent: null, average };
+  };
+
+  const agentProfit = (branchId: string, userId: string): number[] =>
+    toMonthArray(
+      agentRows.filter((r) => r.branchId === branchId && r.userId === userId).map((r) => ({ month: r.month, value: wholePounds(r.targetAmount) })),
+    );
+
+  // Agent rows first so shops can report how many are listed.
+  const agentGridRows: GridRow[] = [];
+  for (const m of members) {
+    const profitTarget = agentProfit(m.branchId, m.userId);
+    const key = gridKey("agent", m.branchId, m.userId);
+    // Listed: every seller of the shop, plus anyone who still holds a target (a leaver, a manager who stopped selling).
+    if (!(m.isActive && sellerKeys.has(`${m.branchId}|${m.userId}`)) && !include.has(key) && !profitTarget.some((v) => v > 0)) continue;
+    const branch = agentBranches.find((b) => b.id === m.branchId);
+    agentGridRows.push({
+      key,
+      kind: "agent",
+      branchId: m.branchId,
+      branchName: branch?.name ?? "",
+      userId: m.userId,
+      name: m.name,
+      memberCount: null,
+      profit: {
+        ...profitMetric(profitTarget, actualArray(profitActuals.filter((a) => a.branchId === m.branchId && a.userId === m.userId)), m.branchId, m.userId),
+        handSetMonths: agentRows.filter((r) => r.branchId === m.branchId && r.userId === m.userId && r.source === "manual").map((r) => r.month).sort((a, b) => a - b),
+      },
+      bookings: bookingsMetric(
+        profitTarget,
+        actualArray(bookingActuals.filter((a) => a.branchId === m.branchId && a.userId === m.userId)),
+        basis.filter((r) => r.branchId === m.branchId && r.userId === m.userId),
+      ),
+      bonus: null,
+    });
+  }
+  agentGridRows.sort((a, b) => a.branchName.localeCompare(b.branchName, "en-GB", { sensitivity: "base" }) || a.name.localeCompare(b.name, "en-GB", { sensitivity: "base" }));
+
+  const shopGridRows: GridRow[] = [...visibleShops].sort(byName((b) => b.name)).map((b) => {
+    const shopProfit = toMonthArray(shopRows.filter((r) => r.branchId === b.id).map((r) => ({ month: r.month, value: wholePounds(r.amount) })));
+    const shopBreakEven = toMonthArray(breakEvenRows.filter((r) => r.branchId === b.id).map((r) => ({ month: r.month, value: wholePounds(r.amount) })));
+    return {
+    key: gridKey("shop", b.id, null),
+    kind: "shop" as const,
+    branchId: b.id,
+    branchName: b.name,
+    userId: null,
+    name: b.name,
+    memberCount: agentGridRows.filter((r) => r.branchId === b.id).length,
+    profit: profitMetric(shopProfit, actualArray(profitActuals.filter((a) => a.branchId === b.id)), b.id, null),
+    sellers: sellerRecords.filter((s) => s.branchId === b.id).map((s) => ({ userId: s.userId, name: s.name })).sort(byName((s) => s.name)),
+    // A shop's own average covers every booking made in the shop, agents' or not.
+    bookings: bookingsMetric(shopProfit, actualArray(bookingActuals.filter((a) => a.branchId === b.id)), basis.filter((r) => r.branchId === b.id)),
+    breakEven: targetOrNull(shopBreakEven),
+    bonus: null,
+    };
+  });
+
+  const homeworkerGridRows: GridRow[] = visibleHomeworkers
+    .flatMap((b) => {
+      const ownerId = b.ownerUserId;
+      if (!ownerId) return [];
+      const bonus = bonuses.find((x) => x.branchId === b.id);
+      const ownerProfit = agentProfit(b.id, ownerId);
+      const row: GridRow = {
+        key: gridKey("homeworker", b.id, ownerId),
+        kind: "homeworker",
+        branchId: b.id,
+        branchName: b.name,
+        userId: ownerId,
+        name: b.ownerName ?? b.name,
+        memberCount: null,
+        profit: {
+          ...profitMetric(ownerProfit, actualArray(profitActuals.filter((a) => a.branchId === b.id)), b.id, ownerId),
+          override: buildOverride(agentRows.filter((r) => r.branchId === b.id && r.userId === ownerId)),
+        },
+        // A homeworker's average covers their whole branch.
+        bookings: bookingsMetric(ownerProfit, actualArray(bookingActuals.filter((a) => a.branchId === b.id)), basis.filter((r) => r.branchId === b.id)),
+        bonus: { atTarget: bonus?.bonusAtTarget ?? null, atStretch: bonus?.bonusAtStretch ?? null },
+      };
+      return [row];
+    })
+    .sort(byName((r) => r.name));
+
+  return [...shopGridRows, ...agentGridRows, ...homeworkerGridRows];
+}
+
+export async function getTargetsGrid(scope: Scope, year: number, now: Date = new Date()): Promise<TargetsGrid> {
+  const orgId = requireGridAdmin(scope);
+  const { year: currentYear, month: currentMonth } = ukYearMonth(now);
+  const rows = await buildGridRows(scope, orgId, year, now);
+  return { year, currentYear, currentMonth, monthElapsedShare: monthElapsedShare(now), rows };
+}
+
+interface ResolvedGridTarget {
+  entityName: string;
+  branchName: string;
+  /** Agent in a shop who is no longer an active member (allowed only while they hold a target). */
+  inactiveMember: boolean;
+}
+
+async function resolveGridTarget(orgId: string, input: GridRowInput): Promise<ResolvedGridTarget> {
+  const branches = await targetsRepository.listBranchesByOrg(orgId);
+  const branch = branches.find((b) => b.id === input.branchId);
+  if (!branch) throw new AppError("Branch not found", 404);
+
+  if (input.kind === "shop") {
+    if (input.userId !== undefined) throw new AppError("userId is not allowed for a shop row", 400);
+    if (branch.branchType !== "shop") throw new AppError("Branch is not a shop", 400);
+    // The grid lists active shops only; refuse before anything is written.
+    if (!branch.isActive) throw new AppError("Branch not found", 404);
+    return { entityName: branch.name, branchName: branch.name, inactiveMember: false };
+  }
+
+  if (!input.userId) throw new AppError("userId is required for this row", 400);
+  if (input.kind === "homeworker") {
+    if (branch.branchType !== "homeworker") throw new AppError("Branch is not a homeworker branch", 400);
+    if (!branch.ownerUserId || branch.ownerUserId !== input.userId) throw new AppError("Homeworker not found", 404);
+    return { entityName: branch.ownerName ?? branch.name, branchName: branch.name, inactiveMember: false };
+  }
+
+  // agent
+  if (branch.branchType !== "shop") throw new AppError("Agents are set on a shop branch", 400);
+  if (!branch.isActive) throw new AppError("Branch not found", 404);
+  const [member] = await targetsRepository.listMembers(orgId, [branch.id], input.userId);
+  if (!member) throw new AppError("Agent not found in this branch", 404);
+  if (!member.isActive) {
+    const profitRows = await targetsRepository.getAgentTargetRowsForYear([branch.id], input.year, input.userId);
+    if (profitRows.length === 0) throw new AppError("Agent not found in this branch", 404);
+  }
+  return { entityName: member.name, branchName: branch.name, inactiveMember: !member.isActive };
+}
+
+/** Sum of the stored months before a save, or null when nothing was stored. */
+async function previousTotal(input: GridRowInput, exec: targetsRepository.TargetsExecutor): Promise<number | null> {
+  const { branchId, userId, year } = input;
+  if (input.kind === "shop") {
+    const rows = await targetsRepository.getShopTargetsForYear([branchId], year, exec);
+    return rows.length === 0 ? null : rows.reduce((s, r) => s + wholePounds(r.amount), 0);
+  }
+  const rows = await targetsRepository.getAgentTargetRowsForYear([branchId], year, userId, exec);
+  return rows.length === 0 ? null : rows.reduce((s, r) => s + wholePounds(r.targetAmount), 0);
+}
+
+const GRID_AUDIT_ACTION: Record<TargetRowKind, OrgAuditAction> = {
+  shop: "targets.shop.set",
+  agent: "targets.agent.set",
+  homeworker: "targets.homeworker.override",
+};
+
+/**
+ * Saves one grid row (months + stretch % + homeworker bonus %) in ONE transaction and returns the
+ * updated row. Only profit is saved (shop / agent / homeworker override); a bookings target is derived.
+ * Shop targets are NOT required to equal the sum of their agents here.
+ */
+export async function saveGridRow(
+  scope: Scope,
+  actor: RequestActor,
+  input: GridRowInput,
+  now: Date = new Date(),
+): Promise<GridRow> {
+  const orgId = requireGridAdmin(scope);
+  if (String(input.metric) !== "profit") {
+    throw new AppError("Only profit targets can be set: the bookings target is worked out from the profit target", 400);
+  }
+  if (input.note !== undefined && input.kind !== "homeworker") {
+    throw new AppError("A note applies to homeworker profit targets only", 400);
+  }
+  if (input.breakEven !== undefined && input.kind !== "shop") {
+    throw new AppError("Break-even applies to shops only", 400);
+  }
+  // undefined = keep each month's existing note; "" / null = clear it.
+  const noteInput: string | null | undefined =
+    input.note === undefined ? undefined : input.note?.trim() ? input.note.trim() : null;
+  const target = await resolveGridTarget(orgId, input);
+  const userId = input.kind === "shop" ? null : (input.userId ?? null);
+  // A shop target is shared between the people who sell in it; an agent save moves the shop total with it.
+  // A shop save that carries break-even looks the sellers up inside the transaction, and only when the target changed.
+  const deferSellers = input.kind === "shop" && input.breakEven !== undefined;
+  let sellers: SplitSeller[] = input.kind === "homeworker" || deferSellers ? [] : await sellersOf(orgId, input.branchId);
+  if (input.kind === "shop" && !deferSellers && sellers.length === 0) throw new AppError(NO_SELLERS_MESSAGE, 400);
+  let shared = null as { sellers: number; autoSplit: number; kept: number } | null;
+  const bonusProvided = input.kind === "homeworker" && (input.bonusAtTarget !== undefined || input.bonusAtStretch !== undefined);
+  let before: number | null = null;
+  // Set only when a shop save carries break-even: what was stored before, inside the same transaction.
+  let breakEvenBefore = null as number[] | null;
+  let targetUnchanged = false;
+  let homeworkerWrites: AgentTargetRowWrite[] = [];
+  let bonusAtTarget: number | null = input.bonusAtTarget ?? null;
+  let bonusAtStretch: number | null = input.bonusAtStretch ?? null;
+
+  await targetsRepository.withTransaction(async (tx) => {
+    // Every write to a shop's targets takes the branch lock first, so concurrent saves queue up (even the first ever).
+    if (input.kind !== "homeworker") await targetsRepository.lockBranchForUpdate(tx, input.branchId);
+    // Read what is replaced and the stored bonus in the same transaction as the writes.
+    before = await previousTotal(input, tx);
+    if (bonusProvided) {
+      const existingBonus = (await targetsRepository.getBonusSettingsForYear([input.branchId], input.year, tx))[0];
+      bonusAtTarget = input.bonusAtTarget === undefined ? (existingBonus?.bonusAtTarget ?? null) : input.bonusAtTarget;
+      bonusAtStretch = input.bonusAtStretch === undefined ? (existingBonus?.bonusAtStretch ?? null) : input.bonusAtStretch;
+    }
+    if (input.kind === "shop" && input.breakEven !== undefined) {
+      const priorBreakEven = await targetsRepository.getShopBreakEvenForYear([input.branchId], input.year, tx);
+      breakEvenBefore = toMonthArray(priorBreakEven.map((r) => ({ month: r.month, value: wholePounds(r.amount) })));
+      // A break-even-only save must not leave a "target set" entry: compare the target months and stretch as stored.
+      const priorTarget = toMonthArray(
+        (await targetsRepository.getShopTargetsForYear([input.branchId], input.year, tx)).map((r) => ({ month: r.month, value: wholePounds(r.amount) })),
+      );
+      const priorStretch = (await targetsRepository.getRowSettingsForYear([input.branchId], input.year, tx)).find((s) => s.userId === null)?.stretchPercent ?? null;
+      // No stored stretch counts as the default, so a first-ever break-even save does not look like a target change.
+      targetUnchanged = sameMonths(priorTarget, input.months) && (priorStretch ?? DEFAULT_STRETCH_PERCENT) === input.stretchPercent;
+      if (targetUnchanged) {
+        // Break-even only: no sharing, no shop/agent/stretch writes, so it works with no sellers or hand-set agent figures.
+        await targetsRepository.upsertShopBreakEvenMonths(tx, input.branchId, input.year, input.breakEven, actor.userId);
+        return;
+      }
+      sellers = await sellersOf(orgId, input.branchId);
+      if (sellers.length === 0) throw new AppError(NO_SELLERS_MESSAGE, 400);
+      await targetsRepository.upsertShopBreakEvenMonths(tx, input.branchId, input.year, input.breakEven, actor.userId);
+    }
+    if (input.kind === "shop") {
+      const counts = await shareShopTarget(tx, input.branchId, input.year, input.months, null, sellers, actor.userId);
+      shared = { sellers: sellers.length, ...counts };
+    } else if (input.kind === "agent" && userId) {
+      const existing = await targetsRepository.getAgentTargetRowsForYear([input.branchId], input.year, undefined, tx, true);
+      await targetsRepository.upsertAgentTargetRows(tx, shopAgentWrites(input.branchId, userId, input.year, input.months, existing, actor.userId));
+      await syncShopTarget(tx, input.branchId, input.year, null);
+    } else if (userId) {
+      // Homeworker profit: an admin override (keeps the owner's own figure as self_amount).
+      const existing = await targetsRepository.getAgentTargetRowsForYear([input.branchId], input.year, userId, tx, true);
+      homeworkerWrites = applyGridOverride(input.branchId, userId, actor.userId, input.year, monthEntries(input.months), noteInput, existing);
+      await targetsRepository.upsertAgentTargetRows(tx, homeworkerWrites);
+    }
+    await targetsRepository.upsertRowSetting(tx, {
+      branchId: input.branchId,
+      userId,
+      year: input.year,
+      metric: input.metric,
+      stretchPercent: input.stretchPercent,
+      updatedBy: actor.userId,
+    });
+    if (bonusProvided) {
+      await targetsRepository.upsertBonusSetting(tx, {
+        branchId: input.branchId,
+        year: input.year,
+        bonusAtTarget,
+        bonusAtStretch,
+        updatedBy: actor.userId,
+      });
+    }
+  });
+
+  const breakEvenChanged = breakEvenBefore !== null && input.breakEven !== undefined && !sameMonths(breakEvenBefore, input.breakEven);
+  if (breakEvenChanged && breakEvenBefore !== null && input.breakEven !== undefined) {
+    await audit(actor, "targets.breakeven.set", orgId, {
+      year: input.year,
+      kind: "shop",
+      metric: "profit",
+      branchId: input.branchId,
+      entityName: target.entityName,
+      total: sumMonths(input.breakEven),
+      previousTotal: breakEvenBefore.some((m) => m > 0) ? sumMonths(breakEvenBefore) : null,
+    });
+  }
+
+  // A save that only changed break-even is not a target change.
+  if (!(input.breakEven !== undefined && targetUnchanged)) await audit(
+    actor,
+    GRID_AUDIT_ACTION[input.kind],
+    orgId,
+    {
+      year: input.year,
+      metric: input.metric,
+      kind: input.kind,
+      branchId: input.branchId,
+      userId,
+      entityName: target.entityName,
+      total: sumMonths(input.months),
+      previousTotal: before,
+      stretchPercent: input.stretchPercent,
+      bonusAtTarget: input.kind === "homeworker" ? bonusAtTarget : (input.bonusAtTarget ?? null),
+      bonusAtStretch: input.kind === "homeworker" ? bonusAtStretch : (input.bonusAtStretch ?? null),
+      // Only what was actually stored: the note appears when at least one written month carries it.
+      ...(noteInput !== undefined && homeworkerWrites.some((w) => w.note === noteInput) ? { note: noteInput } : {}),
+      ...(shared ? { sellers: shared.sellers, autoSplit: shared.autoSplit, kept: shared.kept } : {}),
+      ...(input.kind === "homeworker" ? { monthsWritten: homeworkerWrites.length } : {}),
+    },
+    userId ?? undefined,
+  );
+
+  const key = gridKey(input.kind, input.branchId, userId);
+  const rows = await buildGridRows(scope, orgId, input.year, now, new Set([key]));
+  const row = rows.find((r) => r.key === key);
+  if (!row) throw new AppError("Row not found", 404);
+  return row;
+}
+
+/**
+ * "Back to automatic": clears the set-by-hand mark on one shop agent's months for the year. Figures stay as they are
+ * until the next shop save shares them out again. Admin only.
+ */
+export async function clearHandSet(scope: Scope, actor: RequestActor, userId: string, input: ClearHandSetInput, now: Date = new Date()): Promise<GridRow> {
+  const orgId = requireGridAdmin(scope);
+  const target = await resolveGridTarget(orgId, { year: input.year, metric: "profit", kind: "agent", branchId: input.branchId, userId, months: zeroMonths(), stretchPercent: 0 });
+  const sellers = await sellersOf(orgId, input.branchId);
+  await targetsRepository.withTransaction(async (tx) => {
+    await targetsRepository.lockBranchForUpdate(tx, input.branchId);
+    await targetsRepository.clearHandSetMonths(tx, input.branchId, userId, input.year, actor.userId);
+    // Re-share the shop for the year now, so "automatic" never sits next to an old hand-set number. The shop total is
+    // unchanged: each month's figure is what the shop's agents add up to, and nothing kept can exceed it.
+    const rows = await targetsRepository.getAgentTargetRowsForYear([input.branchId], input.year, undefined, tx);
+    const sums = zeroMonths();
+    for (const r of rows) if (r.month >= 1 && r.month <= MONTHS_IN_YEAR) sums[r.month - 1] += wholePounds(r.targetAmount);
+    if (sellers.length > 0) await shareShopTarget(tx, input.branchId, input.year, sums, null, sellers, actor.userId);
+  });
+  await audit(
+    actor,
+    "targets.agent.set",
+    orgId,
+    { year: input.year, metric: "profit", kind: "agent", branchId: input.branchId, userId, entityName: target.entityName, backToAutomatic: true, resharedBetween: sellers.length },
+    userId,
+  );
+  const key = gridKey("agent", input.branchId, userId);
+  const row = (await buildGridRows(scope, orgId, input.year, now, new Set([key]))).find((r) => r.key === key);
+  if (!row) throw new AppError("Row not found", 404);
+  return row;
+}
+
+// ─── History ─────────────────────────────────────────────────────────────
+
+function asRecord(value: unknown): Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
+}
+
+function asString(value: unknown): string | null {
+  return typeof value === "string" && value.length > 0 ? value : null;
+}
+
+function asNumber(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+function numberArraySum(value: unknown): number | null {
+  if (!Array.isArray(value)) return null;
+  const nums = value.filter((v): v is number => typeof v === "number" && Number.isFinite(v));
+  return nums.length === 0 ? null : nums.reduce((a, b) => a + b, 0);
+}
+
+function historyKind(action: string, meta: Record<string, unknown>): TargetHistoryKind | null {
+  if (action === "targets.business.set") return "business";
+  if (action === "targets.shop.set" || action === "targets.breakeven.set") return "shop";
+  if (action === "targets.agent.set") return "agent";
+  if (action.startsWith("targets.homeworker.")) return "homeworker";
+  if (action === "targets.bookings.set") {
+    const k = meta.kind;
+    return k === "shop" || k === "agent" || k === "homeworker" ? k : null;
+  }
+  return null;
+}
+
+/** The single branch / person a legacy row concerned, when it can be derived without a lookup per row. */
+function legacyIds(kind: TargetHistoryKind | null, meta: Record<string, unknown>, targetUserId: string | null) {
+  const branchIds = [asString(meta.branchId), ...(Array.isArray(meta.branchIds) ? meta.branchIds.map(asString) : [])].filter(
+    (v): v is string => v !== null,
+  );
+  const agentIds = [
+    ...(Array.isArray(meta.userIds) ? meta.userIds.map(asString) : []),
+    ...(Array.isArray(meta.agents) ? meta.agents.map((a) => asString(asRecord(a).userId)) : []),
+  ].filter((v): v is string => v !== null);
+  if (kind === "shop") return { branchId: branchIds.length === 1 ? branchIds[0] : null, userId: null };
+  if (kind === "agent") return { branchId: null, userId: agentIds.length === 1 ? agentIds[0] : targetUserId };
+  if (kind === "homeworker") return { branchId: null, userId: targetUserId };
+  return { branchId: null, userId: null };
+}
+
+export async function getTargetsHistory(scope: Scope, limit: number): Promise<TargetHistory> {
+  const orgId = requireGridAdmin(scope);
+  const entries = await organizationAuditService.listTargetEntries(orgId, limit);
+
+  const prepared = entries.map((e) => {
+    const meta = asRecord(e.metadata);
+    const kind = historyKind(e.action, meta);
+    const ids = legacyIds(kind, meta, e.targetUserId);
+    return { e, meta, kind, ids };
+  });
+
+  // One batched lookup for rows that carry no entityName of their own.
+  const branchIds = new Set<string>();
+  const userIds = new Set<string>();
+  for (const p of prepared) {
+    if (asString(p.meta.entityName)) continue;
+    if (p.ids.branchId && UUID_RE.test(p.ids.branchId)) branchIds.add(p.ids.branchId);
+    if (p.ids.userId) userIds.add(p.ids.userId);
+  }
+  const names =
+    branchIds.size + userIds.size === 0
+      ? { branches: new Map<string, string>(), users: new Map<string, string>() }
+      : await targetsRepository.getNamesByIds(Array.from(branchIds), Array.from(userIds));
+
+  const items: TargetHistoryItem[] = prepared.map(({ e, meta, kind, ids }) => {
+    const metricRaw = meta.metric;
+    const metric: TargetMetric | null =
+      metricRaw === "bookings" || metricRaw === "profit"
+        ? metricRaw
+        : e.action === "targets.bookings.set"
+          ? "bookings"
+          : kind
+            ? "profit"
+            : null;
+    const entityName =
+      asString(meta.entityName) ??
+      (ids.branchId ? (names.branches.get(ids.branchId) ?? null) : null) ??
+      (ids.userId ? (names.users.get(ids.userId) || null) : null);
+    return {
+      id: e.id,
+      at: e.createdAt.toISOString(),
+      actorName: e.actorName,
+      action: e.action,
+      entityName,
+      kind,
+      metric,
+      year: asNumber(meta.year),
+      total: asNumber(meta.total) ?? numberArraySum(meta.months),
+      sharedBetween: e.action === "targets.shop.set" ? asNumber(meta.sellers) : null,
+    };
+  });
+  return { items };
 }

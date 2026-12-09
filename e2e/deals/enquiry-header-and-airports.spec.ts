@@ -58,11 +58,14 @@ test.describe("enquiry departure airport order", () => {
     const drawer = await openEnquiryDrawer(page, client.id);
     // Popular and most-used airports are chips (pinned order first, then the agency's most used); everything else is behind a search.
     const chips = drawer.getByTestId("chips-departure-airport");
-    const labels = (await chips.getByRole("button").allInnerTexts()).map((t) => t.trim());
-    // Only NCL, MAN and LHR exist among the pinned codes in the test data, in pinned order.
-    expect(labels.slice(0, 3)).toEqual(["Newcastle International (NCL)", "Manchester (MAN)", "London Heathrow (LHR)"]);
-    expect(labels.slice(3, 5)).toEqual(["Bristol (BRS)", "Aberdeen (ABZ)"]);
-    expect(labels).toHaveLength(5);
+    // The airport list loads after the drawer opens: wait for all five chips (the count is asserted again below) before reading their text.
+    // Only NCL, MAN and LHR exist among the pinned codes in the test data, in pinned order. Poll: under parallel load the chips
+    // can be re-drawn once the agency's most-used list arrives, and a single read in between returned an empty list.
+    const readLabels = async () => (await chips.getByRole("button").allInnerTexts()).map((t) => t.trim());
+    await expect
+      .poll(readLabels, { timeout: 30_000 })
+      .toEqual(["Newcastle International (NCL)", "Manchester (MAN)", "London Heathrow (LHR)", "Bristol (BRS)", "Aberdeen (ABZ)"]);
+    const labels = await readLabels();
 
     // The remaining airports are in the search box, A-Z, and the popular ones are not repeated there.
     await drawer.getByTestId("input-departure-airport").click();

@@ -26,6 +26,8 @@ export interface DepartureRow {
   /** YYYY-MM-DD */
   travelDate: string;
   nights: number | null;
+  /** Adults + children + infants on the booking. */
+  travellers: number;
   title: string | null;
   destination: string | null;
   operatorName: string | null;
@@ -34,6 +36,12 @@ export interface DepartureRow {
   supplierRef: string;
   checks: DepartureChecks;
   lastChange: DepartureLastChange | null;
+  /** YYYY-MM-DD: travel date minus the main operator's balance-due weeks (14 when unknown). Computed by the server. */
+  finalBalanceDate: string;
+  /** Balance due now: not ticked paid, not departed, on or past finalBalanceDate. Computed by the server. */
+  dueNow: boolean;
+  /** Only on a tick answer: why a tick did not change what the person asked for (e.g. "Still done: boarding passes are in for everyone"). */
+  notice?: string;
 }
 
 export type DepartureCheckKey = keyof DepartureChecks;
@@ -46,6 +54,21 @@ export interface DepartureSummary {
   leavingSoonNotCompleted: number;
   notPaid: number;
   notPaidSoon: number;
+  /** Adults + children + infants across the departures in the window. */
+  travellers: number;
+  /** Outstanding items in the window: not fully paid + tickets not in house + passport info missing. */
+  missingBeforeTravel: number;
+  missingBreakdown: { notPaid: number; ticketsNotIn: number; passportMissing: number };
+  /** "Balances to collect": not paid, not departed, and on or past the final-balance date (travel date minus the operator's weeks, 14 default). */
+  balancesDueByDeparture: NotPaidByDeparture;
+}
+
+export interface NotPaidByDeparture {
+  within7Days: number;
+  days8to14: number;
+  laterThisMonth: number;
+  afterThisMonth: number;
+  total: number;
 }
 
 export interface DepartureListParams {
@@ -53,6 +76,10 @@ export interface DepartureListParams {
   from?: string;
   /** YYYY-MM-DD, exclusive. */
   to?: string;
+  /** Narrow to one branch (admin dashboard branch picker). */
+  branchId?: string;
+  /** Keep only the soonest N departures (server caps at 50). */
+  limit?: number;
 }
 
 export type DeparturesTab = "tickets" | "balances";

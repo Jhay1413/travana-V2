@@ -84,8 +84,11 @@ export function displayFigures(result: StatementResult): StatementFigures {
 }
 
 /** Warning text when live figures drifted from the frozen statement; null otherwise. */
-export function driftMessage(result: Pick<StatementResult, "driftWarning" | "liveGross">): string | null {
+export function driftMessage(result: Pick<StatementResult, "driftWarning" | "liveGross"> & Partial<Pick<StatementResult, "driftMayBeLostOrCancelled">>): string | null {
   if (!result.driftWarning) return null;
+  if (result.driftMayBeLostOrCancelled) {
+    return `Figures have changed since this statement was finalised; live gross: ${formatMoney(result.liveGross)}. This may be because a booking in this period was lost or cancelled after the statement was finalised. The finalised figures are unchanged.`;
+  }
   return `Figures have changed since this statement was finalised; live gross: ${formatMoney(result.liveGross)}`;
 }
 
@@ -94,4 +97,13 @@ export function formatMoney(value: string | null | undefined): string {
   if (value === null || value === undefined || value === "") return "–";
   const n = Number(value);
   return Number.isFinite(n) ? currencyFull.format(n) : "–";
+}
+
+/** A date shown on a statement row, in Europe/London (not UTC): a booking made just after midnight BST shows on its own day. */
+export function formatLondonDate(value: string | null | undefined): string {
+  if (!value) return "–";
+  const d = new Date(value);
+  return Number.isNaN(d.getTime())
+    ? "–"
+    : d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "Europe/London" });
 }

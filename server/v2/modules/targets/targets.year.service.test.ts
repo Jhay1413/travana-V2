@@ -7,10 +7,13 @@ vi.mock("./targets.repository", () => ({
   userBelongsToBranch: vi.fn(),
   getActiveBranchMemberIds: vi.fn(),
   getAllShopTargets: vi.fn(),
-  bulkUpsertShopTargets: vi.fn(),
+  listSellers: vi.fn(),
+  lockBranchForUpdate: vi.fn(),
+  upsertShopTargetMonths: vi.fn(),
+  getAllShopTargets: vi.fn(),
+  getAllAgentTargets: vi.fn(),
   getAllAgentTargets: vi.fn(),
   getAgentTargetsByUserId: vi.fn(),
-  bulkUpsertAgentTargets: vi.fn(),
   getAllAgents: vi.fn(),
   getShopTargetsByDateRange: vi.fn(),
   getAgentTargetsByDateRange: vi.fn(),
@@ -28,7 +31,6 @@ vi.mock("./targets.repository", () => ({
   getActualsForYear: vi.fn(),
   upsertOrgTargets: vi.fn(),
   upsertShopTargetMonths: vi.fn(),
-  upsertAgentTargetMonths: vi.fn(),
   upsertAgentTargetRows: vi.fn(),
   deleteAgentTargetRows: vi.fn(),
 }));
@@ -175,7 +177,7 @@ describe("getTargetsYear", () => {
     expect(y.canEdit).toEqual({
       business: true, shopBranchIds: ["s1", "s2"], agentBranchIds: ["s1", "s2"], homeworkers: true, mine: false,
     });
-    expect(repo.getActualsForYear).toHaveBeenCalledWith("o1", 2026, {});
+    expect(repo.getActualsForYear).toHaveBeenCalledWith("o1", 2026, { excludeLost: true });
   });
 
   it("reports an admin override with its note and the owner's remembered figure", async () => {
@@ -204,7 +206,7 @@ describe("getTargetsYear", () => {
     expect(y.branches.map((b) => b.id)).toEqual(["s1"]);
     expect(repo.getShopTargetsForYear).toHaveBeenCalledWith(["s1"], 2026);
     expect(repo.listMembers).toHaveBeenCalledWith("o1", ["s1"], undefined);
-    expect(repo.getActualsForYear).toHaveBeenCalledWith("o1", 2026, { branchIds: ["s1"] });
+    expect(repo.getActualsForYear).toHaveBeenCalledWith("o1", 2026, { excludeLost: true, branchIds: ["s1"] });
     expect(y.canEdit).toEqual({ business: false, shopBranchIds: [], agentBranchIds: ["s1"], homeworkers: false, mine: false });
   });
 
@@ -225,7 +227,7 @@ describe("getTargetsYear", () => {
     expect(y.agents.map((a) => a.userId)).toEqual(["a1"]);
     expect(repo.listMembers).toHaveBeenCalledWith("o1", ["s1"], "a1");
     expect(repo.getAgentTargetRowsForYear).toHaveBeenCalledWith(["s1"], 2026, "a1");
-    expect(repo.getActualsForYear).toHaveBeenCalledWith("o1", 2026, { userId: "a1" });
+    expect(repo.getActualsForYear).toHaveBeenCalledWith("o1", 2026, { excludeLost: true, userId: "a1" });
     expect(y.canEdit).toEqual({ business: false, shopBranchIds: [], agentBranchIds: [], homeworkers: false, mine: false });
   });
 
@@ -434,9 +436,12 @@ describe("saveAllocation", () => {
     ).rejects.toMatchObject({ statusCode: 400 });
   });
 
-  it("writes every provided row in ONE transaction and audits per kind", async () => {
+  const sellersFor = (...ids: string[]) => ids.map((id) => ({ branchId: "s1", userId: id, name: id.toUpperCase() }));
+
+  it("writes every provided row in ONE transaction, locks the shops in order, and keeps every shop equal to its agents", async () => {
     vi.mocked(repo.getOrgBranchesByIds).mockResolvedValue(shopsRows("s1", "s2"));
     vi.mocked(repo.getMemberUserIds).mockResolvedValue(new Set(["a1"]));
+    vi.mocked(repo.listSellers).mockResolvedValue(sellersFor("a1"));
 
     const y = await service.saveAllocation(admin, ACTOR, {
       year: 2026,
@@ -447,17 +452,48 @@ describe("saveAllocation", () => {
 
     expect(repo.withTransaction).toHaveBeenCalledTimes(1);
     expect(repo.upsertOrgTargets).toHaveBeenCalledWith(TX, "o1", 2026, twelve(10));
-    expect(repo.upsertShopTargetMonths).toHaveBeenCalledWith(TX, "s1", 2026, twelve(5));
-    expect(repo.upsertAgentTargetMonths).toHaveBeenCalledWith(TX, "s2", "a1", 2026, twelve(2), "actor1");
+    expect(vi.mocked(repo.lockBranchForUpdate).mock.calls.map((c) => c[1])).toEqual(["s1", "s2"]);
+    // s2: the agent's months are set by hand (first call); s1: the shop figure is shared out (second call, automatic rows).
+    const calls = vi.mocked(repo.upsertAgentTargetRows).mock.calls;
+    expect(calls[0][1].every((r) => r.branchId === "s2" && r.userId === "a1" && r.targetAmount === "2" && r.source === "manual")).toBe(true);
+    expect(calls[1][1].every((r) => r.branchId === "s1" && r.targetAmount === "5" && r.source === "auto")).toBe(true);
+    // Both shops had their total rewritten in the same transaction.
+    expect(vi.mocked(repo.upsertShopTargetMonths).mock.calls.map((c) => c[1])).toEqual(["s1", "s2"]);
     const actions = vi.mocked(organizationAuditService.record).mock.calls.map((c) => c[0].action);
     expect(actions).toEqual(["targets.business.set", "targets.shop.set", "targets.agent.set"]);
     expect(y.year).toBe(2026);
   });
 
+  it("a shop figure together with agent figures for the same shop: agents are hand-set first, the shop shares the rest", async () => {
+    vi.mocked(repo.getOrgBranchesByIds).mockResolvedValue(shopsRows("s1"));
+    vi.mocked(repo.getMemberUserIds).mockResolvedValue(new Set(["a1"]));
+    vi.mocked(repo.listSellers).mockResolvedValue(sellersFor("a1", "b2"));
+    // After the agent write, a1 holds 700 by hand in January (what the shared routine then reads back).
+    vi.mocked(repo.getAgentTargetRowsForYear).mockImplementation(async (_b, _y, userId) =>
+      userId === "a1" ? [] : [row({ branchId: "s1", userId: "a1", month: 1, targetAmount: "700", source: "manual" })],
+    );
+    await service.saveAllocation(admin, ACTOR, {
+      year: 2026,
+      shops: [{ branchId: "s1", months: [1000, ...twelve(0).slice(1)] }],
+      agents: [{ branchId: "s1", userId: "a1", months: [700, ...twelve(0).slice(1)] }],
+    });
+    const second = vi.mocked(repo.upsertAgentTargetRows).mock.calls[1][1];
+    expect(second.find((r) => r.month === 1)).toMatchObject({ userId: "b2", targetAmount: "300", source: "auto" });
+    expect(second.find((r) => r.userId === "a1" && r.month === 1)).toBeUndefined(); // a1 kept by hand
+  });
+
+  it("an admin shop figure with nobody who sells is refused (400) before anything is written", async () => {
+    vi.mocked(repo.getOrgBranchesByIds).mockResolvedValue(shopsRows("s1"));
+    vi.mocked(repo.listSellers).mockResolvedValue([]);
+    await expect(service.saveAllocation(admin, ACTOR, { year: 2026, shops: [{ branchId: "s1", months: twelve(5) }] })).rejects.toMatchObject({ statusCode: 400 });
+    expect(repo.withTransaction).not.toHaveBeenCalled();
+  });
+
   it("a failure part-way through the transaction propagates and nothing is audited (all-or-nothing)", async () => {
     vi.mocked(repo.getOrgBranchesByIds).mockResolvedValue(shopsRows("s1"));
     vi.mocked(repo.getMemberUserIds).mockResolvedValue(new Set(["a1"]));
-    vi.mocked(repo.upsertAgentTargetMonths).mockRejectedValue(new Error("db down"));
+    vi.mocked(repo.listSellers).mockResolvedValue(sellersFor("a1"));
+    vi.mocked(repo.upsertAgentTargetRows).mockRejectedValue(new Error("db down"));
 
     await expect(
       service.saveAllocation(admin, ACTOR, {
@@ -472,14 +508,81 @@ describe("saveAllocation", () => {
     expect(organizationAuditService.record).not.toHaveBeenCalled();
   });
 
-  it("branch_manager can allocate agents in their own branch", async () => {
+  it("branch_manager: agents are hand-set, the shop total is NOT rewritten, and a balanced split is accepted", async () => {
     vi.mocked(repo.getOrgBranchesByIds).mockResolvedValue(shopsRows("s1"));
     vi.mocked(repo.getMemberUserIds).mockResolvedValue(new Set(["a1"]));
+    vi.mocked(repo.getAgentTargetRowsForYear).mockResolvedValue([]);
+    vi.mocked(repo.getShopTargetsForYear).mockResolvedValue(Array.from({ length: 12 }, (_, i) => ({ branchId: "s1", month: i + 1, amount: "3" })));
+    // After the write the agents add up to the shop's 3 a month (mock reads back one agent holding 3).
+    vi.mocked(repo.getAgentTargetRowsForYear).mockImplementation(async (_b, _y, userId) =>
+      userId ? [] : Array.from({ length: 12 }, (_, i) => row({ branchId: "s1", userId: "a1", month: i + 1, targetAmount: "3", source: "manual" })),
+    );
 
     await service.saveAllocation(manager, ACTOR, { year: 2026, agents: [{ branchId: "s1", userId: "a1", months: twelve(3) }] });
 
-    expect(repo.upsertAgentTargetMonths).toHaveBeenCalledWith(TX, "s1", "a1", 2026, twelve(3), "actor1");
+    expect(vi.mocked(repo.upsertAgentTargetRows).mock.calls[0][1].every((r) => r.targetAmount === "3" && r.source === "manual")).toBe(true);
     expect(repo.upsertOrgTargets).not.toHaveBeenCalled();
+    expect(repo.upsertShopTargetMonths).not.toHaveBeenCalled();
+    expect(repo.lockBranchForUpdate).toHaveBeenCalledWith(TX, "s1");
+  });
+
+  it("branch_manager: changing the shop total is refused on the SERVER (400) naming the month and both totals", async () => {
+    vi.mocked(repo.getOrgBranchesByIds).mockResolvedValue(shopsRows("s1"));
+    vi.mocked(repo.getMemberUserIds).mockResolvedValue(new Set(["a1"]));
+    vi.mocked(repo.getShopTargetsForYear).mockResolvedValue([{ branchId: "s1", month: 1, amount: "200" }]);
+    // existing figure of the agent, then what the agents add up to after the write: 250 against the shop's 200
+    vi.mocked(repo.getAgentTargetRowsForYear).mockImplementation(async (_b, _y, userId) =>
+      userId
+        ? [row({ branchId: "s1", userId: "a1", month: 1, targetAmount: "100", source: "auto" })]
+        : [row({ branchId: "s1", userId: "a1", month: 1, targetAmount: "150" }), row({ branchId: "s1", userId: "a2", month: 1, targetAmount: "100" })],
+    );
+    const err = await service.saveAllocation(manager, ACTOR, { year: 2026, agents: [{ branchId: "s1", userId: "a1", months: [150, ...twelve(0).slice(1)] }] }).catch((e: unknown) => e);
+    expect(err).toMatchObject({ statusCode: 400 });
+    const message = (err as { message: string }).message;
+    expect(message).toContain("January");
+    expect(message).toContain("£250");
+    expect(message).toContain("£200");
+    expect(organizationAuditService.record).not.toHaveBeenCalled();
+  });
+});
+
+describe("legacy POST /shop and /agent on shop branches (the Reports sheet)", () => {
+  const adm = { orgRole: "org_admin", orgRoles: ["org_admin"], orgId: "o1", branchId: "s1", userId: "actor1" } as never;
+  beforeEach(() => {
+    vi.mocked(repo.getBranchInfo).mockResolvedValue({ branchType: "shop", ownerUserId: null });
+    vi.mocked(repo.getActiveBranchMemberIds).mockResolvedValue(new Set(["a1"]));
+    vi.mocked(repo.getAllAgentTargets).mockResolvedValue([] as never);
+    vi.mocked(repo.getAllShopTargets).mockResolvedValue([] as never);
+    vi.mocked(repo.listSellers).mockResolvedValue([{ branchId: "s1", userId: "a1", name: "Ann" }, { branchId: "s1", userId: "b2", name: "Bob" }]);
+  });
+
+  it("an agent write marks the changed month as set by hand and re-syncs only that month of the shop, in one transaction", async () => {
+    vi.mocked(repo.getAgentTargetRowsForYear).mockResolvedValue([row({ branchId: "s1", userId: "a1", month: 3, targetAmount: "100", source: "auto" })]);
+    vi.mocked(repo.getShopTargetsForYear).mockResolvedValue([{ branchId: "s1", month: 3, amount: "999" }, { branchId: "s1", month: 5, amount: "555" }]);
+    await service.upsertAgentTargets(adm, [{ userId: "a1", year: 2026, month: 3, targetAmount: "120" }, { userId: "a1", year: 2026, month: 4, targetAmount: "0" }], undefined, ACTOR);
+    expect(repo.lockBranchForUpdate).toHaveBeenCalledWith(TX, "s1");
+    expect(vi.mocked(repo.upsertAgentTargetRows).mock.calls[0][1]).toEqual([
+      expect.objectContaining({ month: 3, targetAmount: "120", source: "manual", userId: "a1" }),
+    ]);
+    const shopMonths = vi.mocked(repo.upsertShopTargetMonths).mock.calls[0][3];
+    expect(shopMonths[4]).toBe(555); // an untouched month keeps its stored shop figure
+  });
+
+  it("a shop write goes through the equal split with the same refusals", async () => {
+    vi.mocked(repo.getAgentTargetRowsForYear).mockResolvedValue([row({ branchId: "s1", userId: "a1", month: 2, targetAmount: "900", source: "manual" })]);
+    vi.mocked(repo.getShopTargetsForYear).mockResolvedValue([]);
+    const err = await service.upsertShopTargets(adm, [{ year: 2026, month: 2, targetAmount: "500" }], undefined, ACTOR).catch((e: unknown) => e);
+    expect(err).toMatchObject({ statusCode: 400 });
+    expect((err as { message: string }).message).toContain("February");
+    expect(repo.upsertAgentTargetRows).not.toHaveBeenCalled();
+    expect(repo.upsertShopTargetMonths).not.toHaveBeenCalled();
+  });
+
+  it("a branch manager's agent write that changes the shop total is refused (400)", async () => {
+    const mgr = { orgRole: "branch_manager", orgRoles: ["branch_manager"], orgId: "o1", branchId: "s1", userId: "m1" } as never;
+    vi.mocked(repo.getAgentTargetRowsForYear).mockResolvedValue([row({ branchId: "s1", userId: "a1", month: 3, targetAmount: "100" })]);
+    vi.mocked(repo.getShopTargetsForYear).mockResolvedValue([{ branchId: "s1", month: 3, amount: "50" }]);
+    await expect(service.upsertAgentTargets(mgr, [{ userId: "a1", year: 2026, month: 3, targetAmount: "120" }], undefined, ACTOR)).rejects.toMatchObject({ statusCode: 400 });
     expect(repo.upsertShopTargetMonths).not.toHaveBeenCalled();
   });
 });
@@ -534,8 +637,9 @@ describe("legacy writes are audited", () => {
     const adm = { orgRole: "org_admin", orgRoles: ["org_admin"], orgId: "o1", branchId: "s1", userId: "actor1" } as never;
     vi.mocked(repo.getBranchInfo).mockResolvedValue({ branchType: "shop", ownerUserId: null });
     vi.mocked(repo.getActiveBranchMemberIds).mockResolvedValue(new Set(["a1"]));
-    vi.mocked(repo.bulkUpsertShopTargets).mockResolvedValue([]);
-    vi.mocked(repo.bulkUpsertAgentTargets).mockResolvedValue([]);
+    vi.mocked(repo.listSellers).mockResolvedValue([{ branchId: "s1", userId: "a1", name: "Ann" }]);
+    vi.mocked(repo.getAllShopTargets).mockResolvedValue([] as never);
+    vi.mocked(repo.getAllAgentTargets).mockResolvedValue([] as never);
 
     await service.upsertShopTargets(adm, [{ year: 2026, month: 1, targetAmount: "100" }], undefined, ACTOR);
     await service.upsertAgentTargets(adm, [{ userId: "a1", year: 2026, month: 1, targetAmount: "100" }], undefined, ACTOR);
@@ -647,7 +751,6 @@ describe("legacy POST /agent on an owned homeworker branch", () => {
       ACTOR,
     );
 
-    expect(repo.bulkUpsertAgentTargets).not.toHaveBeenCalled();
     const [, rows] = vi.mocked(repo.upsertAgentTargetRows).mock.calls[0];
     expect(rows).toEqual([
       { branchId: "h1", userId: "hw1", year: 2026, month: 3, targetAmount: "900", source: "admin", selfAmount: "800.00", note: null, updatedBy: "actor1" },
@@ -660,7 +763,8 @@ describe("legacy validateYear matches the new range", () => {
   it("accepts 2000 and 2100, rejects 1999", async () => {
     const adm = { orgRole: "org_admin", orgRoles: ["org_admin"], orgId: "o1", branchId: "s1", userId: "actor1" } as never;
     vi.mocked(repo.getBranchInfo).mockResolvedValue({ branchType: "shop", ownerUserId: null });
-    vi.mocked(repo.bulkUpsertShopTargets).mockResolvedValue([]);
+    vi.mocked(repo.listSellers).mockResolvedValue([{ branchId: "s1", userId: "a1", name: "Ann" }]);
+    vi.mocked(repo.getAllShopTargets).mockResolvedValue([] as never);
     await expect(service.upsertShopTargets(adm, [{ year: 2100, month: 1, targetAmount: "1" }])).resolves.toBeDefined();
     await expect(service.upsertShopTargets(adm, [{ year: 1999, month: 1, targetAmount: "1" }])).rejects.toMatchObject({ statusCode: 400 });
   });
@@ -721,5 +825,28 @@ describe("getMemberYearTargets", () => {
     await expect(service.getMemberYearTargets(platformNoOrg, "a1", 2026)).rejects.toMatchObject({ statusCode: 400 });
     const noBranch = { ...(manager as object), branchId: null } as never;
     await expect(service.getMemberYearTargets(noBranch, "a1", 2026)).rejects.toMatchObject({ statusCode: 400 });
+  });
+});
+
+describe("revert audit entry", () => {
+  it("records year and the profit metric so Change history can say what was undone", async () => {
+    vi.mocked(repo.findHomeworkerBranchByOwner).mockResolvedValue({ id: "h1", name: "HB" });
+    vi.mocked(repo.getAgentTargetRowsForYear).mockResolvedValue([]);
+    await service.revertHomeworkerOverride(admin, ACTOR, "hw1", 2027);
+    expect(organizationAuditService.record).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "targets.homeworker.revert",
+        targetUserId: "hw1",
+        metadata: { year: 2027, branchId: "h1", metric: "profit" },
+      }),
+    );
+  });
+
+  it("with no own figure on any overridden month the revert removes those rows (the existing endpoint's behaviour)", async () => {
+    vi.mocked(repo.findHomeworkerBranchByOwner).mockResolvedValue({ id: "h1", name: "HB" });
+    vi.mocked(repo.getAgentTargetRowsForYear).mockResolvedValue([row({ month: 4, targetAmount: "900.00", source: "admin", selfAmount: null })]);
+    await service.revertHomeworkerOverride(admin, ACTOR, "hw1", 2026);
+    expect(vi.mocked(repo.upsertAgentTargetRows).mock.calls[0][1]).toEqual([]);
+    expect(repo.deleteAgentTargetRows).toHaveBeenCalledWith(TX, "h1", "hw1", 2026, [4]);
   });
 });

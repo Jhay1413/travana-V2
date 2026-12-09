@@ -66,3 +66,19 @@ describe("bookingSectionState", () => {
     expect(state.find((s) => s.key === "hotel")).toBeUndefined();
   });
 });
+
+describe("Hotel Only and Flight Only bookings", () => {
+  it("hotel only keeps the booking-only sections and has no flights", () => {
+    expect(keys("hotel-only")).toEqual(["references", "overview", "travel", "hotel", "extras", "upsells", "images", "costings", "tags"]);
+  });
+  it("flight only has flights and no hotel", () => {
+    expect(keys("flight-only", { hasClient: true })).toEqual([
+      "references", "overview", "travel", "flights", "extras", "upsells", "images", "costings", "wallet", "tags",
+    ]);
+  });
+  it("flight only counts a one-way outbound as done", () => {
+    const state = bookingSectionState("flight-only", {}, { ...empty, outboundDepartAirportId: "a", outboundArriveAirportId: "b", outboundDepartDate: "2026-07-01" });
+    expect(state.find((s) => s.key === "flights")?.done).toBe(true);
+    expect(bookingSectionsDone({ ...empty, kind: "flight-only", outboundDepartAirportId: "a", outboundArriveAirportId: "b", outboundDepartDate: "2026-07-01" }).flights).toBe(true);
+  });
+});

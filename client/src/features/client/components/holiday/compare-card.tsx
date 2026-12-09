@@ -48,6 +48,8 @@ const ROWS: RowDef[] = [
   { label: "Total", render: (c) => gbp2(c.total) },
   { label: "Dates", render: (c) => c.dates },
   { label: "Board", render: (c) => c.board },
+  { label: "Type", render: (c) => c.type },
+  { label: "Check-in", render: (c) => c.checkIn },
   { label: "Outbound", render: (c) => c.outbound },
 ];
 

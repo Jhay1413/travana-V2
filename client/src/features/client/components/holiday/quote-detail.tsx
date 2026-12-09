@@ -6,14 +6,16 @@ import { CruiseItinerary } from "@/features/quote/components/CruiseItinerary";
 import { transformQuoteData } from "@/features/quote/components/quote-types";
 import { buildQuoteLikeFields } from "@/features/client/components/holiday-fields";
 import { factRows } from "@/features/client/lib/holiday-facts";
+import { starRatingOf } from "@/features/client/lib/holiday-variant";
 import { pickCompareQuotes } from "@/features/client/lib/compare-rows";
 import { ActivityCard } from "@/features/client/components/holiday/activity-card";
 import { CompareCard } from "@/features/client/components/holiday/compare-card";
+import { DealBookingBanner } from "@/features/quote/components/DealBookingBanner";
 import { ConvertDialog } from "@/features/client/components/holiday/convert-dialog";
 import { FactsCard } from "@/features/client/components/holiday/facts-card";
 import { Hero } from "@/features/client/components/holiday/hero";
 import { HolidayMessage, HolidayPageShell } from "@/features/client/components/holiday/holiday-page-shell";
-import { firstNameOf, type HolidayDetailBaseProps } from "@/features/client/components/holiday/holiday-detail.types";
+import { firstNameOf, type EditSection, type HolidayDetailBaseProps } from "@/features/client/components/holiday/holiday-detail.types";
 import { StageBox } from "@/features/client/components/holiday/stage-box";
 import { TopBar } from "@/features/client/components/holiday/top-bar";
 import { TripCostingsCard } from "@/features/client/components/holiday/trip-costings-card";
@@ -29,6 +31,7 @@ export function QuoteDetail(props: HolidayDetailBaseProps) {
   const display = useMemo(() => (raw ? transformQuoteData(raw) : null), [raw]);
   const photos = useHolidayPhotos(raw);
   const [editOpen, setEditOpen] = useState(false);
+  const [editSection, setEditSection] = useState<EditSection | undefined>(undefined);
   const [convertOpen, setConvertOpen] = useState(false);
   const [viewerIndex, setViewerIndex] = useState<number | null>(null);
 
@@ -38,7 +41,11 @@ export function QuoteDetail(props: HolidayDetailBaseProps) {
     [id, quotes, bookings],
   );
   const title = display?.quoteTitle || "Untitled quote";
-  const openEdit = () => setEditOpen(true);
+  // Only "extras" is a known section; anything else (e.g. a click event) opens the dialog normally.
+  const openEdit = (section?: EditSection) => {
+    setEditSection(section === "extras" ? "extras" : undefined);
+    setEditOpen(true);
+  };
 
   const topBar = (
     <TopBar
@@ -51,7 +58,11 @@ export function QuoteDetail(props: HolidayDetailBaseProps) {
       quoteData={raw}
       readOnly={readOnly}
       editOpen={editOpen}
-      onEditOpenChange={setEditOpen}
+      editSection={editSection}
+      onEditOpenChange={(open) => {
+        setEditOpen(open);
+        if (!open) setEditSection(undefined);
+      }}
       onConvert={() => setConvertOpen(true)}
       onOpenExpiryDialog={onOpenExpiryDialog}
       onDeleted={onDeleted}
@@ -88,6 +99,7 @@ export function QuoteDetail(props: HolidayDetailBaseProps) {
         topBar={topBar}
         main={
           <>
+            <DealBookingBanner dealBooking={raw.deal_booking} />
             <Hero
               display={display}
               raw={raw}
@@ -98,9 +110,9 @@ export function QuoteDetail(props: HolidayDetailBaseProps) {
               onExtendExpiry={() => onOpenExpiryDialog(raw.date_expiry)}
             />
             <FactsCard
-              fields={factRows(buildQuoteLikeFields(display))}
+              fields={factRows(buildQuoteLikeFields(display, starRatingOf(raw)))}
               readOnly={readOnly}
-              onEdit={openEdit}
+              onEdit={() => openEdit()}
               supplierUrl={raw.quote_ref}
             />
             {hasCruise && display.cruise && <CruiseItinerary itinerary={display.cruise.itinerary} />}

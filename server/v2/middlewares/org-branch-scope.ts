@@ -7,8 +7,9 @@ import { getUserId } from '../../utils/get-user-id';
 import { accountBlock, isOrgSuspendedFor, rejectBlockedSession, rejectOrgSuspended } from './auth/account-standing';
 import { organizationRepository } from '../modules/organization/organization.repository';
 import { resolveAccountBlock } from './auth/resolve-account-block';
+import { userActivityService } from '../modules/user/user-activity.service';
 
-export async function orgBranchScope(req: Request, res: Response, next: NextFunction): Promise<void> {
+async function resolveOrgScope(req: Request, res: Response, next: NextFunction): Promise<void> {
   const sessionUser = (req as any).user;
   const userId = getUserId(req) ?? sessionUser?.userId ?? sessionUser?.id;
 
@@ -97,4 +98,19 @@ export async function orgBranchScope(req: Request, res: Response, next: NextFunc
   req.orgRoles = roles;
   req.orgRole  = primaryRole(roles) ?? (dbUser.orgRole ?? '');
   return next();
+}
+
+/**
+ * Resolves the org/branch/role scope. Once a request is admitted (every next() above),
+ * the user's "last seen" stamp is refreshed, throttled and fire-and-forget. Rejected
+ * requests (banned, suspended, no org) are not recorded as activity.
+ */
+export async function orgBranchScope(req: Request, res: Response, next: NextFunction): Promise<void> {
+  await resolveOrgScope(req, res, (err?: unknown) => {
+    if (err === undefined) {
+      const sessionUser = (req as Request & { user?: { userId?: string; id?: string } }).user;
+      userActivityService.touch(getUserId(req) ?? sessionUser?.userId ?? sessionUser?.id);
+    }
+    next(err);
+  });
 }

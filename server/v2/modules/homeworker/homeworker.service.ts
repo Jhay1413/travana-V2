@@ -6,6 +6,7 @@ import { newInviteCredentials, sendInviteEmail } from '../invite/invite-email.se
 import { organizationSeatService } from '../organization/organization-seat.service';
 import { organizationAuditService } from '../organization/organization-audit.service';
 import { userAccessService } from '../user/user-access.service';
+import type { RequestActor } from '../../utils/request-actor';
 import type {
   HomeworkerActor,
   HomeworkerListItem,
@@ -39,6 +40,17 @@ function resolveShare(requested: ProfitSharePercentInput | undefined, orgDefault
   if (requested !== undefined) return toPercentString(requested);
   if (orgDefault !== null && orgDefault !== undefined) return String(orgDefault);
   return null;
+}
+
+function toNumberOrNull(value: string | null | undefined): number | null {
+  if (value === null || value === undefined) return null;
+  const n = Number(value);
+  return Number.isFinite(n) ? n : null;
+}
+
+/** Numeric comparison, so "12" and "12.00" are the same share. */
+function shareChanged(before: string | null, after: string): boolean {
+  return toNumberOrNull(before) !== toNumberOrNull(after);
 }
 
 export function deriveHomeworkerStatus(row: Pick<HomeworkerListRow, 'isActive' | 'inviteToken' | 'memberIsActive'>): HomeworkerStatus {
@@ -197,7 +209,7 @@ export const homeworkerService = {
     };
   },
 
-  async update(branchId: string, orgId: string, input: UpdateHomeworkerInput) {
+  async update(branchId: string, orgId: string, input: UpdateHomeworkerInput, requestActor?: RequestActor) {
     const branch = await homeworkerRepository.findHomeworkerBranch(branchId, orgId);
     if (!branch) throw new AppError('Homeworker not found', 404);
 
@@ -214,10 +226,26 @@ export const homeworkerService = {
 
     const updated = await homeworkerRepository.update(branchId, orgId, patch);
     if (!updated) throw new AppError('Homeworker not found', 404);
+
+    // Audit only a real change of share (sending the same value again is not a change).
+    if (requestActor && patch.profitSharePercent !== undefined && shareChanged(branch.profitSharePercent, patch.profitSharePercent)) {
+      await organizationAuditService.record({
+        actor: requestActor,
+        action: 'homeworker.share.change',
+        orgId,
+        targetUserId: branch.ownerUserId,
+        metadata: {
+          branchId,
+          userId: branch.ownerUserId,
+          fromSharePercent: toNumberOrNull(branch.profitSharePercent),
+          toSharePercent: toNumberOrNull(patch.profitSharePercent),
+        },
+      });
+    }
     return updated;
   },
 
-  async archive(branchId: string, orgId: string) {
+  async archive(branchId: string, orgId: string, requestActor?: RequestActor) {
     const branch = await homeworkerRepository.findHomeworkerBranch(branchId, orgId);
     if (!branch) throw new AppError('Homeworker not found', 404);
     if (!branch.isActive) throw new AppError('Homeworker is already archived', 409);
@@ -230,6 +258,15 @@ export const homeworkerService = {
     if (!archived) throw new AppError('Homeworker not found', 404);
     // Archiving closes their access; committed, so end any live session too.
     if (archived.ownerUserId) await userAccessService.revokeAccess(archived.ownerUserId);
+    if (requestActor) {
+      await organizationAuditService.record({
+        actor: requestActor,
+        action: 'homeworker.archive',
+        orgId,
+        targetUserId: archived.ownerUserId,
+        metadata: { branchId, userId: archived.ownerUserId },
+      });
+    }
     return archived;
   },
 
@@ -252,10 +289,12 @@ export const homeworkerService = {
     if (!branch) throw new AppError('Homeworker not found', 404);
     if (branch.profitSharePercent === null) throw new AppError('Profit share not set', 400);
 
-    const [totals, bookingRows, upsellRows, finalised] = await Promise.all([
+    const [totals, bookingRows, upsellRows, excludedBookings, excludedUpsells, finalised] = await Promise.all([
       homeworkerRepository.getStatementTotals(orgId, branchId, period.from, period.to, branch.profitSharePercent),
       homeworkerRepository.getStatementLines(orgId, branchId, period.from, period.to),
       homeworkerRepository.getStatementUpsellLines(orgId, branchId, period.from, period.to),
+      homeworkerRepository.getStatementExcludedLines(orgId, branchId, period.from, period.to),
+      homeworkerRepository.getStatementExcludedUpsellLines(orgId, branchId, period.from, period.to),
       homeworkerRepository.findStatement(branchId, period.from, period.to),
     ]);
     const lines: StatementLine[] = [
@@ -263,18 +302,23 @@ export const homeworkerService = {
       ...upsellRows.map((r): StatementLine => ({ ...r, type: 'upsell' })),
     ];
 
+    // Everything the live statement leaves out because of the booking's state: lost/cancelled bookings, then their upsells.
+    const excludedLines = [...excludedBookings, ...excludedUpsells];
+    const driftWarning = finalised !== null && finalised.grossProfit !== totals.gross;
     return {
       branch: { id: branch.id, name: branch.name, ownerUserId: branch.ownerUserId, profitSharePercent: branch.profitSharePercent },
       period: toResultPeriod(period),
       // A finalised period shows the frozen figures; live ones are exposed via liveGross.
       gross: finalised ? finalised.grossProfit : totals.gross,
       liveGross: totals.gross,
-      driftWarning: finalised !== null && finalised.grossProfit !== totals.gross,
+      driftWarning,
+      driftMayBeLostOrCancelled: driftWarning && excludedLines.length > 0,
       sharePercent: finalised ? finalised.sharePercent : branch.profitSharePercent,
       homeworkerShare: finalised ? finalised.homeworkerShare : totals.homeworkerShare,
       orgShare: finalised ? finalised.orgShare : totals.orgShare,
       bookingCount: totals.bookingCount,
       lines,
+      excludedLines,
       finalised,
     };
   },

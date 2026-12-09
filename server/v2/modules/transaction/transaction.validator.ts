@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { QUOTE_STATUS_MAP } from "./quote-status-map";
+import { starRatingSchema } from "../quote/quote-child.validator";
 
 const DEAL_PRIORITIES = ["low", "medium", "high"] as const;
 
@@ -42,6 +43,9 @@ const travelDate = z
   })
   .optional();
 
+// A hotel row: free-form, but star_rating is bounded 1..5 (or null) so a bad value is a 400, not a database error.
+const accommodationRow = z.object({ star_rating: starRatingSchema }).passthrough();
+
 const dealChildShape = {
   holiday_type_id: uuidField,
   travel_date: travelDate,
@@ -63,7 +67,9 @@ const dealChildShape = {
   attractionTickets: arrayOfObjects,
   loungePasses: arrayOfObjects,
   airportParkings: arrayOfObjects,
-  extraAccommodations: arrayOfObjects,
+  extraAccommodations: z.array(accommodationRow).optional(),
+  // null / absent = no main hotel (Flight Only).
+  primaryAccommodation: accommodationRow.nullable().optional(),
 };
 
 const noIdKeys = (label: string) => (value: Record<string, unknown>, ctx: z.RefinementCtx) => {

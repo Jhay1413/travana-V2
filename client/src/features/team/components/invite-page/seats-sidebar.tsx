@@ -1,6 +1,7 @@
 import { useOrgSeats } from "@/features/organization/api/use-organization-queries";
 import { cn } from "@/lib/utils";
-import { MATRIX_ROLES, PERMISSION_COUNT, permissionCount } from "../../lib/role-permissions";
+import { MATRIX_COLUMNS } from "../../lib/team-permissions";
+import { roleHelp } from "../../lib/team-roles";
 import { pendingNote, seatPercent, seatsAfter, seatsOver } from "../../lib/seat-math";
 import { RolePill } from "../shared/role-pill";
 import { TEAM_CARD } from "../shared/team-styles";
@@ -46,11 +47,11 @@ export function SeatsSidebar({ adding, onMatrix }: { adding: number; onMatrix: (
 
       <section className={cn(TEAM_CARD, "p-4")} aria-label="What each role can do">
         <div className="mb-1.5 text-[14px] font-semibold">What each role can do</div>
-        {MATRIX_ROLES.map((r) => (
+        {MATRIX_COLUMNS.map((r) => (
           <div key={r} className="flex items-center justify-between gap-2 border-t border-social-border py-2">
             <RolePill role={r} />
             <span className="text-[12px] text-social-muted">
-              {permissionCount(r)} of {PERMISSION_COUNT} permissions
+              {roleHelp(r)}
             </span>
           </div>
         ))}

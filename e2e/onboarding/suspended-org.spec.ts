@@ -24,7 +24,7 @@ async function expectRefused(request: APIRequestContext, path: string): Promise<
 }
 
 test.describe("suspended organisation", () => {
-  test("running sessions are refused, login is refused, and unsuspending restores both", async ({ playwright, baseURL, request }) => {
+  test("running sessions are refused, login is refused, and unsuspending restores both", { tag: "@smoke" }, async ({ playwright, baseURL, request }) => {
     const agency = await seedAgency();
     const agent = await seedMember({ orgId: agency.orgId, branchId: agency.branchId, orgRole: "agent" });
     const platform = await seedPlatformAdmin();

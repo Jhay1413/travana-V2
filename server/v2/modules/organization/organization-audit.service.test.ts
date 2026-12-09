@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 vi.mock("../platform-admin/platform-admin-audit.repository", () => ({
-  platformAdminAuditRepository: { create: vi.fn() },
+  platformAdminAuditRepository: { create: vi.fn(), findOrgHistory: vi.fn() },
 }));
 
 import { organizationAuditService } from "./organization-audit.service";
@@ -42,5 +42,32 @@ describe("organizationAuditService.record", () => {
     ).resolves.toBeUndefined();
 
     spy.mockRestore();
+  });
+});
+
+describe("organizationAuditService.listTargetEntries", () => {
+  it("reads this organisation's targets.* rows through the audit repository", async () => {
+    vi.mocked(platformAdminAuditRepository.findOrgHistory).mockResolvedValue([]);
+    await expect(organizationAuditService.listTargetEntries("o1", 6)).resolves.toEqual([]);
+    expect(platformAdminAuditRepository.findOrgHistory).toHaveBeenCalledWith("o1", "targets.", 6);
+  });
+});
+
+describe("organizationAuditService.listTeamEntries", () => {
+  it("reads the team change-log actions in ONE call with several prefixes, leaving statement actions out", async () => {
+    vi.mocked(platformAdminAuditRepository.findOrgHistory).mockResolvedValue([]);
+    await expect(organizationAuditService.listTeamEntries("o1", 6)).resolves.toEqual([]);
+    expect(platformAdminAuditRepository.findOrgHistory).toHaveBeenCalledTimes(1);
+    const [orgId, prefixes, limit] = vi.mocked(platformAdminAuditRepository.findOrgHistory).mock.calls[0];
+    expect(orgId).toBe("o1");
+    expect(limit).toBe(6);
+    expect(prefixes).toEqual(["member.", "invite.", "user.role.", "homeworker.share.", "homeworker.archive"]);
+    expect((prefixes as string[]).some((p) => "homeworker.statement.finalise".startsWith(p))).toBe(false);
+  });
+
+  it("accepts the two new homeworker actions", async () => {
+    await organizationAuditService.record({ actor, action: "homeworker.share.change", orgId: "o1", targetUserId: "hw1", metadata: { branchId: "b1" } });
+    await organizationAuditService.record({ actor, action: "homeworker.archive", orgId: "o1", targetUserId: "hw1" });
+    expect(vi.mocked(platformAdminAuditRepository.create).mock.calls.map((c) => c[0].action)).toEqual(["homeworker.share.change", "homeworker.archive"]);
   });
 });

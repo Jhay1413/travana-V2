@@ -1,5 +1,6 @@
 // Intentionally outside the shop/homeworker partition: portal reads are client-facing and token-gated, not staff reads.
 import { and, desc, eq, isNull } from 'drizzle-orm';
+import { notTestDealCond } from "../../utils/live-booking";
 import { db } from '../../config/database';
 import { booking, clientPassenger, clientTable, transaction, user, type ClientPassengerRow } from '@shared/schema';
 
@@ -85,7 +86,7 @@ export const portalPassportsRepository = {
           .where(and(eq(booking.id, bookingId), eq(transaction.client_id, clientId)))
           .limit(1)
       : await base
-          .where(and(eq(transaction.client_id, clientId), eq(transaction.is_active, true), eq(transaction.is_test, false)))
+          .where(and(eq(transaction.client_id, clientId), eq(transaction.is_active, true), notTestDealCond()))
           .orderBy(desc(transaction.created_at))
           .limit(1);
     return row ?? null;

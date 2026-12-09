@@ -1,4 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+vi.mock("../booking-checklist/booking-checklist-sync.service", () => ({
+  bookingChecklistSync: { syncBooking: vi.fn().mockResolvedValue(0), syncClient: vi.fn().mockResolvedValue(0), syncMany: vi.fn().mockResolvedValue(0) },
+  staffActor: vi.fn().mockResolvedValue({ type: "staff", id: "u1", name: "Staff" }),
+}));
 
 vi.mock("./neon-client.repository", () => ({
   neonClientRepository: { create: vi.fn(), update: vi.fn(), findById: vi.fn() },

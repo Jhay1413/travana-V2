@@ -8,6 +8,7 @@ vi.mock("../modules/user-org-roles/user-org-roles.repository", () => ({
   userOrgRolesRepository: { findRolesByUserAndOrg: vi.fn() },
 }));
 
+vi.mock("../modules/user/user-activity.service", () => ({ userActivityService: { touch: vi.fn() } }));
 vi.mock("../modules/organization/organization.repository", () => ({
   organizationRepository: { findById: vi.fn() },
 }));
@@ -15,6 +16,7 @@ vi.mock("../modules/organization/organization.repository", () => ({
 import { orgBranchScope } from "./org-branch-scope";
 import { organizationRepository } from "../modules/organization/organization.repository";
 import { authStorage } from "./auth/storage";
+import { userActivityService } from "../modules/user/user-activity.service";
 import { branchMemberRepository } from "../modules/branch-member/branch-member.repository";
 import { userOrgRolesRepository } from "../modules/user-org-roles/user-org-roles.repository";
 
@@ -217,5 +219,31 @@ describe("orgBranchScope suspended organisation", () => {
     expect(next).toHaveBeenCalledOnce();
     expect(req.orgId).toBe("orgX");
     expect(organizationRepository.findById).not.toHaveBeenCalled();
+  });
+});
+
+describe("orgBranchScope last-activity hook", () => {
+  it("records activity for an admitted request", async () => {
+    vi.mocked(branchMemberRepository.findActiveContextByUserId).mockResolvedValue({
+      orgId: "org1", branchId: "b1", orgRole: "agent", branchType: "shop", ownerUserId: null,
+    } as never);
+    await run("u1", "agent");
+    expect(userActivityService.touch).toHaveBeenCalledWith("u1");
+  });
+
+  it("does not record activity when the request is rejected (no user, or no organisation)", async () => {
+    const res = mockRes();
+    const next = vi.fn();
+    await orgBranchScope({ session: {} } as never, res, next);
+    expect(res.status).toHaveBeenCalledWith(401);
+
+    vi.mocked(authStorage.getUser).mockResolvedValue({ id: "u9", role: null, orgId: null, orgRole: null } as never);
+    vi.mocked(branchMemberRepository.findActiveContextByUserId).mockResolvedValue(null as never);
+    const res2 = mockRes();
+    await orgBranchScope({ user: { id: "u9" }, session: {} } as never, res2, next);
+    expect(res2.status).toHaveBeenCalledWith(403);
+
+    expect(next).not.toHaveBeenCalled();
+    expect(userActivityService.touch).not.toHaveBeenCalled();
   });
 });

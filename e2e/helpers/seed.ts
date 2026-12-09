@@ -72,7 +72,7 @@ export function randomIp(): string {
 
 /** Reference data the deal forms need. Global (not per agency); seeded once by global setup. */
 export const REF = {
-  packageTypes: ["Package Holiday", "Hot Tub Break", "Cruise Package", "Flight Only"],
+  packageTypes: ["Package Holiday", "Hot Tub Break", "Cruise Package", "Hotel Only", "Flight Only"],
   boardBasis: ["All Inclusive", "Half Board", "Bed and Breakfast"],
   country: { name: "United Kingdom", code: "GB" },
   spain: { name: "Spain", code: "ES" },

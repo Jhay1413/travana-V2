@@ -63,3 +63,22 @@ describe("convertQuoteToBookingValidator", () => {
     expect(convertQuoteToBookingValidator.safeParse({ params, body: { haysRef: "HAY-1234567", supplierRef: "   " } }).success).toBe(false);
   });
 });
+
+describe("updateBookingValidator - hidden sections and star rating", () => {
+  it("allows explicit null flights and primaryAccommodation (delete signal)", () => {
+    expect(updateBookingValidator.safeParse({ body: { outboundFlight: null, inboundFlight: null, primaryAccommodation: null } }).success).toBe(true);
+  });
+
+  it("accepts star_rating 1..5 or null and rejects out of range / non-integers", () => {
+    for (const star_rating of [1, 5, null]) {
+      expect(updateBookingValidator.safeParse({ body: { primaryAccommodation: { star_rating } } }).success).toBe(true);
+    }
+    for (const star_rating of [0, 6, 2.5, "3"]) {
+      expect(updateBookingValidator.safeParse({ body: { primaryAccommodation: { star_rating } } }).success).toBe(false);
+    }
+  });
+
+  it("accepts num_of_nights 0", () => {
+    expect(updateBookingValidator.safeParse({ body: { num_of_nights: 0 } }).success).toBe(true);
+  });
+});

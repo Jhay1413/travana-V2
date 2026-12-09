@@ -70,7 +70,7 @@ function expectStatuses(actual: Partial<Record<Key, number>>, visible: Key[], wh
 }
 
 test.describe("who can open which ticket", () => {
-  test("each role sees exactly its own slice, by id and in the lists", async ({ page }) => {
+  test("each role sees exactly its own slice, by id and in the lists", { tag: "@smoke" }, async ({ page }) => {
     const w = await workWorld(page);
     const t = await buildTickets(page, w);
     type Case = { who: string; email: string; visible: Key[]; mine?: Key[]; all?: Key[] | 403 };

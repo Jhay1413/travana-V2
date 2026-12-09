@@ -71,15 +71,112 @@ export interface MonthsInput {
   months: MonthAmounts;
 }
 
-export interface OverrideInput extends MonthsInput {
-  note?: string;
+// ---- Targets page (grid) ----
+
+export type TargetMetric = "profit" | "bookings";
+export type GridRowKind = "shop" | "agent" | "homeworker";
+
+/** Homeworker profit rows only: the admin override against the homeworker's own figure. */
+export interface HomeworkerOverride {
+  /** An admin override is in force and differs from their own figure. */
+  isOverridden: boolean;
+  /** Their own figure for the year; null when they have none. */
+  selfTotal: number | null;
+  selfMonths: number[] | null;
+  note: string | null;
 }
 
-/** The wizard's working numbers, kept as the text typed into each box. */
-export interface Plan {
-  business: string;
-  /** Keyed by branch id. */
-  shops: Record<string, string>;
-  /** Keyed by user id. */
-  agents: Record<string, string>;
+/** A row's own average profit per booking over the last 12 months: the basis of its bookings target. */
+export interface BookingsAverage {
+  /** Null when there were no bookings, or the mean is not above 0. */
+  profitPerBooking: number | null;
+  bookingsCounted: number;
+  profitTotal: number;
+  /** London dates, both inclusive. */
+  from: string;
+  to: string;
+}
+
+export interface MetricSeries {
+  /** Twelve whole numbers, January first; null when no target is set. */
+  target: number[] | null;
+  actual: number[];
+  stretchPercent: number | null;
+  /** Present on homeworker rows, profit only. */
+  override?: HomeworkerOverride;
+  /** Shop agent rows, profit only: the months (1 to 12) whose figure was set by hand. */
+  handSetMonths?: number[];
+  /** Bookings only: the year's profit target worked out as a whole and rounded up (the months are each rounded up on their own). */
+  yearTarget?: number | null;
+  /** Bookings only (from the server). The Company row has none. */
+  average?: BookingsAverage;
+}
+
+export interface GridBonus {
+  atTarget: number | null;
+  atStretch: number | null;
+}
+
+export interface GridRow {
+  key: string;
+  kind: GridRowKind;
+  branchId: string;
+  branchName: string;
+  userId: string | null;
+  name: string;
+  memberCount: number | null;
+  profit: MetricSeries;
+  bookings: MetricSeries;
+  bonus: GridBonus | null;
+  /** Shop rows: the people the shop target is shared between (name order). */
+  sellers?: Array<{ userId: string; name: string }>;
+  /** Shop rows, profit only: twelve whole pounds, January first; null when every month is 0. Absent on other rows. */
+  breakEven?: number[] | null;
+}
+
+export interface TargetsGrid {
+  year: number;
+  currentYear: number;
+  /** 1 to 12. */
+  currentMonth: number;
+  /** Share of the current month gone, 0 to 1. */
+  monthElapsedShare: number;
+  rows: GridRow[];
+}
+
+export interface SaveGridRowInput {
+  year: number;
+  /** Only profit is saved; a bookings target is worked out. */
+  metric: "profit";
+  kind: GridRowKind;
+  branchId: string;
+  userId?: string;
+  months: number[];
+  stretchPercent: number;
+  bonusAtTarget?: number | null;
+  bonusAtStretch?: number | null;
+  /** Homeworker profit only: why the figure was changed (max 500). "" clears it. */
+  note?: string | null;
+  /** Shop rows on profit only: exactly twelve whole pounds, January first. Omitted = unchanged. */
+  breakEven?: number[];
+}
+
+export type HistoryKind = "business" | GridRowKind;
+
+export interface HistoryItem {
+  id: string;
+  at: string;
+  actorName: string;
+  action: string;
+  entityName: string | null;
+  kind: HistoryKind | null;
+  metric: TargetMetric | null;
+  year: number | null;
+  total: number | null;
+  /** A shop save: how many people it was shared between. */
+  sharedBetween?: number | null;
+}
+
+export interface TargetsHistory {
+  items: HistoryItem[];
 }

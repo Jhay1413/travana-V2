@@ -30,6 +30,8 @@ export function applyCheck(row: DepartureRow, key: DepartureCheckKey, value: boo
   return {
     ...row,
     checks,
+    // A paid tick clears "balance due now" at once; an untick keeps the last server answer until the server replies.
+    dueNow: key === "fullyPaid" && value ? false : row.dueNow,
     lastChange: { by: actor.id, byName: actor.name, at: now.toISOString(), what: stampText(key, value) },
   };
 }

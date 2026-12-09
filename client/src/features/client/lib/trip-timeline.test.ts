@@ -203,3 +203,130 @@ describe("buildTripExtras", () => {
     expect(extras.every((e) => e.tone === "extra")).toBe(true);
   });
 });
+
+describe("buildTripStops: Hotel Only", () => {
+  const hotelOnly = (parts: Partial<QuoteDisplay> = {}) =>
+    display({
+      packageType: "Hotel Only",
+      travelDate: "2026-12-21",
+      returnDate: "2026-12-22",
+      checkInDate: "2026-12-21",
+      checkInTime: "15:00",
+      nights: 1,
+      destinationName: "Dublin",
+      resortName: "St Stephen’s Green",
+      countryName: "Ireland",
+      passengers: { adults: 2, children: 0, childAges: [] },
+      passengersInfants: 0,
+      accommodation: { property: "The Fitzwilliam Hotel", board: "Bed & Breakfast", roomType: "Deluxe Room", notes: "" },
+      ...parts,
+    });
+
+  it("has check-in, your stay and check-out with the reference labels, tones and text", () => {
+    const stops = buildTripStops(hotelOnly());
+    expect(stops.map((s) => s.kind)).toEqual(["stay-checkin", "stay-nights", "stay-checkout"]);
+    expect(stops.map((s) => s.tone)).toEqual(["hotel", "stay", "return"]);
+    expect(stops.map((s) => s.label)).toEqual(["Hotel check-in", "Your stay, 1 night", "Hotel check-out"]);
+    expect(stops[0]).toMatchObject({
+      title: "The Fitzwilliam Hotel",
+      lines: ["Mon 21 Dec 2026, from 15:00", "St Stephen’s Green, Dublin, Ireland"],
+      pills: ["Deluxe Room", "Bed & Breakfast"],
+    });
+    expect(stops[1]!.title).toBe("2 Adults · Hotel");
+    expect(stops[2]!.title).toBe("Tue 22 Dec 2026");
+  });
+
+  it("pluralises the stay and skips the time and passengers when missing", () => {
+    const stops = buildTripStops(hotelOnly({ nights: 3, checkInTime: "", passengers: { adults: 0, children: 0, childAges: [] } }));
+    expect(stops[0]!.lines[0]).toBe("Mon 21 Dec 2026");
+    expect(stops[1]).toMatchObject({ label: "Your stay, 3 nights", title: "Hotel" });
+    expect(stops[2]!.title).toBe("Thu 24 Dec 2026");
+  });
+
+  it("has no stops without any hotel details", () => {
+    const q = hotelOnly({ nights: 0, travelDate: "", checkInDate: "", accommodation: { property: "", board: "", roomType: "", notes: "" } });
+    expect(buildTripStops(q)).toEqual([]);
+  });
+
+  it("never invents a return flight from the return date, a transfer or a flight-extras note without flights", () => {
+    const kinds = buildTripStops(hotelOnly({ transferType: "Private", flightMeals: "Yes" })).map((s) => s.kind);
+    expect(kinds).toEqual(["stay-checkin", "stay-nights", "stay-checkout"]);
+  });
+
+  it("puts flights added as an extra in chronological position as normal flight stops", () => {
+    const stops = buildTripStops(
+      hotelOnly({
+        flights: {
+          outbound: leg({ from: "MAN", to: "DUB", flightNo: "FR1", departDate: "2026-12-21", departTime: "07:10", arriveDate: "2026-12-21", arriveTime: "08:20" }),
+          inbound: leg({ from: "DUB", to: "MAN", flightNo: "FR2", departDate: "2026-12-22", departTime: "18:00", arriveDate: "2026-12-22", arriveTime: "19:10" }),
+          outboundConnecting: [],
+          inboundConnecting: [],
+        },
+      }),
+    );
+    expect(stops.map((s) => s.kind)).toEqual(["outbound", "stay-checkin", "stay-nights", "stay-checkout", "inbound"]);
+    expect(stops[0]).toMatchObject({ from: "MAN", to: "DUB", departTime: "07:10", arriveTime: "08:20" });
+  });
+
+  it("keeps an extra hotel as the normal hotel-extra stop", () => {
+    const extra = [{ property: "Second Hotel", checkInDate: "2026-12-22", noOfNights: 2, board: "Room Only", roomType: "", tourOperatorName: null }];
+    expect(buildTripStops(hotelOnly({ extraAccommodations: extra })).map((s) => s.kind)).toContain("hotel-extra");
+  });
+});
+
+describe("buildTripStops: Flight Only", () => {
+  const flightOnly = (parts: Partial<QuoteDisplay> = {}) =>
+    display({
+      packageType: "Flight Only",
+      travelDate: "2026-12-21",
+      returnDate: "2026-12-28",
+      nights: 7,
+      transferType: "Private",
+      flights: {
+        outbound: leg({ from: "MAN", to: "TFS", flightNo: "BA1", departDate: "2026-12-21", departTime: "07:10" }),
+        inbound: leg({ from: "TFS", to: "MAN", flightNo: "BA2", departDate: "2026-12-28", departTime: "16:45" }),
+        outboundConnecting: [],
+        inboundConnecting: [],
+      },
+      ...parts,
+    });
+
+  it("is the outbound and return flights only (no transfer, no hotel)", () => {
+    expect(buildTripStops(flightOnly()).map((s) => s.kind)).toEqual(["outbound", "inbound"]);
+  });
+
+  it("lists outbound legs then inbound legs in order", () => {
+    const q = flightOnly();
+    q.flights.outboundConnecting = [leg({ from: "TFS", to: "LPA", departDate: "2026-12-21", departTime: "12:00" })];
+    q.flights.inboundConnecting = [leg({ from: "LPA", to: "TFS", departDate: "2026-12-28", departTime: "20:00" })];
+    expect(buildTripStops(q).map((s) => s.kind)).toEqual(["outbound", "outbound-connecting", "inbound", "inbound-connecting"]);
+  });
+
+  it("is a one-way journey when there is no return flight, even though a return date exists", () => {
+    const q = flightOnly({ flights: { outbound: leg({ from: "MAN", to: "TFS", departDate: "2026-12-21" }), inbound: leg(), outboundConnecting: [], inboundConnecting: [] } });
+    expect(buildTripStops(q).map((s) => s.kind)).toEqual(["outbound"]);
+  });
+
+  it("renders an extra hotel as the normal hotel stop", () => {
+    const extra = [{ property: "Hotel Sol", checkInDate: "2026-12-21", noOfNights: 7, board: "", roomType: "", tourOperatorName: null }];
+    expect(buildTripStops(flightOnly({ extraAccommodations: extra })).map((s) => s.kind)).toEqual(["outbound", "hotel-extra", "inbound"]);
+  });
+
+  it("is empty with no flights and keeps meals/seats out without flights", () => {
+    expect(buildTripStops(flightOnly({ flightMeals: "Yes", flights: { outbound: leg(), inbound: leg(), outboundConnecting: [], inboundConnecting: [] } }))).toEqual([]);
+  });
+});
+
+describe("buildTripStops: package regression", () => {
+  it("is exactly as before for a Package Holiday, an unknown type and an empty type", () => {
+    for (const packageType of ["Package Holiday", "Something new", ""]) {
+      const kinds = buildTripStops(holiday({ packageType })).map((s) => s.kind);
+      expect(kinds).toEqual(["outbound", "transfer", "hotel", "inbound"]);
+    }
+  });
+
+  it("still infers a return stop from the return date for a package (only the new types are strict)", () => {
+    const q = holiday({ packageType: "Package Holiday", flights: { outbound: leg(), inbound: leg(), outboundConnecting: [], inboundConnecting: [] } });
+    expect(buildTripStops(q).map((s) => s.kind)).toContain("inbound");
+  });
+});

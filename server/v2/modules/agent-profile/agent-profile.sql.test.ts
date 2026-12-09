@@ -26,7 +26,7 @@ describe("dealScopeConds", () => {
 
   it("excludes test and inactive deals", () => {
     const q = render(and(...dealScopeConds({ orgId: "o1" })) as SQL);
-    expect(q.sql).toContain('"transaction"."is_test" = ');
+    expect(q.sql).toContain('"transaction"."is_test" IS NOT TRUE');
     expect(q.sql).toContain('"transaction"."is_active" = ');
   });
 

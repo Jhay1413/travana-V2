@@ -1,6 +1,7 @@
 import { formatUKDate, formatLeadSource } from "@/features/quote/components/quote-types";
 import { CruiseSpecs } from "@/features/quote/components/CruiseSpecs";
 import { SpecRow } from "@/components/ui/spec-row";
+import { normaliseHolidayTypeName } from "@/lib/holiday-type-name";
 
 interface BookingItinerarySpecsProps {
   booking: any;
@@ -8,6 +9,10 @@ interface BookingItinerarySpecsProps {
 
 export function BookingItinerarySpecs({ booking }: BookingItinerarySpecsProps) {
   const packageType = booking.packageType?.toLowerCase() ?? "";
+  // Hotel Only has no flight or transfer rows; Flight Only has no hotel, room, board or transfer rows.
+  const trimmedType = normaliseHolidayTypeName(booking.packageType);
+  const isHotelOnly = trimmedType === "hotel only";
+  const isFlightOnly = trimmedType === "flight only";
 
   if (packageType.includes("hot tub")) {
     return (
@@ -49,22 +54,26 @@ export function BookingItinerarySpecs({ booking }: BookingItinerarySpecsProps) {
     <div className="mt-3 grid gap-2 md:grid-cols-2" data-testid="grid-itinerary-specs">
       <div className="grid content-start gap-2" data-testid="col-itinerary-left">
         <SpecRow testId="travel-date" label="Travel Date" value={formatUKDate(booking.travelDate)} />
-        <SpecRow testId="hotel" label="Hotel" value={booking.accommodation.property} />
-        <SpecRow testId="room" label="Room Type" value={booking.accommodation.roomType} />
-        <SpecRow testId="board" label="Board Basis" value={booking.accommodation.board} />
-        <SpecRow
-          testId="transfer"
-          label="Transfer Type"
-          value={booking.transferType || "Private Transfer"}
-        />
+        {!isFlightOnly && <SpecRow testId="hotel" label="Hotel" value={booking.accommodation.property} />}
+        {!isFlightOnly && <SpecRow testId="room" label="Room Type" value={booking.accommodation.roomType} />}
+        {!isFlightOnly && <SpecRow testId="board" label="Board Basis" value={booking.accommodation.board} />}
+        {!isHotelOnly && !isFlightOnly && (
+          <SpecRow
+            testId="transfer"
+            label="Transfer Type"
+            value={booking.transferType || "Private Transfer"}
+          />
+        )}
       </div>
       <div className="grid content-start gap-2" data-testid="col-itinerary-right">
         <SpecRow testId="operator" label="Tour Operator" value={booking.commissions.tourOperator} />
-        <SpecRow
-          testId="departure-airport"
-          label="Departure Airport"
-          value={booking.flights.outbound.from}
-        />
+        {!isHotelOnly && (
+          <SpecRow
+            testId="departure-airport"
+            label="Departure Airport"
+            value={booking.flights.outbound.from}
+          />
+        )}
         <SpecRow
           testId="passengers"
           label="Passengers"

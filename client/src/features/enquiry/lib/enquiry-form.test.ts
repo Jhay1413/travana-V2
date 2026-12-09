@@ -3,11 +3,14 @@ import {
   DATELESS_FLEXIBILITY,
   DEFAULT_FORM,
   autoTitle,
+  enquiryTypeSwitchWarning,
   fitChildAges,
   flexibilityOptionsFor,
   holidayKind,
   leadSourceForChannel,
   nightsAsNumbers,
+  packageFieldsFor,
+  packageVariant,
   tomorrowAtTen,
   validateEnquiryForm,
   type EnquiryForm,
@@ -111,5 +114,62 @@ describe("helpers", () => {
   it("computes tomorrow at 10:00 local", () => {
     const d = tomorrowAtTen(new Date(2026, 0, 31, 15, 30));
     expect([d.getFullYear(), d.getMonth(), d.getDate(), d.getHours(), d.getMinutes()]).toEqual([2026, 1, 1, 10, 0]);
+  });
+});
+
+describe("Hotel Only and Flight Only enquiries", () => {
+  const hotelOnly: EnquiryForm = { ...valid, holidayTypeName: "Hotel Only", airports: [] };
+  const flightOnly: EnquiryForm = { ...valid, holidayTypeName: "Flight Only" };
+
+  it("uses the package layout kind for both", () => {
+    expect(holidayKind("Hotel Only")).toBe("package");
+    expect(holidayKind("Flight Only")).toBe("package");
+  });
+
+  it("maps the variants by name, case-insensitively", () => {
+    expect(packageVariant("Hotel Only")).toBe("hotel-only");
+    expect(packageVariant(" flight only ")).toBe("flight-only");
+    expect(packageVariant("Package Holiday")).toBe("standard");
+    expect(packageFieldsFor("hotel-only")).toEqual({ airports: false, accommodations: true, boardBasis: true, starRating: true });
+    expect(packageFieldsFor("flight-only")).toEqual({ airports: true, accommodations: false, boardBasis: false, starRating: false });
+  });
+
+  it("hotel only does not require a departure airport in strict mode", () => {
+    expect(validateEnquiryForm(hotelOnly, { strict: true })).toEqual({});
+  });
+
+  it("a package still requires the airport", () => {
+    expect(validateEnquiryForm({ ...hotelOnly, holidayTypeName: "Package Holiday" }, { strict: true }).airports).toBeTruthy();
+  });
+
+  it("flight only still requires the departure airport in strict mode", () => {
+    expect(validateEnquiryForm({ ...flightOnly, airports: [] }, { strict: true }).airports).toBeTruthy();
+    expect(validateEnquiryForm(flightOnly, { strict: true })).toEqual({});
+  });
+});
+
+describe("enquiryTypeSwitchWarning", () => {
+  const pkg: EnquiryForm = { ...valid, holidayTypeName: "Package Holiday", airports: ["a1"], accommodations: ["x"], boardBasis: ["b"], starRating: "4 Star" };
+
+  it("asks when Hotel Only would hide a filled departure airport", () => {
+    expect(enquiryTypeSwitchWarning(pkg, "Hotel Only")).toEqual({
+      title: "Change to Hotel only?",
+      body: "The departure airport on this enquiry will be removed when you save.",
+    });
+    expect(enquiryTypeSwitchWarning({ ...pkg, airports: [] }, "Hotel Only")).toBeNull();
+  });
+  it("names what Flight Only would hide", () => {
+    expect(enquiryTypeSwitchWarning(pkg, "Flight Only")).toEqual({
+      title: "Change to Flight only?",
+      body: "The accommodation, board basis and minimum star rating on this enquiry will be removed when you save.",
+    });
+    expect(enquiryTypeSwitchWarning({ ...pkg, accommodations: [], boardBasis: [] }, "Flight Only")?.body).toBe(
+      "The minimum star rating on this enquiry will be removed when you save.",
+    );
+    expect(enquiryTypeSwitchWarning({ ...pkg, accommodations: [], boardBasis: [], starRating: "" }, "Flight Only")).toBeNull();
+  });
+  it("never asks for other types or an unchanged variant", () => {
+    expect(enquiryTypeSwitchWarning(pkg, "Cruise Package")).toBeNull();
+    expect(enquiryTypeSwitchWarning({ ...pkg, holidayTypeName: "Hotel Only" }, "hotel only")).toBeNull();
   });
 });

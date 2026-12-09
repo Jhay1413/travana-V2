@@ -9,7 +9,10 @@ import { bookingInWindow } from "../organization-overview/organization-overview.
 import { quoteStatsConds } from "../../utils/quote-conditions";
 import type { DealFilter, TimeWindow } from "./agent-profile.types";
 
-export const bookingActiveCond = sql`(${booking.is_active} IS NULL OR ${booking.is_active} = true)`;
+// The booking conditions now live in one shared place (see utils/live-booking.ts); re-exported so the
+// forwards / departures / targets imports keep working.
+export { bookingActiveCond, bookingNotLostCond, liveBookingCond, liveBookingConds } from "../../utils/live-booking";
+import { liveBookingConds, notTestDealCond } from "../../utils/live-booking";
 export const quoteActiveCond = sql`(${quote.is_active} IS NULL OR ${quote.is_active} = true)`;
 
 /**
@@ -20,8 +23,22 @@ export const quoteActiveCond = sql`(${quote.is_active} IS NULL OR ${quote.is_act
 export function dealScopeConds(f: DealFilter): SQL[] {
   return [
     eq(clientTable.orgId, f.orgId),
-    eq(transaction.is_test, false),
+    notTestDealCond(),
     eq(transaction.is_active, true),
+    ...(f.branchId ? [eq(transaction.branch_id, f.branchId)] : []),
+    ...(f.userId ? [eq(transaction.user_id, f.userId)] : []),
+  ];
+}
+
+/**
+ * Deal scope for BOOKING-based figures: like dealScopeConds but WITHOUT transaction.is_active = true,
+ * because the booking's own row (live = active and not LOST) decides, never the deal's flag (a lost
+ * quote or enquiry may have switched the deal off). Callers must join transaction and client_table.
+ */
+export function bookingDealScopeConds(f: DealFilter): SQL[] {
+  return [
+    eq(clientTable.orgId, f.orgId),
+    ...liveBookingConds(),
     ...(f.branchId ? [eq(transaction.branch_id, f.branchId)] : []),
     ...(f.userId ? [eq(transaction.user_id, f.userId)] : []),
   ];
@@ -30,11 +47,6 @@ export function dealScopeConds(f: DealFilter): SQL[] {
 /** Quotes that count toward stats: not deleted, active, not free, deal has a client. */
 export function countableQuoteConds(): SQL[] {
   return [isNull(quote.deleted_at), quoteActiveCond, ...quoteStatsConds()];
-}
-
-/** Booking is not lost (a NULL status counts as live). */
-export function bookingNotLostCond(): SQL {
-  return or(isNull(booking.booking_status), sql`${booking.booking_status} <> 'LOST'`) as SQL;
 }
 
 /**
@@ -46,8 +58,8 @@ export function windowSalesExpr(w: TimeWindow): SQL<number> {
 }
 
 /**
- * All-time profit = booking commission (package + line items) + every active upsell commission.
- * LOST bookings stay in, like the dashboards and targets (accepted).
+ * All-time profit = booking commission (package + line items) + every active upsell commission,
+ * over live bookings only (callers filter with bookingDealScopeConds).
  */
 export function lifetimeProfitExpr(): SQL<number> {
   return sql<number>`COALESCE(SUM(${totalBookingCommissionExpr(booking.id)}), 0) + COALESCE(SUM(${totalUpsellCommissionExpr(booking.id)}), 0)`;

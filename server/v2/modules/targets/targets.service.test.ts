@@ -6,10 +6,12 @@ vi.mock("./targets.repository", () => ({
   userBelongsToBranch: vi.fn(),
   getActiveBranchMemberIds: vi.fn(),
   getAllShopTargets: vi.fn(),
-  bulkUpsertShopTargets: vi.fn(),
+  listSellers: vi.fn(),
+  lockBranchForUpdate: vi.fn(),
+  getShopTargetsForYear: vi.fn(),
+  upsertShopTargetMonths: vi.fn(),
   getAllAgentTargets: vi.fn(),
   getAgentTargetsByUserId: vi.fn(),
-  bulkUpsertAgentTargets: vi.fn(),
   getAllAgents: vi.fn(),
   getShopTargetsByDateRange: vi.fn(),
   getAgentTargetsByDateRange: vi.fn(),
@@ -66,7 +68,7 @@ describe("targets.upsertShopTargets — validation", () => {
     await expect(
       targetsService.upsertShopTargets(scope, [{ month: 13, year: 2026, targetAmount: "100" }] as never),
     ).rejects.toMatchObject({ statusCode: 400 });
-    expect(targetsRepository.bulkUpsertShopTargets).not.toHaveBeenCalled();
+    expect(targetsRepository.upsertShopTargetMonths).not.toHaveBeenCalled();
   });
 
   it("rejects an out-of-range year", async () => {
@@ -81,14 +83,29 @@ describe("targets.upsertShopTargets — validation", () => {
     ).rejects.toMatchObject({ statusCode: 400 });
   });
 
-  it("persists valid targets", async () => {
-    vi.mocked(targetsRepository.bulkUpsertShopTargets).mockResolvedValue([] as never);
+  it("shares valid targets between the shop's sellers (only the month sent is touched)", async () => {
+    vi.mocked(targetsRepository.getBranchInfo).mockResolvedValue({ branchType: "shop", ownerUserId: null } as never);
+    vi.mocked(targetsRepository.withTransaction).mockImplementation(async (fn) => fn({} as never));
+    vi.mocked(targetsRepository.listSellers).mockResolvedValue([{ branchId: "b1", userId: "a1", name: "Ann" }, { branchId: "b1", userId: "a2", name: "Bob" }]);
+    vi.mocked(targetsRepository.getAgentTargetRowsForYear).mockResolvedValue([]);
+    vi.mocked(targetsRepository.getShopTargetsForYear).mockResolvedValue([{ branchId: "b1", month: 1, amount: "77" }]);
+    vi.mocked(targetsRepository.getAllShopTargets).mockResolvedValue([] as never);
 
-    await targetsService.upsertShopTargets(scope, [{ month: 6, year: 2026, targetAmount: "1000" }] as never);
+    await targetsService.upsertShopTargets(scope, [{ month: 6, year: 2026, targetAmount: "1001" }] as never);
 
-    expect(targetsRepository.bulkUpsertShopTargets).toHaveBeenCalledWith("b1", [
-      { month: 6, year: 2026, targetAmount: "1000" },
-    ]);
+    expect(targetsRepository.lockBranchForUpdate).toHaveBeenCalledWith(expect.anything(), "b1");
+    const [, rows] = vi.mocked(targetsRepository.upsertAgentTargetRows).mock.calls[0];
+    expect(rows.map((r) => [r.userId, r.month, r.targetAmount, r.source])).toEqual([["a1", 6, "501", "auto"], ["a2", 6, "500", "auto"]]);
+  });
+
+  it("refuses a shop figure when nobody sells in the shop (400), nothing written", async () => {
+    vi.mocked(targetsRepository.getBranchInfo).mockResolvedValue({ branchType: "shop", ownerUserId: null } as never);
+    vi.mocked(targetsRepository.listSellers).mockResolvedValue([]);
+    await expect(targetsService.upsertShopTargets(scope, [{ month: 6, year: 2026, targetAmount: "1000" }] as never)).rejects.toMatchObject({
+      statusCode: 400,
+      message: "Add someone who sells to this shop before setting its target.",
+    });
+    expect(targetsRepository.withTransaction).not.toHaveBeenCalled();
   });
 });
 
@@ -245,7 +262,6 @@ describe("targets - homeworker branches", () => {
     await targetsService.upsertAgentTargets(adminScope, input as never, "hwb");
 
     // Routed through the homeworker override bookkeeping, not the plain bulk upsert.
-    expect(targetsRepository.bulkUpsertAgentTargets).not.toHaveBeenCalled();
     expect(targetsRepository.upsertAgentTargetRows).toHaveBeenCalledWith(
       expect.anything(),
       [expect.objectContaining({ branchId: "hwb", userId: "hw1", month: 3, targetAmount: "900", source: "admin" })],
@@ -264,7 +280,7 @@ describe("targets - homeworker branches", () => {
     await expect(
       targetsService.upsertShopTargets(adminScope, [{ month: 3, year: 2026, targetAmount: "100" }] as never, "hwb"),
     ).rejects.toMatchObject({ statusCode: 400, message: "Homeworker branches do not have shop targets" });
-    expect(targetsRepository.bulkUpsertShopTargets).not.toHaveBeenCalled();
+    expect(targetsRepository.upsertShopTargetMonths).not.toHaveBeenCalled();
   });
 
   it("reading shop targets of a homeworker branch returns nothing without querying", async () => {
@@ -278,12 +294,16 @@ describe("targets - homeworker branches", () => {
 
   it("shop branch writes still work", async () => {
     vi.mocked(targetsRepository.getBranchInfo).mockResolvedValue({ branchType: "shop", ownerUserId: null } as never);
-    vi.mocked(targetsRepository.bulkUpsertShopTargets).mockResolvedValue([] as never);
+    vi.mocked(targetsRepository.withTransaction).mockImplementation(async (fn) => fn({} as never));
+    vi.mocked(targetsRepository.listSellers).mockResolvedValue([{ branchId: "b1", userId: "a1", name: "Ann" }]);
+    vi.mocked(targetsRepository.getAgentTargetRowsForYear).mockResolvedValue([]);
+    vi.mocked(targetsRepository.getShopTargetsForYear).mockResolvedValue([]);
+    vi.mocked(targetsRepository.getAllShopTargets).mockResolvedValue([] as never);
     const scope = { orgRole: "branch_manager", orgId: "o1", branchId: "b1" } as never;
 
     await targetsService.upsertShopTargets(scope, [{ month: 3, year: 2026, targetAmount: "100" }] as never);
 
-    expect(targetsRepository.bulkUpsertShopTargets).toHaveBeenCalledWith("b1", expect.any(Array));
+    expect(targetsRepository.upsertShopTargetMonths).toHaveBeenCalledWith(expect.anything(), "b1", 2026, expect.any(Array));
   });
 
   it("getAllAgents for a homeworker branch returns just the owner", async () => {
@@ -391,7 +411,7 @@ describe("targets - homeworker branch edge cases", () => {
     await expect(
       targetsService.upsertAgentTargets(adminScope, [{ userId: "other", month: 3, year: 2026, targetAmount: "5" }] as never, "hwb"),
     ).rejects.toMatchObject({ statusCode: 400 });
-    expect(targetsRepository.bulkUpsertAgentTargets).not.toHaveBeenCalled();
+    expect(targetsRepository.upsertAgentTargetRows).not.toHaveBeenCalled();
   });
 
   it("a branch_manager cannot override into a homeworker branch (404)", async () => {

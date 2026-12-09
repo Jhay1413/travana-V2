@@ -1,5 +1,6 @@
 import { Plane, Hotel, Bus, Clock, MapPin, Calendar, Anchor, PawPrint, ArrowLeftRight, Car, Ticket, Coffee, ParkingSquare } from "lucide-react";
 import type { QuoteDisplay } from "./quote-types";
+import { normaliseHolidayTypeName } from "@/lib/holiday-type-name";
 import { formatTimelineDate, formatTime24, formatIsoDateTime } from "./quote-types";
 
 type TimelineVariant = "default" | "panel";
@@ -46,6 +47,9 @@ export function QuoteSummaryTimeline({ quote, variant = "default" }: { quote: Qu
   const timelineItems: { type: string; sortKey: string; content: React.ReactNode }[] = [];
   const isHotTub = quote.packageType?.toLowerCase().includes("hot tub");
   const isCruise = quote.packageType?.toLowerCase().includes("cruise");
+  // Hotel Only / Flight Only: no package transfer and no return flight inferred from the return date alone.
+  const singleType = normaliseHolidayTypeName(quote.packageType);
+  const isSingleComponent = singleType === "hotel only" || singleType === "flight only";
 
   if (isHotTub) {
     const checkIn = quote.checkInDate || quote.travelDate;
@@ -234,7 +238,7 @@ export function QuoteSummaryTimeline({ quote, variant = "default" }: { quote: Qu
       });
     }
 
-    if (quote.transferType && !isCruise) {
+    if (quote.transferType && !isCruise && !isSingleComponent) {
       const transferDate = quote.checkInDate || quote.travelDate || quote.flights.outbound.departDate;
       const transferTime = quote.checkInTime || "14:00";
       timelineItems.push({
@@ -400,7 +404,7 @@ export function QuoteSummaryTimeline({ quote, variant = "default" }: { quote: Qu
       quote.flights.inbound.from ||
       quote.flights.inbound.to ||
       quote.flights.inbound.departDate ||
-      quote.returnDate
+      (!isSingleComponent && quote.returnDate)
     );
     const validInboundConnecting = quote.flights.inboundConnecting.filter(
       (leg) => leg.from || leg.to || leg.departDate || leg.arriveDate || leg.flightNo,

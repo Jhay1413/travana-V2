@@ -65,3 +65,36 @@ describe("targetsRepository.getMemberUserIds", () => {
     expect(Array.from(ids)).toEqual(["a1"]);
   });
 });
+
+describe("Targets actuals use the shared live-booking rule", () => {
+  const range = [new Date("2025-12-09T00:00:00Z"), new Date("2026-12-09T00:00:00Z")] as const;
+
+  const expectLive = (text: string) => {
+    expect(text).toMatch(/"is_test"/);
+    expect(text).toMatch(/"is_active" IS NULL/);
+    expect(text).toContain("<> 'LOST'");
+    // The deal's own flag is not part of it: a lost quote must not remove a live booking.
+    expect(text).not.toContain('"transaction"."is_active"');
+  };
+
+  it("profit actuals (both the booking and the upsell query)", async () => {
+    await targetsRepository.getActualsForYear("o1", 2026);
+    expect(whereCalls.length).toBeGreaterThanOrEqual(2);
+    for (let i = 0; i < whereCalls.length; i++) expectLive(renderWhere(i).text);
+  });
+
+  it("booking counts", async () => {
+    await targetsRepository.getBookingCountsForYear("o1", 2026);
+    expectLive(renderWhere(0).text);
+  });
+
+  it("the average profit per booking query", async () => {
+    await targetsRepository.getAverageBasis("o1", ...range);
+    expectLive(renderWhere(0).text);
+  });
+
+  it("LOST is excluded whether or not the old option is passed", async () => {
+    await targetsRepository.getActualsForYear("o1", 2026, { excludeLost: false });
+    expect(renderWhere(0).text).toContain("<> 'LOST'");
+  });
+});

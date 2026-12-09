@@ -7,6 +7,11 @@
 import type { QuoteDisplay } from "@/features/quote/components/quote-types";
 import { formatTime24, formatTimelineDate } from "@/features/quote/components/quote-types";
 import { isNoneValue } from "@/lib/none-value";
+import { formatQuotePassengers } from "@/features/client/components/holiday-fields";
+import { legHasData, type FlightLeg } from "./flight-legs";
+import { holidayKind } from "./holiday-kind";
+import { checkInIso, checkOutIso, hotelLocation, nightsText } from "./holiday-variant";
+import { dateWithTime, formatLongDate } from "./stay-dates";
 import { buildTripExtras } from "./trip-extras";
 import { buildSortKey, byKey, mergeTripItems } from "./trip-sort";
 import type { TripStop } from "./trip-types";
@@ -14,12 +19,7 @@ import type { TripStop } from "./trip-types";
 export type { TripIcon, TripStop, TripTone } from "./trip-types";
 export { buildTripExtras, mergeTripItems };
 
-type Leg = QuoteDisplay["flights"]["outbound"];
-
-
-function legHasData(leg: Leg): boolean {
-  return Boolean(leg.from || leg.to || leg.departDate || leg.arriveDate || leg.flightNo);
-}
+type Leg = FlightLeg;
 
 function flightLines(leg: Leg): string[] {
   const lines: string[] = [];
@@ -244,8 +244,80 @@ function standardStops(q: QuoteDisplay): TripStop[] {
   return stops;
 }
 
+const FLIGHT_STOP_KINDS = new Set(["outbound", "outbound-connecting", "inbound", "inbound-connecting"]);
+
+/** Flight stops that come from real flight data (a return date alone does not make a return flight), plus the meals/seats note. */
+function flightOnlyStops(q: QuoteDisplay, all: TripStop[]): TripStop[] {
+  const realInbound = legHasData(q.flights.inbound);
+  const flights = all.filter((s) => FLIGHT_STOP_KINDS.has(s.kind) && (s.kind !== "inbound" || realInbound));
+  const extras = flights.length > 0 ? all.filter((s) => s.kind === "flight-extras") : [];
+  return [...flights, ...extras];
+}
+
+/** Hotel check-in, "Your stay, N nights" and check-out for a Hotel Only quote. Empty when no hotel details exist yet. */
+function stayStops(q: QuoteDisplay): TripStop[] {
+  const checkIn = checkInIso(q);
+  const checkOut = checkOutIso(q);
+  if (!q.accommodation.property && !checkIn && !(q.nights > 0)) return [];
+  const time = formatTime24(q.checkInTime);
+  const inKey = buildSortKey(checkIn, "3", q.checkInTime || "14:00");
+  const pax = formatQuotePassengers(q);
+  const stops: TripStop[] = [
+    {
+      id: "stay-checkin",
+      kind: "stay-checkin",
+      tone: "hotel",
+      icon: "bed",
+      label: "Hotel check-in",
+      title: q.accommodation.property || "Hotel",
+      lines: [dateWithTime(checkIn, time, ", from "), hotelLocation(q)].filter(Boolean),
+      pills: [q.accommodation.roomType, q.accommodation.board].filter(Boolean),
+      sortKey: inKey,
+    },
+    {
+      id: "stay-nights",
+      kind: "stay-nights",
+      tone: "stay",
+      icon: "moon",
+      label: q.nights > 0 ? `Your stay, ${nightsText(q.nights)}` : "Your stay",
+      title: [pax, "Hotel"].filter(Boolean).join(" · "),
+      lines: [],
+      pills: [],
+      // Just after the check-in stop, before anything later that day.
+      sortKey: `${inKey}~`,
+    },
+  ];
+  if (checkOut) {
+    stops.push({
+      id: "stay-checkout",
+      kind: "stay-checkout",
+      tone: "return",
+      icon: "log-out",
+      label: "Hotel check-out",
+      title: formatLongDate(checkOut),
+      lines: [],
+      pills: [],
+      sortKey: buildSortKey(checkOut, "4", "10:00"),
+    });
+  }
+  return stops;
+}
+
+/** Stops for the Hotel Only / Flight Only pages. Flights and extra hotels keep their normal stops. */
+function singleComponentStops(q: QuoteDisplay, kind: "hotel-only" | "flight-only"): TripStop[] {
+  const all = standardStops(q);
+  const flights = flightOnlyStops(q, all);
+  const extraHotels = all.filter((s) => s.kind === "hotel-extra");
+  if (kind === "hotel-only") return [...stayStops(q), ...flights, ...extraHotels];
+  return [...flights, ...all.filter((s) => s.kind === "hotel"), ...extraHotels];
+}
+
 /** The ordered itinerary stops for a quote or booking. Empty when nothing has been added. */
 export function buildTripStops(q: QuoteDisplay): TripStop[] {
+  const kind = holidayKind(q.packageType);
+  if (kind === "hotel-only" || kind === "flight-only") {
+    return singleComponentStops(q, kind).sort((a, b) => byKey(a.sortKey, b.sortKey));
+  }
   const isHotTub = q.packageType?.toLowerCase().includes("hot tub");
   const stops = isHotTub ? lodgeStops(q) : standardStops(q);
   return stops.sort((a, b) => byKey(a.sortKey, b.sortKey));

@@ -20,6 +20,7 @@ import {
 } from "@/features/client/lib/client-passengers";
 import { CARD_CLASS } from "./card-head";
 import { PassengerModal } from "./modals/passenger-modal";
+import { ClientBookingsPanel } from "./bookings/client-bookings-panel";
 import { PortalAccessPanel, ReferralNetworkPanel } from "./side-cards";
 
 function InfoRow({ label, children, testId }: { label: string; children: ReactNode; testId?: string }) {
@@ -165,7 +166,7 @@ interface ClientDetailsCardProps {
   onChangePin: () => void;
 }
 
-/** Right-hand card: Client details (contact + passengers), Portal access and Referral network. */
+/** Right-hand card: Client details (contact + passengers), Bookings (checklist per booking), Portal access and Referral network. */
 export function ClientDetailsCard({ clientId, clientData, readOnly, onEditClient, onChangePin }: ClientDetailsCardProps) {
   const [tab, setTab] = useState<RightCardTab>("details");
 
@@ -178,9 +179,10 @@ export function ClientDetailsCard({ clientId, clientData, readOnly, onEditClient
         height={42}
         label="Client sections"
         className="mb-5 w-full"
-        itemClassName="flex-1 px-2"
+        itemClassName="flex-1 whitespace-nowrap px-1.5 text-[12px] xl:text-[13px]"
       />
       {tab === "details" && <ClientDetailsPanel clientId={clientId} clientData={clientData} readOnly={readOnly} onEditClient={onEditClient} />}
+      {tab === "bookings" && <ClientBookingsPanel clientId={clientId} readOnly={readOnly} onGoToDetails={() => setTab("details")} />}
       {tab === "portal" && <PortalAccessPanel clientId={clientId} readOnly={readOnly} onChangePin={onChangePin} clientPhone={clientData?.phoneNumber} />}
       {tab === "referrals" && <ReferralNetworkPanel clientId={clientId} />}
     </section>

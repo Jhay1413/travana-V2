@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { FormImageItem } from "@/features/quote/lib/form-images";
+import type { QuoteSectionKey } from "@/features/quote/lib/quote-form-sections";
 
 // The fixed transfer-type dropdown options shared by the quote and booking
 // forms. Anything hydrating `transferType` from outside the form (JSON import,
@@ -85,6 +86,10 @@ export const quoteFormSchema = z.object({
   checkInDate: z.string().default(""),
   checkInTime: z.string().default(""),
   roomType: z.string().default(""),
+  // Hotel Only: 1-5 star rating of the primary hotel ("" = not set).
+  starRating: z.string().default(""),
+  // Client-only: the Flight add-on in Extras is on (Hotel Only). Never sent to the API.
+  flightExtra: z.boolean().default(false),
 
   // Outbound Flight
   outboundDepartAirportId: z.string().default(""),
@@ -274,6 +279,8 @@ export const defaultQuoteFormValues: QuoteFormValues = {
   // the object it merges over these defaults, so it always wins over "15:00".
   checkInTime: "15:00",
   roomType: "",
+  starRating: "",
+  flightExtra: false,
   outboundDepartAirportId: "",
   outboundArriveAirportId: "",
   outboundDepartDate: "",
@@ -363,6 +370,8 @@ export interface QuoteRHFFormProps {
    * `createSocialQuote` reject the submission (quote.service.ts).
    */
   socialPost?: boolean;
+  /** Section to open scrolled to, e.g. "extras". Defaults to the top. */
+  initialSection?: QuoteSectionKey;
 }
 
 export interface QuoteEditDialogProps {
@@ -370,6 +379,8 @@ export interface QuoteEditDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSuccess?: () => void;
+  /** Section to open scrolled to, e.g. "extras". Defaults to the top. */
+  initialSection?: QuoteSectionKey;
 }
 
 export interface QuoteCreateDialogProps {

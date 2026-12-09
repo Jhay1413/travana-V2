@@ -47,7 +47,7 @@ const notificationCount = async (userId: string, type: string) =>
   Number((await queryRows<{ n: string }>(`select count(*) as n from notifications where user_id = $1 and type = $2`, [userId, type]))[0].n);
 
 test.describe("customer portal: quotes list", () => {
-  test("shows each quote with its photo, operator, dates, facts and customer price, and the held line only where there is a real expiry", async ({ page }) => {
+  test("shows each quote with its photo, operator, dates, facts and customer price, and the held line only where there is a real expiry", { tag: "@smoke" }, async ({ page }) => {
     const { full, plain } = await fixture(page);
     await page.goto("/portal/quotes");
 

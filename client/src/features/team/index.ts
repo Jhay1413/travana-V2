@@ -2,7 +2,7 @@
 export { TeamPage } from "./components/team-page";
 export { TeamInvitePage } from "./components/invite-page/team-invite-page";
 export { ASSIGNABLE_ROLES, isMemberSuspended, roleLabel, roleOptionsForMember } from "./lib/role-helpers";
-export { PERMISSION_COUNT, permissionCount, roleDisplay } from "./lib/role-permissions";
+export { roleDisplay } from "./lib/role-display";
 export type {
   AuthBlockCode,
   MemberProfilePatch,

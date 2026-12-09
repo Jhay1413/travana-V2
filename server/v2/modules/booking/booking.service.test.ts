@@ -1,4 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+vi.mock("../booking-checklist/booking-checklist-sync.service", () => ({
+  bookingChecklistSync: { syncBooking: vi.fn().mockResolvedValue(0), syncClient: vi.fn().mockResolvedValue(0), syncMany: vi.fn().mockResolvedValue(0) },
+  staffActor: vi.fn().mockResolvedValue({ type: "staff", id: "u1", name: "Staff" }),
+}));
 
 // --- Mock the entire layer below the service ---------------------------------
 // The service's only job is business logic; every collaborator it reaches for
@@ -6,6 +10,8 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 // with no database and assert ONLY the service's own rules.
 vi.mock("./booking.repository", () => ({
   bookingRepository: {
+    // Stand-in for the one database transaction: runs the callback; a throw propagates (= rollback).
+    runInTransaction: vi.fn(async (fn: () => Promise<unknown>) => fn()),
     bookingInScope: vi.fn(),
     transactionInScope: vi.fn(),
     bookingInScopeForWrite: vi.fn(),
@@ -36,6 +42,8 @@ vi.mock("./booking.repository", () => ({
     addImages: vi.fn(),
     upsertFlightByType: vi.fn(),
     upsertPrimaryAccommodation: vi.fn(),
+    deleteFlightsByType: vi.fn(),
+    deletePrimaryAccommodation: vi.fn(),
     upsertCruise: vi.fn(),
     replaceTransfers: vi.fn(),
     replaceCarHires: vi.fn(),
@@ -56,6 +64,7 @@ vi.mock("../quote/quote.repository", () => ({
     findWithDetails: vi.fn(),
     update: vi.fn(),
     replaceChildPassengers: vi.fn(),
+    moveQuoteToNewDeal: vi.fn(),
   },
 }));
 vi.mock("../quote/quote-image.repository", () => ({
@@ -75,6 +84,7 @@ vi.mock("../referral/referral.service", () => ({
     syncCommissionByTransaction: vi.fn(),
     syncTravelDateByTransaction: vi.fn(),
     voidReferralsByTransaction: vi.fn(),
+    syncForBookingState: vi.fn(),
   },
 }));
 vi.mock("../tag/tag.service", () => ({ tagService: {} }));
@@ -96,6 +106,7 @@ import { walletService } from "../wallet/wallet.service";
 import { orgTourOperatorRepository } from "../tour-operator/org-tour-operator.repository";
 import { AppError } from "../../utils/error-handler";
 import { fireAutoTriggerForClient } from "../sms/sms.service";
+import { bookingChecklistSync } from "../booking-checklist/booking-checklist-sync.service";
 import { refreshBookingPricePerPerson } from "../quote/quote-price-per-person.service";
 
 // A "trusted" scope (orgId: null) short-circuits the in-scope assertions, so
@@ -237,6 +248,8 @@ describe("bookingService.createBooking — guard rules", () => {
     expect(vi.mocked(bookingRepository.create).mock.calls[0][0]).toMatchObject({
       price_per_person: "300.00",
     });
+    // The new booking starts its checklist from what the client already has saved.
+    expect(bookingChecklistSync.syncBooking).toHaveBeenCalledWith("b1");
   });
 });
 
@@ -292,15 +305,92 @@ describe("bookingService.convertQuoteToBooking", () => {
     expect(bookingRepository.create).not.toHaveBeenCalled();
   });
 
-  it("throws 400 when the transaction already has a booking", async () => {
-    vi.mocked(newQuoteRepository.findById).mockResolvedValue({ id: "q1", transaction_id: "t1" } as never);
-    vi.mocked(transactionRepository.findById).mockResolvedValue({ id: "t1", org_id: null, client_id: null } as never);
-    vi.mocked(bookingRepository.findByTransactionId).mockResolvedValue({ id: "existing" } as never);
+  const EXISTING = { id: "existing", hays_ref: "HAY-7654321", supplier_ref: "OLD", booking_status: "LOST", is_active: true };
+
+  it("answers 409 DEAL_ALREADY_BOOKED with the existing booking's reference when the deal already has a booking and nothing was confirmed", async () => {
+    happyPath();
+    vi.mocked(bookingRepository.findByTransactionId).mockResolvedValue(EXISTING as never);
 
     await expect(bookingService.convertQuoteToBooking("q1", "HAY-1234567", "S1", TRUSTED)).rejects.toMatchObject({
-      statusCode: 400,
+      statusCode: 409,
+      code: "DEAL_ALREADY_BOOKED",
+      details: { existingBooking: { id: "existing", haysRef: "HAY-7654321", status: "LOST", isActive: true } },
     });
+    expect(newQuoteRepository.moveQuoteToNewDeal).not.toHaveBeenCalled();
     expect(bookingRepository.create).not.toHaveBeenCalled();
+  });
+
+  it("a cancelled (not active) existing booking needs the confirmation too", async () => {
+    happyPath();
+    vi.mocked(bookingRepository.findByTransactionId).mockResolvedValue({ ...EXISTING, booking_status: null, is_active: false } as never);
+    await expect(bookingService.convertQuoteToBooking("q1", "HAY-1234567", "S1", TRUSTED)).rejects.toMatchObject({ statusCode: 409 });
+  });
+
+  it("with confirmSeparateDeal the quote moves to a NEW deal and is converted there; the original deal is not touched", async () => {
+    happyPath();
+    vi.mocked(bookingRepository.findByTransactionId).mockResolvedValue(EXISTING as never);
+    vi.mocked(newQuoteRepository.moveQuoteToNewDeal).mockResolvedValue({ ok: true, transactionId: "t2", fromTransactionId: "t1" });
+    vi.mocked(transactionRepository.findById).mockImplementation(async (id: string) => ({ id, org_id: null, client_id: null }) as never);
+
+    const result = await bookingService.convertQuoteToBooking("q1", "HAY-1234567", "S1", TRUSTED, { confirmSeparateDeal: true });
+
+    expect(newQuoteRepository.moveQuoteToNewDeal).toHaveBeenCalledWith("q1", { fromTransactionId: "t1", userId: null, name: null });
+    // The move and the booking write run inside the one transaction wrapper.
+    expect(bookingRepository.runInTransaction).toHaveBeenCalledOnce();
+    expect(vi.mocked(bookingRepository.create).mock.calls[0][0]).toMatchObject({ transaction_id: "t2", booking_status: "BOOKED" });
+    expect(transactionRepository.update).toHaveBeenCalledWith("t2", { status: "on_booking", is_active: true });
+    // Nothing is written to the original deal (t1) or its booking.
+    expect(vi.mocked(transactionRepository.update).mock.calls.every((c) => c[0] !== "t1")).toBe(true);
+    expect(bookingRepository.update).not.toHaveBeenCalledWith("existing", expect.anything());
+    expect(result).toMatchObject({ id: "b1" });
+  });
+
+  it("refuses outright (409 QUOTE_ALREADY_CONVERTED, no confirm option) when this very quote is the one already converted", async () => {
+    happyPath();
+    vi.mocked(bookingRepository.findByTransactionId).mockResolvedValue({ ...EXISTING, quote_id: "q1" } as never);
+
+    for (const options of [{}, { confirmSeparateDeal: true }]) {
+      await expect(bookingService.convertQuoteToBooking("q1", "HAY-1234567", "S1", TRUSTED, options)).rejects.toMatchObject({
+        statusCode: 409,
+        code: "QUOTE_ALREADY_CONVERTED",
+        details: { existingBooking: { id: "existing", haysRef: "HAY-7654321" } },
+      });
+    }
+    expect(newQuoteRepository.moveQuoteToNewDeal).not.toHaveBeenCalled();
+    expect(bookingRepository.create).not.toHaveBeenCalled();
+  });
+
+  it.each(["QUOTE_MOVED", "DEAL_BOOKING_CHANGED", "QUOTE_ALREADY_CONVERTED"] as const)(
+    "a failed re-check under the quote lock (%s) is a 409 and nothing is booked",
+    async (code) => {
+      happyPath();
+      vi.mocked(bookingRepository.findByTransactionId).mockResolvedValue(EXISTING as never);
+      vi.mocked(newQuoteRepository.moveQuoteToNewDeal).mockResolvedValue({ ok: false, code });
+
+      await expect(bookingService.convertQuoteToBooking("q1", "HAY-1234567", "S1", TRUSTED, { confirmSeparateDeal: true })).rejects.toMatchObject({
+        statusCode: 409,
+        code,
+      });
+      expect(bookingRepository.create).not.toHaveBeenCalled();
+      expect(transactionRepository.update).not.toHaveBeenCalled();
+    },
+  );
+
+  it("a failure while writing the booking after the move propagates out of the transaction wrapper (so the move rolls back too)", async () => {
+    happyPath();
+    vi.mocked(bookingRepository.findByTransactionId).mockResolvedValue(EXISTING as never);
+    vi.mocked(newQuoteRepository.moveQuoteToNewDeal).mockResolvedValue({ ok: true, transactionId: "t2", fromTransactionId: "t1" });
+    vi.mocked(bookingRepository.create).mockRejectedValue(new Error("insert failed"));
+
+    await expect(bookingService.convertQuoteToBooking("q1", "HAY-1234567", "S1", TRUSTED, { confirmSeparateDeal: true })).rejects.toThrow("insert failed");
+    expect(transactionRepository.update).not.toHaveBeenCalled();
+  });
+
+  it("a deal with no booking converts as before and never moves the quote, even if the flag is sent", async () => {
+    happyPath();
+    await bookingService.convertQuoteToBooking("q1", "HAY-1234567", "S1", TRUSTED, { confirmSeparateDeal: true });
+    expect(newQuoteRepository.moveQuoteToNewDeal).not.toHaveBeenCalled();
+    expect(vi.mocked(bookingRepository.create).mock.calls[0][0]).toMatchObject({ transaction_id: "t1" });
   });
 
   it("creates the booking, marks the quote WON and the transaction on_booking", async () => {
@@ -318,7 +408,8 @@ describe("bookingService.convertQuoteToBooking", () => {
     });
     // booking is stamped with the converted quote id (no WON status on quotes)
     expect(bookingRepository.update).toHaveBeenCalledWith(expect.any(String), { quote_id: "q1" });
-    expect(transactionRepository.update).toHaveBeenCalledWith("t1", { status: "on_booking" });
+    // Root cause R1: a quote lost earlier may have deactivated the deal; the booking re-activates it in the same update.
+    expect(transactionRepository.update).toHaveBeenCalledWith("t1", { status: "on_booking", is_active: true });
     expect(result).toMatchObject({ id: "b1", client_id: null });
   });
 
@@ -340,6 +431,19 @@ describe("bookingService.convertQuoteToBooking", () => {
   it("rejects a malformed HAYS ref with 400 before touching the quote", async () => {
     await expect(bookingService.convertQuoteToBooking("q1", "HAY105391", "S1", TRUSTED)).rejects.toMatchObject({ statusCode: 400 });
     expect(bookingRepository.create).not.toHaveBeenCalled();
+  });
+
+  it("carries the primary accommodation star_rating across to the booking", async () => {
+    happyPath();
+    vi.mocked(newQuoteRepository.findWithDetails).mockResolvedValue({
+      flights: [],
+      accommodations: [{ is_primary: true, accomodation_id: "a1", star_rating: 4 }],
+      passengers: [],
+    } as never);
+
+    await bookingService.convertQuoteToBooking("q1", "HAY-1234567", "S1", TRUSTED);
+
+    expect(vi.mocked(bookingRepository.addAccommodation).mock.calls[0][0]).toMatchObject({ booking_id: "b1", is_primary: true, star_rating: 4 });
   });
 
   it("copies quote relations (e.g. flights) onto the new booking", async () => {
@@ -443,6 +547,29 @@ describe("bookingService.updateBooking — references", () => {
   });
 });
 
+describe("bookingService.updateBooking - the referral reward follows the booking's state on every save", () => {
+  beforeEach(() => {
+    vi.mocked(bookingRepository.update).mockResolvedValue({ id: "b1", transaction_id: "t1", booking_status: "LOST", is_active: true } as never);
+    vi.mocked(bookingRepository.findWithDetails).mockResolvedValue({ id: "b1" } as never);
+  });
+
+  it("syncs the referral with the saved booking, including an edit that does not touch the status", async () => {
+    await bookingService.updateBooking("b1", { title: "x" } as never, TRUSTED);
+    expect(referralService.syncForBookingState).toHaveBeenCalledWith({
+      transactionId: "t1",
+      booking: expect.objectContaining({ booking_status: "LOST" }),
+    });
+  });
+
+  it("a failed referral step is logged and never fails the booking save (the next save retries)", async () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    vi.mocked(referralService.syncForBookingState).mockRejectedValueOnce(new Error("referral down"));
+    await expect(bookingService.updateBooking("b1", { booking_status: "LOST" } as never, TRUSTED)).resolves.toBeDefined();
+    expect(spy).toHaveBeenCalled();
+    spy.mockRestore();
+  });
+});
+
 describe("bookingService.updateBooking", () => {
   it("recomputes price_per_person when a price input changes", async () => {
     vi.mocked(bookingRepository.findById).mockResolvedValue({
@@ -510,7 +637,7 @@ describe("bookingService.updateBooking", () => {
 
     await bookingService.updateBooking("b1", { booking_status: "CANCELLED" } as never, TRUSTED);
 
-    expect(bookingRepository.findById).not.toHaveBeenCalled(); // no price recompute
+    // findById is now read once for the previous status (referral follow-up), still no price recompute
     const updateArg = vi.mocked(bookingRepository.update).mock.calls[0][1];
     expect(updateArg).toMatchObject({ booking_status: "CANCELLED" });
     expect(updateArg).not.toHaveProperty("price_per_person");
@@ -733,10 +860,72 @@ describe("the booking confirmation is about the booking that was just created", 
     );
   });
 
+  it("createBooking sets the deal on_booking AND active in one update (a lost quote must not hide the booking)", async () => {
+    await bookingService.createBooking({ transaction_id: "t1", sales_price: "600", adult: 2, child: 0 } as never, TRUSTED);
+    expect(transactionRepository.update).toHaveBeenCalledWith("t1", { status: "on_booking", is_active: true });
+  });
+
   it("convertQuoteToBooking passes the new booking's id with the trigger", async () => {
     await bookingService.convertQuoteToBooking("q1", "HAY-1234567", "S1", TRUSTED);
     expect(fireAutoTriggerForClient).toHaveBeenCalledWith(
       expect.objectContaining({ clientId: "c1", autoTrigger: "on_booking_create", triggerSource: "booking.convertQuoteToBooking", bookingId: "b-new" }),
     );
+  });
+});
+
+describe("bookingService.updateBooking - hidden sections (null = delete, absent = untouched)", () => {
+  beforeEach(() => {
+    vi.mocked(bookingRepository.findById).mockResolvedValue({ id: "b1", transaction_id: "t1" } as never);
+    vi.mocked(bookingRepository.findWithDetails).mockResolvedValue({ id: "b1" } as never);
+  });
+
+  it("explicit null outboundFlight / inboundFlight delete that direction's row", async () => {
+    await bookingService.updateBooking("b1", { outboundFlight: null, inboundFlight: null } as never, TRUSTED);
+    expect(bookingRepository.deleteFlightsByType).toHaveBeenCalledWith("b1", "outbound");
+    expect(bookingRepository.deleteFlightsByType).toHaveBeenCalledWith("b1", "inbound");
+    expect(bookingRepository.upsertFlightByType).not.toHaveBeenCalled();
+  });
+
+  it("explicit null primaryAccommodation deletes the primary accommodation only", async () => {
+    await bookingService.updateBooking("b1", { primaryAccommodation: null } as never, TRUSTED);
+    expect(bookingRepository.deletePrimaryAccommodation).toHaveBeenCalledWith("b1");
+    expect(bookingRepository.upsertPrimaryAccommodation).not.toHaveBeenCalled();
+    expect(bookingRepository.replaceExtraAccommodations).not.toHaveBeenCalled();
+  });
+
+  it("absent keys leave flights and accommodation untouched", async () => {
+    await bookingService.updateBooking("b1", { title: "x" } as never, TRUSTED);
+    expect(bookingRepository.deleteFlightsByType).not.toHaveBeenCalled();
+    expect(bookingRepository.deletePrimaryAccommodation).not.toHaveBeenCalled();
+    expect(bookingRepository.upsertFlightByType).not.toHaveBeenCalled();
+    expect(bookingRepository.upsertPrimaryAccommodation).not.toHaveBeenCalled();
+  });
+
+  it("one-way: outbound only saves just the outbound row", async () => {
+    await bookingService.updateBooking("b1", { outboundFlight: { flight_number: "BA1" } } as never, TRUSTED);
+    expect(bookingRepository.upsertFlightByType).toHaveBeenCalledTimes(1);
+    expect(bookingRepository.upsertFlightByType).toHaveBeenCalledWith("b1", "outbound", { flight_number: "BA1" });
+  });
+
+  it("persists star_rating and rejects an out-of-range one", async () => {
+    await bookingService.updateBooking("b1", { primaryAccommodation: { star_rating: 5 } } as never, TRUSTED);
+    expect(bookingRepository.upsertPrimaryAccommodation).toHaveBeenCalledWith("b1", { star_rating: 5 });
+    await expect(bookingService.updateBooking("b1", { primaryAccommodation: { star_rating: 0 } } as never, TRUSTED)).rejects.toMatchObject({ statusCode: 400 });
+  });
+
+  it("accepts num_of_nights 0 (Flight Only)", async () => {
+    vi.mocked(bookingRepository.update).mockResolvedValue({ id: "b1", transaction_id: "t1" } as never);
+    await bookingService.updateBooking("b1", { num_of_nights: 0 } as never, TRUSTED);
+    expect(vi.mocked(bookingRepository.update).mock.calls[0][1]).toMatchObject({ num_of_nights: 0 });
+  });
+
+  it("re-syncs the checklist when the travel date or the nights change, and not for other edits", async () => {
+    vi.mocked(bookingRepository.update).mockResolvedValue({ id: "b1", transaction_id: "t1" } as never);
+    vi.mocked(bookingChecklistSync.syncBooking).mockClear();
+    await bookingService.updateBooking("b1", { num_of_nights: 3 } as never, TRUSTED);
+    expect(bookingChecklistSync.syncBooking).toHaveBeenCalledWith("b1");
+    vi.mocked(bookingChecklistSync.syncBooking).mockClear();
+    await bookingService.updateBooking("b1", { title: "Crete" } as never, TRUSTED);
+    expect(bookingChecklistSync.syncBooking).not.toHaveBeenCalled();
   });
 });

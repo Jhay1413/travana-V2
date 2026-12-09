@@ -85,6 +85,22 @@ export const branchMemberRepository = {
     return { total: Number(row?.total ?? 0), active: Number(row?.active ?? 0) };
   },
 
+  /** Ids of the active shops (not homeworker branches) the user holds an ACTIVE membership in. */
+  async listActiveShopBranchIds(orgId: string, userId: string): Promise<string[]> {
+    const rows = await db
+      .select({ branchId: branchMembers.branchId })
+      .from(branchMembers)
+      .innerJoin(branches, eq(branches.id, branchMembers.branchId))
+      .where(and(
+        eq(branchMembers.orgId, orgId),
+        eq(branchMembers.userId, userId),
+        eq(branchMembers.isActive, true),
+        eq(branches.branchType, 'shop'),
+        eq(branches.isActive, true),
+      ));
+    return rows.map((r) => r.branchId);
+  },
+
   async findByUserAndBranch(userId: string, branchId: string): Promise<BranchMember | null> {
     const [row] = await db
       .select()

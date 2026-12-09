@@ -1,5 +1,6 @@
 import axiosClient from "@/api/client/axios-client";
 import { NEON_CLIENT_ENDPOINTS } from "@/api/endpoints";
+import type { PortalPassportReadResult } from "@shared/portal-passengers";
 
 export type PassengerSex = "M" | "F" | "X";
 
@@ -75,5 +76,15 @@ export const clientPassengerApi = {
 
   remove: async (clientId: string, passengerId: string): Promise<void> => {
     await axiosClient.delete(NEON_CLIENT_ENDPOINTS.passenger(clientId, passengerId));
+  },
+
+  /** Reads a passport photo (JPEG, PNG or WebP). Nothing is saved: the answer only fills the form. */
+  readPassport: async (clientId: string, photo: Blob): Promise<PortalPassportReadResult> => {
+    const form = new FormData();
+    form.append("photo", photo, "passport.jpg");
+    const { data } = await axiosClient.post<PortalPassportReadResult>(NEON_CLIENT_ENDPOINTS.passengerPassportRead(clientId), form, {
+      headers: { "Content-Type": "multipart/form-data" },
+    });
+    return data;
   },
 };

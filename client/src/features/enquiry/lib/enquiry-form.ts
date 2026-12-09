@@ -1,6 +1,8 @@
 // Pure form model shared by the create / edit / inbox enquiry pop-up: defaults,
 // holiday-type kinds, option lists and validation. No React, no I/O.
 
+import { normaliseHolidayTypeName } from "@/lib/holiday-type-name";
+
 export const FLEXIBILITY_OPTIONS = ["Exact Date", "+/- 3 Days", "+/- 7 Days", "+ 3 Days", "+ 7 Days", "Anytime in Month"];
 export const CRUISE_FLEXIBILITY_OPTIONS = ["Exact Date", "+/- 3 Days", "+/- 7 Days", "+ 3 Days", "+ 7 Days", "Any Time"];
 /** Hot tub choices, exactly as the old wizard's hot-tub step listed them (shown only when "flexible on date" is Yes; not saved). */
@@ -140,6 +142,60 @@ export function holidayKind(typeName: string): HolidayKind {
   return "package";
 }
 
+/**
+ * Hotel Only and Flight Only use the package layout and rules, minus the fields they do not need.
+ * Matched by lookup name, case-insensitively and trimmed; every other type is "standard".
+ */
+export type PackageVariant = "standard" | "hotel-only" | "flight-only";
+
+export function packageVariant(typeName: string): PackageVariant {
+  const n = normaliseHolidayTypeName(typeName);
+  if (n === "hotel only") return "hotel-only";
+  if (n === "flight only") return "flight-only";
+  return "standard";
+}
+
+/** Package-layout fields a variant shows. Hotel Only has no flight; Flight Only has no hotel. */
+export function packageFieldsFor(variant: PackageVariant): { airports: boolean; accommodations: boolean; boardBasis: boolean; starRating: boolean } {
+  return {
+    airports: variant !== "hotel-only",
+    accommodations: variant !== "flight-only",
+    boardBasis: variant !== "flight-only",
+    starRating: variant !== "flight-only",
+  };
+}
+
+export interface EnquiryTypeSwitchWarning {
+  title: string;
+  body: string;
+}
+
+const present = (v: string | readonly string[]): boolean => (typeof v === "string" ? v.trim() !== "" : v.length > 0);
+
+/**
+ * The confirmation to ask when an existing enquiry changes to Hotel Only or Flight Only while a field the
+ * new type hides is filled in. Null when nothing would be removed. The form keeps the values until saved.
+ */
+export function enquiryTypeSwitchWarning(form: EnquiryForm, nextTypeName: string): EnquiryTypeSwitchWarning | null {
+  const from = packageVariant(form.holidayTypeName);
+  const to = packageVariant(nextTypeName);
+  if (from === to) return null;
+  if (to === "hotel-only" && present(form.airports)) {
+    return { title: "Change to Hotel only?", body: "The departure airport on this enquiry will be removed when you save." };
+  }
+  if (to === "flight-only") {
+    const items: string[] = [];
+    if (present(form.accommodations)) items.push("accommodation");
+    if (present(form.boardBasis)) items.push("board basis");
+    if (present(form.starRating)) items.push("minimum star rating");
+    if (items.length > 0) {
+      const text = items.length === 1 ? items[0] : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
+      return { title: "Change to Flight only?", body: `The ${text} on this enquiry will be removed when you save.` };
+    }
+  }
+  return null;
+}
+
 /** Flexibility choices offered for a holiday kind. */
 export function flexibilityOptionsFor(kind: HolidayKind): string[] {
   return kind === "package" ? FLEXIBILITY_OPTIONS : CRUISE_FLEXIBILITY_OPTIONS;
@@ -192,7 +248,7 @@ export function validateEnquiryForm(form: EnquiryForm, opts: { strict: boolean }
 
   const kind = holidayKind(form.holidayTypeName);
   if (form.destinations.length === 0) errors.destinations = "Where do they want to go?";
-  if (kind !== "hottub" && form.airports.length === 0) errors.airports = "Which airport are they flying from?";
+  if (kind !== "hottub" && packageVariant(form.holidayTypeName) !== "hotel-only" && form.airports.length === 0) errors.airports = "Which airport are they flying from?";
   if (!form.travelDate) {
     if (kind === "hottub") {
       if (!form.flexibleOnDate) errors.travelDate = "Add the travel date, or mark the date as flexible.";

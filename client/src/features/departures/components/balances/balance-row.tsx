@@ -1,7 +1,7 @@
 import { Checkbox } from "@/components/ui/checkbox";
 import { StatusPill } from "@/components/shared/status-pill";
 import { cn } from "@/lib/utils";
-import { paidPill } from "../../lib/balance-rows";
+import { dueBadge, paidPill } from "../../lib/balance-rows";
 import type { DepartureCheckKey, DepartureRow } from "../../types";
 import { LastChange, TD, TD_CENTER, WhenCell } from "../shared/list-bits";
 import { TICK_BOX, Tick } from "../shared/tick";
@@ -15,6 +15,17 @@ export interface BalanceRowProps {
 function PaidPill({ paid, days }: { paid: boolean; days: number }) {
   const pill = paidPill(paid, days);
   return <StatusPill tone={pill.tone}>{pill.label}</StatusPill>;
+}
+
+/** "Balance due" (now) or "Due 12 Dec" (the final-balance date); nothing once paid. */
+function DueBadge({ row }: { row: DepartureRow }) {
+  const badge = dueBadge(row);
+  if (!badge) return null;
+  return (
+    <span data-testid={`badge-due-${row.bookingId}`} data-due-now={row.dueNow ? "true" : "false"}>
+      <StatusPill tone={badge.tone}>{badge.label}</StatusPill>
+    </span>
+  );
 }
 
 /** Table row of the Balances list (wide screens). */
@@ -45,6 +56,7 @@ export function BalanceRow({ row, days, onCheck }: BalanceRowProps) {
             testId={`tick-fullyPaid-${row.bookingId}`}
           />
           <PaidPill paid={paid} days={days} />
+          <DueBadge row={row} />
         </div>
       </td>
       <td className={TD}>
@@ -73,6 +85,7 @@ export function BalanceCard({ row, days, onCheck }: BalanceRowProps) {
         <Checkbox checked={paid} onCheckedChange={(v) => onCheck(row, "fullyPaid", v === true)} className={TICK_BOX} />
         <span className="font-semibold">Fully paid</span>
         <PaidPill paid={paid} days={days} />
+        <DueBadge row={row} />
       </label>
       <LastChange change={row.lastChange} />
     </li>

@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 import { normalizeTransferType } from "@/features/quote/types/quote-form.types";
+import { starRatingToForm } from "@/features/quote/lib/holiday-kind-rules";
 
 /**
  * Transforms a fetched quote into the field shape expected by the
@@ -61,6 +62,9 @@ export function useQuoteToFormValues(quoteData: any) {
       checkInDate: checkIn.date,
       checkInTime: checkIn.time,
       roomType: primaryAccom?.room_type || "",
+      starRating: starRatingToForm(primaryAccom?.star_rating),
+      // A copied Hotel Only quote keeps its flights as the Flight extra.
+      flightExtra: flights.length > 0,
       outboundDepartAirportId: outboundFlight?.departing_airport_id || "",
       outboundArriveAirportId: outboundFlight?.arrival_airport_id || "",
       outboundDepartDate: obDepart.date,

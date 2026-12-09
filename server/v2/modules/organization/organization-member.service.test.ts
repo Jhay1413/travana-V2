@@ -9,6 +9,7 @@ vi.mock("../branch-member/branch-member.repository", () => ({
     findByUserAndBranch: vi.fn(),
     create: vi.fn(),
     removeFromBranch: vi.fn(),
+    listActiveShopBranchIds: vi.fn(),
   },
 }));
 vi.mock("../branch/branch.repository", () => ({ branchRepository: { findById: vi.fn() } }));
@@ -43,6 +44,7 @@ beforeEach(() => {
   vi.mocked(userOrgRolesRepository.findRolesByUserAndOrg).mockResolvedValue([] as never);
   vi.mocked(branchMemberRepository.findStandingByUserId).mockResolvedValue({ total: 1, active: 1 });
   vi.mocked(userAccessService.revokeAccess).mockResolvedValue(3);
+  vi.mocked(branchMemberRepository.listActiveShopBranchIds).mockResolvedValue(["b1", "b2"]);
 });
 
 describe("orgMemberService.updateRole", () => {
@@ -356,6 +358,56 @@ describe("orgMemberService.unassignFromBranch", () => {
     vi.mocked(userRepository.findById).mockResolvedValue({ id: "u2", orgId: "o1" } as never);
     vi.mocked(branchRepository.findById).mockResolvedValue(undefined as never);
     await expect(orgMemberService.unassignFromBranch("o1", "u2", "bX", ADMIN)).rejects.toMatchObject({ statusCode: 404 });
+  });
+});
+
+describe("orgMemberService.unassignFromBranch last-shop rule", () => {
+  const MSG = "Everyone except an owner works from at least one shop. Add another shop first.";
+  const setup = (orgRole: string, roles: string[] = []) => {
+    vi.mocked(userRepository.findById).mockResolvedValue({ id: "u2", orgId: "o1", orgRole } as never);
+    vi.mocked(branchRepository.findById).mockResolvedValue({ id: "b1" } as never);
+    vi.mocked(userOrgRolesRepository.findRolesByUserAndOrg).mockResolvedValue(roles as never);
+  };
+
+  it.each(["agent", "branch_manager"])("400s when a %s would lose their only active shop", async (role) => {
+    setup(role);
+    vi.mocked(branchMemberRepository.listActiveShopBranchIds).mockResolvedValue(["b1"]);
+    await expect(orgMemberService.unassignFromBranch("o1", "u2", "b1", ADMIN)).rejects.toMatchObject({ statusCode: 400, message: MSG });
+    expect(branchMemberRepository.removeFromBranch).not.toHaveBeenCalled();
+    expect(organizationAuditService.record).not.toHaveBeenCalled();
+  });
+
+  it("allows removing one of several shops", async () => {
+    setup("agent");
+    vi.mocked(branchMemberRepository.listActiveShopBranchIds).mockResolvedValue(["b1", "b2"]);
+    await orgMemberService.unassignFromBranch("o1", "u2", "b1", ADMIN);
+    expect(branchMemberRepository.removeFromBranch).toHaveBeenCalledWith("b1", "u2");
+  });
+
+  it("allows removing a membership that is not one of their active shops (inactive or homeworker branch)", async () => {
+    setup("agent");
+    vi.mocked(branchMemberRepository.listActiveShopBranchIds).mockResolvedValue(["b2"]);
+    await orgMemberService.unassignFromBranch("o1", "u2", "b1", ADMIN);
+    expect(branchMemberRepository.removeFromBranch).toHaveBeenCalled();
+  });
+
+  it("lets an owner (org_admin, primary or in the role set) have zero shops", async () => {
+    setup("org_admin");
+    vi.mocked(branchMemberRepository.listActiveShopBranchIds).mockResolvedValue(["b1"]);
+    await orgMemberService.unassignFromBranch("o1", "u2", "b1", ADMIN);
+    expect(branchMemberRepository.removeFromBranch).toHaveBeenCalledTimes(1);
+
+    setup("branch_manager", ["org_admin", "branch_manager"]);
+    await orgMemberService.unassignFromBranch("o1", "u2", "b1", ADMIN);
+    expect(branchMemberRepository.removeFromBranch).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not block suspend or reactivate, which deactivate memberships by design", async () => {
+    vi.mocked(branchMemberRepository.listActiveShopBranchIds).mockResolvedValue(["b1"]);
+    vi.mocked(userRepository.findById).mockResolvedValue({ id: "u2", orgId: "o1", orgRole: "agent", email: "u2@x.com" } as never);
+    await expect(orgMemberService.setSuspended("o1", "u2", true, ADMIN)).resolves.toEqual({ userId: "u2", suspended: true });
+    expect(branchMemberRepository.setActiveForUser).toHaveBeenCalledWith("o1", "u2", false);
+    expect(branchMemberRepository.listActiveShopBranchIds).not.toHaveBeenCalled();
   });
 });
 

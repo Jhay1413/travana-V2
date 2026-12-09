@@ -26,7 +26,7 @@ beforeEach(async () => {
 
 async function seedBooking(opts: {
   branchId: string; orgId: string; userId: string; commission: string; created: string;
-  isTest?: boolean; txnActive?: boolean; bookingActive?: boolean;
+  isTest?: boolean; txnActive?: boolean; bookingActive?: boolean; status?: "BOOKED" | "LOST";
 }) {
   const client = await makeClient({ orgId: opts.orgId });
   const txn = await makeTransaction({
@@ -38,6 +38,7 @@ async function seedBooking(opts: {
     package_commission: opts.commission,
     date_created: new Date(opts.created),
     is_active: opts.bookingActive ?? true,
+    ...(opts.status ? { booking_status: opts.status } : {}),
   });
 }
 
@@ -73,16 +74,17 @@ describe("targetsRepository.getActualsForYear", () => {
     expect(rows.reduce((s, r) => s + r.amount, 0)).toBe(10);
   });
 
-  it("excludes test transactions, inactive transactions and inactive bookings", async () => {
+  it("excludes test deals, inactive bookings and LOST bookings; a live booking on a switched-off deal counts", async () => {
     await seedBooking({ branchId: branchX.id, orgId: orgA.id, userId: agent1.id, commission: "1", created: "2026-03-10T12:00:00Z", isTest: true });
-    await seedBooking({ branchId: branchX.id, orgId: orgA.id, userId: agent1.id, commission: "2", created: "2026-03-10T12:00:00Z", txnActive: false });
+    await seedBooking({ branchId: branchX.id, orgId: orgA.id, userId: agent1.id, commission: "2", created: "2026-03-10T12:00:00Z", txnActive: false, status: "BOOKED" }); // deal switched off by a lost quote: counts
+    await seedBooking({ branchId: branchX.id, orgId: orgA.id, userId: agent1.id, commission: "16", created: "2026-03-10T12:00:00Z", status: "LOST" });
     await seedBooking({ branchId: branchX.id, orgId: orgA.id, userId: agent1.id, commission: "4", created: "2026-03-10T12:00:00Z", bookingActive: false });
     const inactiveUpsellBooking = await seedBooking({ branchId: branchX.id, orgId: orgA.id, userId: agent1.id, commission: "8", created: "2026-03-10T12:00:00Z" });
     await makeBookingUpsell({ booking_id: inactiveUpsellBooking.id, commission: "100", added_at: new Date("2026-03-11T12:00:00Z"), is_active: false });
 
     const rows = await targetsRepository.getActualsForYear(orgA.id, 2026);
 
-    expect(rows.reduce((s, r) => s + r.amount, 0)).toBe(8);
+    expect(rows.reduce((s, r) => s + r.amount, 0)).toBe(10); // 2 (switched-off deal) + 8
   });
 
   it("never leaks another organisation's branches, and honours branch/user filters", async () => {
@@ -100,6 +102,29 @@ describe("targetsRepository.getActualsForYear", () => {
     expect(onlyAgent2.reduce((s, r) => s + r.amount, 0)).toBe(30);
 
     expect(await targetsRepository.getActualsForYear(orgA.id, 2026, { branchIds: [] })).toEqual([]);
+  });
+});
+
+describe("targetsRepository.getActualsForYear and LOST bookings", () => {
+  it("always drops the booking commission and the upsell commission of a LOST booking", async () => {
+    const lost = await seedBooking({ branchId: branchX.id, orgId: orgA.id, userId: agent1.id, commission: "100", created: "2026-03-10T12:00:00Z", status: "LOST" });
+    await makeBookingUpsell({ booking_id: lost.id, commission: "40", added_at: new Date("2026-03-12T12:00:00Z") });
+    const live = await seedBooking({ branchId: branchX.id, orgId: orgA.id, userId: agent1.id, commission: "7", created: "2026-03-11T12:00:00Z", status: "BOOKED" });
+    await makeBookingUpsell({ booking_id: live.id, commission: "3", added_at: new Date("2026-03-12T12:00:00Z") });
+    await seedBooking({ branchId: branchX.id, orgId: orgA.id, userId: agent1.id, commission: "5", created: "2026-03-13T12:00:00Z" }); // NULL status = live
+
+    const sum = (rows: { amount: number }[]) => rows.reduce((s, r) => s + r.amount, 0);
+    expect(sum(await targetsRepository.getActualsForYear(orgA.id, 2026))).toBe(15);
+    expect(sum(await targetsRepository.getActualsForYear(orgA.id, 2026, { excludeLost: true }))).toBe(15); // the option is accepted but ignored
+  });
+
+  it("combines with the branch and user filters", async () => {
+    await seedBooking({ branchId: branchX.id, orgId: orgA.id, userId: agent1.id, commission: "100", created: "2026-03-10T12:00:00Z", status: "LOST" });
+    await seedBooking({ branchId: branchX.id, orgId: orgA.id, userId: agent1.id, commission: "10", created: "2026-03-10T12:00:00Z" });
+    await seedBooking({ branchId: branchY.id, orgId: orgA.id, userId: agent2.id, commission: "30", created: "2026-03-10T12:00:00Z" });
+
+    const rows = await targetsRepository.getActualsForYear(orgA.id, 2026, { excludeLost: true, branchIds: [branchX.id], userId: agent1.id });
+    expect(rows.reduce((s, r) => s + r.amount, 0)).toBe(10);
   });
 });
 

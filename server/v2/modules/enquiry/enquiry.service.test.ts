@@ -22,6 +22,7 @@ vi.mock("./enquiry.repository", () => ({
     addPassenger: vi.fn(),
   },
 }));
+vi.mock("../booking/booking.repository", () => ({ bookingRepository: { findByTransactionId: vi.fn() } }));
 vi.mock("../transaction/transaction.repository", () => ({
   transactionRepository: { update: vi.fn(), findById: vi.fn() },
 }));
@@ -29,6 +30,7 @@ vi.mock("../transaction/transaction.repository", () => ({
 import { newEnquiryService } from "./enquiry.service";
 import { enquiryTableRepository } from "./enquiry.repository";
 import { transactionRepository } from "../transaction/transaction.repository";
+import { bookingRepository } from "../booking/booking.repository";
 
 const TRUSTED = { orgId: null } as const;
 
@@ -105,9 +107,45 @@ describe("newEnquiryService.updateEnquiry — status change", () => {
     vi.mocked(enquiryTableRepository.update).mockResolvedValue({ id: "e1", transaction_id: "t1", status: "LOST" } as never);
     vi.mocked(enquiryTableRepository.findWithRelations).mockResolvedValue({ id: "e1" } as never);
 
+    vi.mocked(bookingRepository.findByTransactionId).mockResolvedValue(undefined as never);
+
     await newEnquiryService.updateEnquiry("e1", { status: "LOST" } as never, null, TRUSTED);
 
     expect(transactionRepository.update).toHaveBeenCalledWith("t1", { is_active: false });
+  });
+
+  it("deactivates a deal that is on_quote when the enquiry is marked LOST (as before)", async () => {
+    vi.mocked(enquiryTableRepository.update).mockResolvedValue({ id: "e1", transaction_id: "t1", status: "LOST" } as never);
+    vi.mocked(enquiryTableRepository.findWithRelations).mockResolvedValue({ id: "e1" } as never);
+    vi.mocked(bookingRepository.findByTransactionId).mockResolvedValue(undefined as never);
+
+    await newEnquiryService.updateEnquiry("e1", { status: "LOST" } as never, null, TRUSTED);
+
+    expect(transactionRepository.update).toHaveBeenCalledWith("t1", { is_active: false });
+  });
+
+  it("a deal whose booking is LOST or cancelled is not 'won': marking its enquiry LOST still deactivates it", async () => {
+    vi.mocked(enquiryTableRepository.update).mockResolvedValue({ id: "e1", transaction_id: "t1", status: "LOST" } as never);
+    vi.mocked(enquiryTableRepository.findWithRelations).mockResolvedValue({ id: "e1" } as never);
+    for (const b of [{ booking_status: "LOST", is_active: true }, { booking_status: "BOOKED", is_active: false }]) {
+      vi.mocked(transactionRepository.update).mockClear();
+      vi.mocked(bookingRepository.findByTransactionId).mockResolvedValue(b as never);
+      await newEnquiryService.updateEnquiry("e1", { status: "LOST" } as never, null, TRUSTED);
+      expect(transactionRepository.update).toHaveBeenCalledWith("t1", { is_active: false });
+    }
+  });
+
+  it("leaves a booked deal active when its enquiry is marked LOST (only the enquiry lost)", async () => {
+    vi.mocked(enquiryTableRepository.update).mockResolvedValue({ id: "e1", transaction_id: "t1", status: "LOST" } as never);
+    vi.mocked(enquiryTableRepository.findWithRelations).mockResolvedValue({ id: "e1" } as never);
+    // Decided by the booking row, whatever the deal's stage label says.
+    vi.mocked(transactionRepository.findById).mockResolvedValue({ id: "t1", status: "on_quote" } as never);
+    vi.mocked(bookingRepository.findByTransactionId).mockResolvedValue({ id: "b1", booking_status: "BOOKED", is_active: null } as never);
+
+    await newEnquiryService.updateEnquiry("e1", { status: "LOST" } as never, null, TRUSTED);
+
+    expect(enquiryTableRepository.update).toHaveBeenCalledWith("e1", expect.objectContaining({ status: "LOST" }));
+    expect(transactionRepository.update).not.toHaveBeenCalled();
   });
 
   it("accepts the Converted status written after a convert-to-quote, without touching the transaction", async () => {

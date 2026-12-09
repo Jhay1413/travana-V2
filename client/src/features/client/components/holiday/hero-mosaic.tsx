@@ -1,4 +1,4 @@
-import { ImageIcon, MapPin, Star } from "lucide-react";
+import { BedDouble, ImageIcon, MapPin, Plane, Star } from "lucide-react";
 import { OperatorTile } from "@/features/pipeline/shared/operator-tile";
 import { cn } from "@/lib/utils";
 import { mosaicTiles, type MosaicImage } from "@/features/client/lib/hero-mosaic";
@@ -22,12 +22,14 @@ export interface HeroMosaicProps {
   operatorName: string | null;
   operatorLogoUrl: string | null;
   stars?: number | null;
+  /** Hotel Only / Flight Only: a white type pill ("Hotel only") shown top-left instead of the operator badge. */
+  typeBadge?: { label: string; icon: "bed" | "plane" };
   onOpenPhoto: (index: number) => void;
 }
 
 const MAX_TILES = 5;
 
-export function HeroMosaic({ photos, title, place, operatorName, operatorLogoUrl, stars, onOpenPhoto }: HeroMosaicProps) {
+export function HeroMosaic({ photos, title, place, operatorName, operatorLogoUrl, stars, typeBadge, onOpenPhoto }: HeroMosaicProps) {
   const { tiles, extra } = mosaicTiles(photos, MAX_TILES);
   const total = tiles.length + extra;
   return (
@@ -59,7 +61,9 @@ export function HeroMosaic({ photos, title, place, operatorName, operatorLogoUrl
                 <ImageIcon className="size-6 opacity-40" />
               </span>
             )}
-            {i === 0 && <TileCaption title={title} place={place} operatorName={operatorName} operatorLogoUrl={operatorLogoUrl} stars={stars} />}
+            {i === 0 && (
+              <TileCaption title={title} place={place} operatorName={operatorName} operatorLogoUrl={operatorLogoUrl} stars={stars} typeBadge={typeBadge} />
+            )}
             {i === MAX_TILES - 1 && total > 0 && (
               <button
                 type="button"
@@ -77,11 +81,20 @@ export function HeroMosaic({ photos, title, place, operatorName, operatorLogoUrl
   );
 }
 
-function TileCaption({ title, place, operatorName, operatorLogoUrl, stars }: Pick<HeroMosaicProps, "title" | "place" | "operatorName" | "operatorLogoUrl" | "stars">) {
+function TileCaption({ title, place, operatorName, operatorLogoUrl, stars, typeBadge }: Pick<HeroMosaicProps, "title" | "place" | "operatorName" | "operatorLogoUrl" | "stars" | "typeBadge">) {
+  const TypeIcon = typeBadge?.icon === "plane" ? Plane : BedDouble;
   return (
     <>
       <span className="pointer-events-none absolute inset-x-0 bottom-0 h-3/5 bg-gradient-to-t from-social-navy-ink/85 to-transparent" aria-hidden />
-      {(operatorName || operatorLogoUrl) && (
+      {typeBadge ? (
+        <span
+          className="pointer-events-none absolute left-4 top-4 z-[2] inline-flex items-center gap-1.5 rounded-full bg-white px-3 py-1.5 text-xs font-semibold text-[#1F2937]"
+          data-testid="holiday-hero-type-badge"
+        >
+          <TypeIcon className="size-3.5 text-[#B45309]" aria-hidden />
+          {typeBadge.label}
+        </span>
+      ) : (operatorName || operatorLogoUrl) && (
         <span className="pointer-events-none absolute left-4 top-4 z-[2] inline-flex items-center gap-2 rounded-full bg-card/95 py-1.5 pl-1.5 pr-2.5 text-xs font-semibold text-foreground">
           <OperatorTile name={operatorName} logoUrl={operatorLogoUrl} size={26} className="rounded-full" />
           {operatorName}

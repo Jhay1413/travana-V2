@@ -1,4 +1,5 @@
 import { and, eq, isNotNull, isNull, or, sql, SQL } from "drizzle-orm";
+import { notTestDealCond } from "./live-booking";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import { transaction, clientTable, branches, branchMembers } from "@shared/schema";
 import { holdsHomeworkerRole, type Scope } from "./scope";
@@ -214,7 +215,7 @@ export function buildTransactionWriteScopeConds(scope: ScopeOrTrusted): SQL[] {
  * excludes test transactions.
  */
 export function buildScopeConditions(scope: ScopeFilter): SQL[] {
-  const conds: SQL[] = [eq(transaction.is_test, false)];
+  const conds: SQL[] = [notTestDealCond()];
   if (scope.branchId) {
     conds.push(eq(transaction.branch_id, scope.branchId));
   } else if (scope.orgId) {

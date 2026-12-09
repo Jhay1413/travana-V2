@@ -66,7 +66,7 @@ async function openIntegrations(page: Page, email: string): Promise<void> {
 }
 
 test.describe("Automatic messages on the Integrations page", () => {
-  test("a manager sees the section, switches the channel, picks a template and the status turns Ready", async ({ page }) => {
+  test("a manager sees the section, switches the channel, picks a template and the status turns Ready", { tag: "@smoke" }, async ({ page }) => {
     const agency = await seedDealsAgency();
     await connectFakeWhatsapp(agency.orgId);
     await switchOn(agency.orgId, "on_booking_create", "booking_confirmation");

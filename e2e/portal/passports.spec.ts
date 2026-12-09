@@ -26,6 +26,8 @@ interface Fixture {
 async function fixture(page: Page): Promise<Fixture> {
   const q = await seedPortalQuoteWorld(page);
   const trip = await seedPortalBooking(page, q, { title: "Hotel Playa Azul Majorca", travelDate: 45 });
+  // Passport info needs the lead's date of birth, which comes from the client record.
+  await queryRows(`update client_table set title = 'Mrs', "DOB" = '1985-03-09' where id = $1`, [q.portal.clientId]);
   await seedPortalPassenger(q.portal.clientId, { isLead: true, passportNumber: LEAD_NUMBER, passportExpiry: "2035-02-09", passportIssueDate: "2025-02-09", nationality: "British Citizen", sex: "M" });
   const emmaId = await seedPortalPassenger(q.portal.clientId, { firstName: "Emma", surname: "Bouy", dateOfBirth: "1990-03-03" });
   await startSignedIn(page, q.portal);
@@ -73,8 +75,8 @@ test.describe("customer portal: passports", () => {
     );
 
     // The checklist follows: one of two passports is in.
-    await expect(page.getByTestId("checklist-passports")).toContainText("1 of 2 added. Add the rest above");
-    await expect(page.getByTestId("checklist-status-passports")).toHaveText("To do");
+    await expect(page.getByTestId("checklist-passportInfo")).toContainText("1 of 2 ready. Add the rest above");
+    await expect(page.getByTestId("checklist-status-passportInfo")).toHaveText("To do");
   });
 
   test("add a passport by photo: read (stubbed), correct a field, save; the row shows the last four and the check sentence, never the full number", async ({ page }) => {
@@ -120,8 +122,8 @@ test.describe("customer portal: passports", () => {
     await expect(emma.getByTestId("passenger-passport")).toContainText("22 Oct 2032");
     await expect(emma.getByTestId("passenger-passport")).toContainText("3 Mar 1990");
     await expect(emma.getByTestId("passenger-check")).toContainText("Valid");
-    await expect(page.getByTestId("checklist-passports")).toContainText("We have them for everyone");
-    await expect(page.getByTestId("checklist-status-passports")).toHaveText("✓ Done");
+    await expect(page.getByTestId("checklist-passportInfo")).toContainText("We have them for everyone");
+    await expect(page.getByTestId("checklist-status-passportInfo")).toHaveText("✓ Done");
 
     // Saved for real, ISO dates and the corrected number (staff see it; the customer never does).
     const [row] = await queryRows<{ passport_number: string; passport_expiry: string; date_of_birth: string; nationality: string; sex: string }>(

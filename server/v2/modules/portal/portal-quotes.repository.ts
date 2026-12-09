@@ -1,5 +1,6 @@
 // Intentionally outside the shop/homeworker partition: portal reads are client-facing and token-gated, not staff reads.
 import { db } from '../../config/database';
+import { notTestDealCond } from "../../utils/live-booking";
 import {
   accomodation_list,
   board_basis,
@@ -31,7 +32,7 @@ export const customerVisibleQuoteWhere = () =>
   and(
     eq(quote.is_active, true),
     eq(transaction.is_active, true),
-    eq(transaction.is_test, false),
+    notTestDealCond(),
     or(isNull(quote.quote_status), notInArray(quote.quote_status, ['lost', 'archived'])),
   );
 

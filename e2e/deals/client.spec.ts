@@ -51,7 +51,7 @@ test.describe("clients", () => {
     expect(address.y).toBeGreaterThan(ref.y + ref.height - 2);
   });
 
-  test("creates a client through the New Client dialog and lands on their page with the saved details", async ({ page }) => {
+  test("creates a client through the New Client dialog and lands on their page with the saved details", { tag: "@smoke" }, async ({ page }) => {
     const agency = await seedDealsAgency();
     const agentId = await signIn(page, agency.agentEmail);
     const last = uniqueSurname();

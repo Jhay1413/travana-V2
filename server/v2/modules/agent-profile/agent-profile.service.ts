@@ -49,9 +49,10 @@ function toBranch(m: MembershipRow): AgentProfileBranch {
 
 /** Branch managers are limited to their own branch for the targets/actuals reads too. */
 function actualsFilter(ctx: SubjectContext) {
+  // excludeLost: a LOST booking is out of every figure (owner rule), the same as the targets page.
   return ctx.access.branchId
-    ? { userId: ctx.userId, branchIds: [ctx.access.branchId] }
-    : { userId: ctx.userId };
+    ? { userId: ctx.userId, branchIds: [ctx.access.branchId], excludeLost: true }
+    : { userId: ctx.userId, excludeLost: true };
 }
 
 export const agentProfileService = {
@@ -161,7 +162,9 @@ export const agentProfileService = {
     const ctx = await loadSubjectContext(scope, userId);
     const useYear = year ?? ukYearMonth(now).year;
     // Same actuals the targets pages use: the org comparator for admins, the manager's branch otherwise.
-    const comparatorActuals = ctx.access.branchId ? { branchIds: [ctx.access.branchId] } : {};
+    const comparatorActuals = ctx.access.branchId
+      ? { branchIds: [ctx.access.branchId], excludeLost: true }
+      : { excludeLost: true };
 
     const [own, other, targets, comparator] = await Promise.all([
       targetsRepository.getActualsForYear(ctx.access.orgId, useYear, actualsFilter(ctx)),

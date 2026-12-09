@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { bookingChecklistKeys } from "./use-booking-checklists";
 import { clientPassengerApi, type LeadPassportInput, type PassengerInput } from "./client-passenger.api";
 
 export const clientPassengerKeys = {
@@ -20,7 +21,12 @@ export function useClientPassengers(clientId: string) {
 /** Add / edit / delete mutations for one client's passengers; each refreshes the list. */
 export function useClientPassengerMutations(clientId: string) {
   const queryClient = useQueryClient();
-  const refresh = () => queryClient.invalidateQueries({ queryKey: clientPassengerKeys.list(clientId) });
+  // A saved passenger changes who is travelling and whose passport is ready, so the Bookings tab is refreshed too.
+  const refresh = () =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: clientPassengerKeys.list(clientId) }),
+      queryClient.invalidateQueries({ queryKey: bookingChecklistKeys.byClient(clientId) }),
+    ]);
 
   const saveLead = useMutation({
     mutationFn: (input: LeadPassportInput) => clientPassengerApi.saveLead(clientId, input),

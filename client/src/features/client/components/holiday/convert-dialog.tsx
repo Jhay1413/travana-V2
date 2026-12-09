@@ -3,6 +3,8 @@ import { Check } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Spinner } from "@/components/ui/spinner";
 import { useQuoteConvert } from "@/features/quote/components/hooks";
+import { SeparateDealDialog } from "@/features/quote/components/SeparateDealDialog";
+import { QuoteAlreadyConvertedDialog } from "@/features/quote/components/QuoteAlreadyConvertedDialog";
 import { formatUKDate } from "@/features/quote/components/quote-types";
 import { validateRefs, type BookingRefsErrors } from "@/features/client/lib/booking-refs";
 import { gbp2 } from "@/features/client/lib/holiday-format";
@@ -36,7 +38,7 @@ export function ConvertDialog({ open, onOpenChange, quoteId, clientId, title, tr
   const convert = useQuoteConvert(quoteId, clientId, {
     successToast: (haysRef) => `${title} is booked. HAYS Ref ${haysRef}`,
   });
-  const { convertHaysRef, convertTourRef, setConvertHaysRef, setConvertTourRef, confirmConvert, convertToBookingMutation } = convert;
+  const { convertHaysRef, convertTourRef, setConvertHaysRef, setConvertTourRef, confirmConvert, convertToBookingMutation, separateDealPrompt, confirmSeparateDeal, cancelSeparateDeal, alreadyConverted, closeAlreadyConverted, openConvertedBooking } = convert;
   const [errors, setErrors] = useState<BookingRefsErrors>({});
   // The hook reads its ref state when confirming, so store the trimmed values first and confirm on the next render.
   const [confirming, setConfirming] = useState(false);
@@ -46,6 +48,12 @@ export function ConvertDialog({ open, onOpenChange, quoteId, clientId, title, tr
     setConfirming(false);
     confirmConvert();
   }, [confirming, confirmConvert]);
+
+  // The page owns `open`: close this dialog before either follow-up prompt (separate deal / already converted) opens.
+  const followUpOpen = separateDealPrompt !== null || alreadyConverted !== null;
+  useEffect(() => {
+    if (followUpOpen) onOpenChange(false);
+  }, [followUpOpen, onOpenChange]);
 
   const converted = convertToBookingMutation.isSuccess;
   useEffect(() => {
@@ -77,6 +85,20 @@ export function ConvertDialog({ open, onOpenChange, quoteId, clientId, title, tr
   const intro = [title, travelDate ? formatUKDate(travelDate) : null, gbp2(total)].filter(Boolean).join(" · ");
 
   return (
+    <>
+    <QuoteAlreadyConvertedDialog
+      open={alreadyConverted !== null}
+      haysRef={alreadyConverted?.haysRef ?? null}
+      onOpenBooking={openConvertedBooking}
+      onClose={closeAlreadyConverted}
+    />
+    <SeparateDealDialog
+      open={separateDealPrompt !== null}
+      existingRef={separateDealPrompt?.existingRef ?? null}
+      isPending={convertToBookingMutation.isPending}
+      onConfirm={confirmSeparateDeal}
+      onCancel={cancelSeparateDeal}
+    />
     <Dialog open={open} onOpenChange={close}>
       <DialogContent className="max-w-[520px] rounded-2xl p-6" data-testid="dialog-convert-booking">
         <form onSubmit={submit} noValidate className="flex flex-col gap-3.5">
@@ -110,5 +132,6 @@ export function ConvertDialog({ open, onOpenChange, quoteId, clientId, title, tr
         </form>
       </DialogContent>
     </Dialog>
+    </>
   );
 }

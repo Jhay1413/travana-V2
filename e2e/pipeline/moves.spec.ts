@@ -62,7 +62,7 @@ async function bookDialog(page: Page) {
 }
 
 test.describe("moving a deal forward by drag and drop", () => {
-  test("Quoted -> In-Play and back: the quote's status changes in the database and survives a reload", async ({ page }) => {
+  test("Quoted -> In-Play and back: the quote's status changes in the database and survives a reload", { tag: "@smoke" }, async ({ page }) => {
     const w = await boardWorld(page);
     const deal = await quoteDeal(page.request, w);
     await openBoard(page);

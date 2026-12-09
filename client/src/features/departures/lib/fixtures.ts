@@ -20,6 +20,7 @@ export function makeRow(over: Partial<Omit<DepartureRow, "checks">> & { checks?:
     leadPassenger: "Alison Whitfield",
     travelDate: "2026-10-22",
     nights: 7,
+    travellers: 2,
     title: null,
     destination: "Lanzarote",
     operatorName: "Jet2holidays",
@@ -27,6 +28,8 @@ export function makeRow(over: Partial<Omit<DepartureRow, "checks">> & { checks?:
     haysRef: "HAY104821",
     supplierRef: "J2-1",
     lastChange: null,
+    finalBalanceDate: "2026-07-09",
+    dueNow: false,
     ...rest,
     checks: { ...NO_CHECKS, ...checks },
   };

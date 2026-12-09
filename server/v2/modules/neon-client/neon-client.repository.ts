@@ -1,4 +1,5 @@
 import { db } from "../../config/database";
+import { liveBookingCond } from "../../utils/live-booking";
 import {
   clientTable,
   transaction,
@@ -337,7 +338,9 @@ export const neonClientRepository = {
           sql`${quote.isQuoteCopy} IS NOT TRUE`,
         ),
       )
-      .leftJoin(booking, eq(booking.transaction_id, transaction.id))
+      // Only a live booking counts (not LOST, not inactive, not a test deal; NULL counts as live), same rule as countByClientId. In the ON clause so a
+      // client with no live booking still gets a row (count 0).
+      .leftJoin(booking, and(eq(booking.transaction_id, transaction.id), liveBookingCond()))
       .where(inArray(transaction.client_id, clientIds))
       .groupBy(transaction.client_id);
   },

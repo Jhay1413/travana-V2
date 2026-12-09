@@ -3,6 +3,8 @@ import {
   BUDGET_TYPES,
   CABIN_TYPES,
   STAR_RATINGS,
+  packageFieldsFor,
+  packageVariant,
   type HolidayKind,
 } from "../lib/enquiry-form";
 import { uniqueOptionsByLabel } from "../lib/unique-options";
@@ -97,9 +99,11 @@ function Notes({ api, chip }: Pick<ColumnProps, "api" | "chip">) {
 function PackageWho(props: ColumnProps) {
   const { api, chip } = props;
   const { form, edit, lookups } = api;
+  const shown = packageFieldsFor(packageVariant(form.holidayTypeName));
   return (
     <>
       <Party {...props} />
+      {shown.starRating && (
       <Field label="Minimum star rating" chip={chip("starRating")}>
         <Seg
           options={STAR_OPTIONS}
@@ -109,6 +113,8 @@ function PackageWho(props: ColumnProps) {
           aria-label="Minimum star rating"
         />
       </Field>
+      )}
+      {shown.boardBasis && (
       <Field label="Board basis" hint="(pick any)" chip={chip("boardBasis")}>
         <Chips
           multiple
@@ -119,6 +125,7 @@ function PackageWho(props: ColumnProps) {
           aria-label="Board basis"
         />
       </Field>
+      )}
       <div className="fm-2" style={{ gap: 14, alignItems: "end" }}>
         <Field label="Budget" htmlFor="enq-budget" chip={chip("budget")}>
           <MoneyInput id="enq-budget" value={form.budget} onChange={(v) => edit("budget", { budget: v })} placeholder="3000" data-testid="input-budget" />

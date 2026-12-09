@@ -19,6 +19,10 @@ import {
   BadgePoundSterling,
   UserRound,
   Tag,
+  Coffee,
+  KeyRound,
+  Clock,
+  LogOut,
   type LucideIcon,
 } from "lucide-react";
 import type { FieldIconKey } from "@/features/client/components/holiday-fields";
@@ -45,4 +49,8 @@ export const FIELD_ICONS: Record<FieldIconKey, LucideIcon> = {
   "badge-pound-sterling": BadgePoundSterling,
   "user-round": UserRound,
   "tag": Tag,
+  "coffee": Coffee,
+  "key-round": KeyRound,
+  "clock": Clock,
+  "log-out": LogOut,
 };

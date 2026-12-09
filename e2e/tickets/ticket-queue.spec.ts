@@ -7,12 +7,9 @@ import { addDaysToKey, londonDayKey } from "../../client/src/lib/london-day";
 import { londonDateTimeToIso } from "../../client/src/features/tickets/lib/london-datetime";
 import { apiCreateClient, signIn } from "../helpers/deals";
 import { expect, test } from "../helpers/fixtures";
-import { pinLondonHelpers } from "../helpers/london";
 import { queryRows } from "../helpers/seed";
 import { chooseOption, pickDate } from "../helpers/ui";
 import { apiCreateTicket, dbTicket, openQueue, ticketSubject, workWorld } from "../helpers/work";
-
-pinLondonHelpers("dateTime");
 
 const rowOf = (page: import("@playwright/test").Page, id: string) => page.getByTestId(`ticket-row-${id}`);
 const cardOf = (page: import("@playwright/test").Page, id: string) => page.getByTestId(`ticket-card-${id}`);
@@ -29,7 +26,7 @@ async function setCreatedAt(id: string, isoUtc: string, resolvedIso?: string) {
 }
 
 test.describe("creating a ticket", () => {
-  test("a client ticket made through New ticket is saved with every field the dialog set, and opens on its own page", async ({ page }) => {
+  test("a client ticket made through New ticket is saved with every field the dialog set, and opens on its own page", { tag: "@smoke" }, async ({ page }) => {
     const w = await workWorld(page);
     await signIn(page, w.agent.email);
     const client = await apiCreateClient(page.request);

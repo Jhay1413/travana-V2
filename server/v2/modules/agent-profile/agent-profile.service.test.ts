@@ -69,6 +69,15 @@ describe("getHeader - access and filters", () => {
     expect(repo.getLifetimeProfit).not.toHaveBeenCalled();
   });
 
+  it("always asks the actuals query to drop LOST bookings (owner rule: lost is out of every figure)", async () => {
+    await agentProfileService.getHeader(admin, "u1", NOW);
+    await agentProfileService.getHeader(manager, "u1", NOW);
+    expect(vi.mocked(targetsRepository.getActualsForYear).mock.calls.length).toBeGreaterThan(0);
+    for (const call of vi.mocked(targetsRepository.getActualsForYear).mock.calls) {
+      expect(call[2]).toMatchObject({ excludeLost: true });
+    }
+  });
+
   it("403s without an organisation", async () => {
     const noOrg = { ...(admin as object), orgId: "" } as never;
     await expect(agentProfileService.getHeader(noOrg, "u1", NOW)).rejects.toMatchObject({ statusCode: 403 });
@@ -78,13 +87,13 @@ describe("getHeader - access and filters", () => {
   it("an admin's reads are org + user only; a manager's add the manager's branch everywhere", async () => {
     await agentProfileService.getHeader(admin, "u1", NOW);
     expect(repo.getLifetimeProfit).toHaveBeenLastCalledWith({ orgId: "o1", branchId: undefined, userId: "u1" });
-    expect(targetsRepository.getActualsForYear).toHaveBeenLastCalledWith("o1", 2026, { userId: "u1" });
+    expect(targetsRepository.getActualsForYear).toHaveBeenLastCalledWith("o1", 2026, { userId: "u1", excludeLost: true });
     expect(organizationOverviewCompareRepository.getOpenDealCounts).toHaveBeenLastCalledWith("o1", undefined, "u1");
 
     await agentProfileService.getHeader(manager, "u1", NOW);
     expect(repo.getLifetimeProfit).toHaveBeenLastCalledWith({ orgId: "o1", branchId: "b1", userId: "u1" });
     expect(repo.listBiggestDeals).toHaveBeenLastCalledWith({ orgId: "o1", branchId: "b1", userId: "u1" }, 1);
-    expect(targetsRepository.getActualsForYear).toHaveBeenLastCalledWith("o1", 2026, { userId: "u1", branchIds: ["b1"] });
+    expect(targetsRepository.getActualsForYear).toHaveBeenLastCalledWith("o1", 2026, { userId: "u1", branchIds: ["b1"], excludeLost: true });
     expect(organizationOverviewCompareRepository.getOpenDealCounts).toHaveBeenLastCalledWith("o1", "b1", "u1");
   });
 });
@@ -210,16 +219,16 @@ describe("getMonthly", () => {
     expect(out.months[1]).toEqual({ month: "2026-02", profit: 150 });
     expect(out.comparator.months[1]).toEqual({ month: "2026-02", profit: 1500 });
     expect(out.targets).toHaveLength(12);
-    expect(targetsRepository.getActualsForYear).toHaveBeenCalledWith("o1", 2026, { userId: "u1" });
-    expect(targetsRepository.getActualsForYear).toHaveBeenCalledWith("o1", 2026, {});
+    expect(targetsRepository.getActualsForYear).toHaveBeenCalledWith("o1", 2026, { userId: "u1", excludeLost: true });
+    expect(targetsRepository.getActualsForYear).toHaveBeenCalledWith("o1", 2026, { excludeLost: true });
     expect(getMemberYearTargets).toHaveBeenCalledWith(admin, "u1", 2026);
   });
 
   it("scopes a manager's agent and comparator to their branch and honours an explicit year", async () => {
     await agentProfileService.getMonthly(manager, "u1", 2025, NOW);
 
-    expect(targetsRepository.getActualsForYear).toHaveBeenCalledWith("o1", 2025, { userId: "u1", branchIds: ["b1"] });
-    expect(targetsRepository.getActualsForYear).toHaveBeenCalledWith("o1", 2025, { branchIds: ["b1"] });
+    expect(targetsRepository.getActualsForYear).toHaveBeenCalledWith("o1", 2025, { userId: "u1", branchIds: ["b1"], excludeLost: true });
+    expect(targetsRepository.getActualsForYear).toHaveBeenCalledWith("o1", 2025, { branchIds: ["b1"], excludeLost: true });
     expect(yearProgress).toHaveBeenCalledWith(2025, NOW);
   });
 

@@ -1,4 +1,5 @@
 import { and, desc, eq, isNull, or } from 'drizzle-orm';
+import { notTestDealCond } from "../../utils/live-booking";
 import { db } from '../../config/database';
 import { clientTable, organization, transaction, user } from '@shared/schema';
 import type { PortalActiveAgentRow, PortalBrandingOrgRow } from './portal-branding.types';
@@ -47,7 +48,7 @@ export const portalBrandingRepository = {
         eq(transaction.client_id, clientId),
         eq(transaction.org_id, orgId),
         eq(transaction.is_active, true),
-        eq(transaction.is_test, false),
+        notTestDealCond(),
         eq(user.orgId, orgId),
         or(isNull(user.banned), eq(user.banned, false)),
       ))

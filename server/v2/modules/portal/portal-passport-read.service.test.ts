@@ -371,3 +371,41 @@ describe('abort and the process-wide gate', () => {
     await first;
   });
 });
+
+describe('readFor (a staff member, not a customer)', () => {
+  it('counts the allowance under the subject key and meters the subject\'s own agency, never the customer lookup', async () => {
+    ai.create.mockResolvedValue(provider(modelAnswer()));
+    const { service, limiter } = make();
+    const tryStart = vi.spyOn(limiter, 'tryStart');
+    const resolveTarget = vi.fn().mockResolvedValue({ orgId: 'org-staff', orgActive: true });
+    const result = await service.readFor({ limiterKey: 'staff:u1', resolveTarget }, photo);
+    expect(result.passportNumber).toBe(SECRET_NUMBER);
+    expect(tryStart).toHaveBeenCalledWith('staff:u1');
+    expect(resolveTarget).toHaveBeenCalledTimes(1);
+    expect(portalPinResetRepository.findTarget).not.toHaveBeenCalled();
+    expect(usageService.checkAiAllowed).toHaveBeenCalledWith('org-staff');
+    expect(usageService.recordAiUsage).toHaveBeenCalledWith(expect.objectContaining({ orgId: 'org-staff' }));
+  });
+
+  it('a staff allowance is separate from a customer\'s: using up one key leaves the other free', async () => {
+    ai.create.mockResolvedValue(provider(modelAnswer()));
+    const { service } = make();
+    const subject = (key: string) => ({ limiterKey: key, resolveTarget: async () => ({ orgId: 'org1', orgActive: true }) });
+    for (let i = 0; i < 3; i++) await service.readFor(subject('staff:u1'), photo);
+    await expect(service.readFor(subject('staff:u1'), photo)).rejects.toMatchObject({ statusCode: 429 });
+    await expect(service.read('c1', photo)).resolves.toBeTruthy();
+  });
+
+  it('refuses a wrong file without taking any allowance or calling the provider', async () => {
+    const { service } = make();
+    await expect(service.readFor({ limiterKey: 'staff:u1', resolveTarget: async () => null }, Buffer.from('not an image'))).rejects.toMatchObject({ statusCode: 415 });
+    expect(ai.create).not.toHaveBeenCalled();
+  });
+
+  it('a subject that resolves to nothing is a 401 and the allowance is given back', async () => {
+    const { service, limiter } = make();
+    const refund = vi.spyOn(limiter, 'refund');
+    await expect(service.readFor({ limiterKey: 'staff:u1', resolveTarget: async () => null }, photo)).rejects.toMatchObject({ statusCode: 401 });
+    expect(refund).toHaveBeenCalledWith('staff:u1');
+  });
+});

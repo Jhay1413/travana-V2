@@ -10,6 +10,7 @@ import {
   memberUserIdParams,
   removeMemberSchema,
   setMemberSuspendedSchema,
+  teamHistoryQuerySchema,
   unassignMemberBranchSchema,
   updateMemberProfileSchema,
   updateMemberRoleSchema,
@@ -29,6 +30,9 @@ router.patch('/me',                 isAuthenticated, orgBranchScope, adminOnly, 
 
 // Org members (team page) — branch managers can read; only admins mutate
 router.get('/me/members',           isAuthenticated, orgBranchScope, teamReadRoles, orgMemberController.list);
+router.get('/me/team-overview',     isAuthenticated, orgBranchScope, teamReadRoles, orgMemberController.teamOverview);
+// Change log: agency admins only (branch managers do not see it)
+router.get('/me/team-history',      isAuthenticated, orgBranchScope, adminOnly, validate(teamHistoryQuerySchema), orgMemberController.teamHistory);
 router.get('/me/seats',             isAuthenticated, orgBranchScope, teamReadRoles, orgMemberController.seats);
 router.patch('/me/members/:userId/role',      isAuthenticated, orgBranchScope, adminOnly, validate(updateMemberRoleSchema), orgMemberController.updateRole);
 router.patch('/me/members/:userId/suspended', isAuthenticated, orgBranchScope, adminOnly, validate(setMemberSuspendedSchema), orgMemberController.setSuspended);

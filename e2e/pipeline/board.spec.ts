@@ -43,7 +43,7 @@ async function expectedMoney(transactionId: string): Promise<{ value: number; pr
 const gbp = (n: number) => new Intl.NumberFormat("en-GB", { style: "currency", currency: "GBP", maximumFractionDigits: 0 }).format(n);
 
 test.describe("board loading", () => {
-  test("every column shows exactly its own deals, and no other column shows them", async ({ page }) => {
+  test("every column shows exactly its own deals, and no other column shows them", { tag: "@smoke" }, async ({ page }) => {
     const w = await boardWorld(page);
     const enq = await enquiryDeal(page.request, w);
     const quoted = await quoteDeal(page.request, w);

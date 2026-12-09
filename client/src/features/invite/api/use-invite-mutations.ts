@@ -7,6 +7,7 @@ import { organizationKeys } from "@/features/organization/api/use-organization-q
 export function useSendInvite() {
   const qc = useQueryClient();
   return useMutation({
+    mutationKey: ["team", "invite-send"],
     mutationFn: (payload: SendInvitePayload) => inviteApi.send(payload),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: inviteKeys.pending() });
@@ -20,6 +21,7 @@ export function useSendInvite() {
 export function useResendInvite() {
   const qc = useQueryClient();
   return useMutation({
+    mutationKey: ["team", "invite-resend"],
     mutationFn: (userId: string) => inviteApi.resend(userId),
     onSuccess: () => qc.invalidateQueries({ queryKey: inviteKeys.pending() }),
   });
@@ -28,6 +30,7 @@ export function useResendInvite() {
 export function useRevokeInvite() {
   const qc = useQueryClient();
   return useMutation({
+    mutationKey: ["team", "invite-revoke"],
     mutationFn: (userId: string) => inviteApi.revoke(userId),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: inviteKeys.pending() });

@@ -1,5 +1,6 @@
+import type { ChecklistStepKey, PickUpMethod } from "@shared/booking-checklist";
 import type { PortalDocument } from "@shared/portal-documents";
-import type { PortalPassenger } from "@shared/portal-passengers";
+import type { PortalChecklistStep } from "@shared/portal-booking-checklist";
 import { toRoman } from "./quote-format";
 
 /** "240 KB", "1.4 MB": decimal units, one decimal only when it helps. "" when the size is not known. */
@@ -16,11 +17,11 @@ export function documentDetail(doc: Pick<PortalDocument, "kind" | "category" | "
   return [doc.kind, doc.category ?? "", formatFileSize(doc.sizeBytes)].map((part) => part.trim()).filter(Boolean).join(" · ");
 }
 
-/** The closing note under the documents list (the design's, with "documents" since we hold more than vouchers). */
-export const DOCUMENTS_NOTE = "We'll let you know as soon as your tickets and documents are ready.";
+/** The closing note under the documents list. No message is sent to the customer, so it only says what the page does. */
+export const DOCUMENTS_NOTE = "Your tickets and documents will show here when they are ready.";
 
 export interface ChecklistRow {
-  key: "passports" | "documents";
+  key: ChecklistStepKey;
   numeral: string;
   label: string;
   note: string;
@@ -28,30 +29,52 @@ export interface ChecklistRow {
   status: "✓ Done" | "To do";
 }
 
+const ROW_ORDER: ReadonlyArray<ChecklistStepKey> = ["passportInfo", "ticketsInHouse", "checkIn", "ticketsPickUp", "completed"];
+
+const ROW_LABEL: Record<ChecklistStepKey, string> = {
+  passportInfo: "Passport details",
+  ticketsInHouse: "Tickets",
+  checkIn: "Check in",
+  ticketsPickUp: "Tickets collected",
+  completed: "Ready to travel",
+};
+
+const PICK_UP_NOTE: Record<PickUpMethod, string> = {
+  in_shop: "Collected in shop",
+  emailed: "Emailed to you",
+  posted: "Posted to you",
+};
+
+function noteFor(step: PortalChecklistStep): string {
+  switch (step.key) {
+    case "passportInfo":
+      return step.done ? "We have them for everyone" : `${step.passengersReady ?? 0} of ${step.passengersTotal ?? 0} ready. Add the rest above`;
+    case "ticketsInHouse":
+      if (!step.done) return "Not here yet. They will show on this page when they are ready";
+      return (step.visibleFiles ?? 0) > 0 ? "Ready to download above" : "We have your tickets";
+    case "checkIn":
+      if (!step.done) return "Not done yet";
+      return (step.visibleFiles ?? 0) > 0 ? "Boarding passes are ready to download above" : "You're checked in";
+    case "ticketsPickUp":
+      if (!step.done) return "Not yet";
+      return step.pickUpMethod ? PICK_UP_NOTE[step.pickUpMethod] : "Done";
+    case "completed":
+      return step.done ? "Everything is ready" : "We're still getting things ready";
+  }
+}
+
 /**
- * The design's "Before you go" list, with only the rows that have real data behind them. Passport details are done when
- * every listed traveller has a passport; travel documents when at least one document is listed. A row whose data is
- * not known (`null`: still loading or failed) is left out rather than guessed. Numbered in Roman numerals in order shown.
+ * The "Before you go" list: the five steps the server works out for the booking (the same ones the agency sees), in
+ * their fixed order and numbered in Roman numerals. `null` (still loading, or failed) gives no rows rather than a guess.
  */
-export function buildChecklist(passengers: ReadonlyArray<Pick<PortalPassenger, "hasPassport">> | null, documentCount: number | null): ChecklistRow[] {
-  const rows: Array<Omit<ChecklistRow, "numeral" | "status">> = [];
-  if (passengers && passengers.length > 0) {
-    const added = passengers.filter((p) => p.hasPassport).length;
-    const done = added === passengers.length;
-    rows.push({
-      key: "passports",
-      label: "Passport details",
-      note: done ? "We have them for everyone" : `${added} of ${passengers.length} added. Add the rest above`,
-      done,
-    });
-  }
-  if (documentCount !== null) {
-    rows.push({
-      key: "documents",
-      label: "Travel documents",
-      note: documentCount > 0 ? "Ready to download above" : "We'll let you know when they are ready",
-      done: documentCount > 0,
-    });
-  }
-  return rows.map((row, i) => ({ ...row, numeral: toRoman(i + 1), status: row.done ? "✓ Done" : "To do" }));
+export function buildChecklist(steps: ReadonlyArray<PortalChecklistStep> | null): ChecklistRow[] {
+  if (!steps) return [];
+  return ROW_ORDER.flatMap((key) => steps.filter((s) => s.key === key).slice(0, 1)).map((step, i) => ({
+    key: step.key,
+    numeral: toRoman(i + 1),
+    label: ROW_LABEL[step.key],
+    note: noteFor(step),
+    done: step.done,
+    status: step.done ? ("✓ Done" as const) : ("To do" as const),
+  }));
 }

@@ -33,3 +33,16 @@ export function tabCounts(rows: DepartureRow[]): TabCounts {
 export function breadcrumbRoot(isAdmin: boolean): { label: string; href: string } {
   return isAdmin ? { label: "Admin Dashboard", href: "/agency/overview" } : { label: "Dashboard", href: "/branch-overview" };
 }
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** The shop in ?branchId=<uuid>; anything else (missing, malformed) means the whole agency. */
+export function branchFromSearch(search: string): string | undefined {
+  const v = new URLSearchParams(search).get("branchId");
+  return v && UUID.test(v) ? v : undefined;
+}
+
+/** The balances list link, carrying the dashboard's selected shop when there is one. */
+export function balancesHref(branchId?: string): string {
+  return branchId ? `${BALANCES_PATH}?branchId=${branchId}` : BALANCES_PATH;
+}

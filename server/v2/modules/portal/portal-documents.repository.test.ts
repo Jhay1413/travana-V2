@@ -46,6 +46,17 @@ describe("findVisibleFiles", () => {
     expect(text).toContain(`order by "client_files"."created_at" desc`);
   });
 
+  it("never returns a file marked Team only: the client_visible filter is in the one visibility rule (list, download and view)", async () => {
+    await portalDocumentsRepository.findVisibleFiles("client-1");
+    const withoutFile = last();
+    expect(withoutFile.text).toContain(`"client_files"."client_visible" = $`);
+    expect(withoutFile.values).toContain(true);
+    // The single-file lookup (download and view) goes through the same query, so the filter applies there too.
+    await portalDocumentsRepository.findVisibleFiles("client-1", "file-1");
+    expect(last().text).toContain(`"client_files"."client_visible" = $`);
+    expect(last().values).toContain(true);
+  });
+
   it("narrows to one file when asked, still through the same join", async () => {
     await portalDocumentsRepository.findVisibleFiles("client-1", "file-1");
     const { text, values } = last();
@@ -77,7 +88,7 @@ describe("booking lookups by deal", () => {
     const where = text.slice(text.lastIndexOf(" where "));
     expect(where).toContain(`"transaction"."client_id" = $`);
     expect(where).toContain(`"booking_table"."is_active" = $`);
-    expect(where).toContain(`"transaction"."is_test" = $`);
+    expect(where).toContain(`"transaction"."is_test" IS NOT TRUE`);
     expect(where).toContain(`"booking_status" <> 'LOST'`);
     expect(values).toEqual(expect.arrayContaining(["client-1", "d1", "d2"]));
   });

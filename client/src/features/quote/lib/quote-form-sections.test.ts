@@ -84,3 +84,42 @@ describe("quoteSectionState", () => {
     expect(state.find((s) => s.key === "hotel")).toBeUndefined();
   });
 });
+
+describe("Hotel Only and Flight Only kinds", () => {
+  it("maps the lookup names case-insensitively and trimmed", () => {
+    expect(holidayKindFromName("Hotel Only")).toBe("hotel-only");
+    expect(holidayKindFromName("  hotel only ")).toBe("hotel-only");
+    expect(holidayKindFromName("Flight Only")).toBe("flight-only");
+    expect(holidayKindFromName("FLIGHT ONLY")).toBe("flight-only");
+    expect(holidayKindFromName("Hotel Only Deluxe")).toBe("package");
+  });
+
+  it("hotel only has a hotel, no flights section", () => {
+    expect(keys("hotel-only")).toEqual(["overview", "travel", "hotel", "extras", "images", "costings", "tags"]);
+  });
+
+  it("flight only has flights, no hotel section", () => {
+    expect(keys("flight-only")).toEqual(["overview", "travel", "flights", "extras", "images", "costings", "tags"]);
+  });
+
+  it("flight only is done with just the outbound leg (one-way)", () => {
+    const oneWay = { ...empty, outboundDepartAirportId: "a", outboundArriveAirportId: "b", outboundDepartDate: "2026-07-01" };
+    expect(sectionsDone({ ...oneWay, kind: "flight-only" }).flights).toBe(true);
+    expect(sectionsDone({ ...oneWay, kind: "package" }).flights).toBe(false);
+    expect(sectionsDone({ ...oneWay, kind: "flight-only", outboundDepartDate: "" }).flights).toBe(false);
+  });
+
+  it("flight only travel does not need nights; other kinds still do", () => {
+    const travel = { ...empty, travelDate: "2026-07-01", nights: 0, passengersAdults: 2 };
+    expect(sectionsDone({ ...travel, kind: "flight-only" }).travel).toBe(true);
+    expect(sectionsDone({ ...travel, kind: "hotel-only" }).travel).toBe(false);
+    expect(sectionsDone(travel).travel).toBe(false);
+  });
+
+  it("quoteSectionState applies the kind to the done rules", () => {
+    const state = quoteSectionState("flight-only", {}, { ...empty, outboundDepartAirportId: "a", outboundArriveAirportId: "b", outboundDepartDate: "2026-07-01" });
+    expect(state.find((s) => s.key === "flights")?.done).toBe(true);
+    expect(state.find((s) => s.key === "hotel")).toBeUndefined();
+  });
+});
+

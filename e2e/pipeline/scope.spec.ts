@@ -59,7 +59,7 @@ async function visibleDealIds(page: Page, ids: string[]): Promise<string[]> {
 }
 
 test.describe("who sees which deals on the board", () => {
-  test("an agent sees their branch's deals on All Deals (their own on My Deals), never another shop's or another agency's", async ({ page }) => {
+  test("an agent sees their branch's deals on All Deals (their own on My Deals), never another shop's or another agency's", { tag: "@smoke" }, async ({ page }) => {
     const o = await buildOrg(page);
     await signIn(page, o.agency.agentEmail);
     await openBoard(page);
@@ -81,7 +81,7 @@ test.describe("who sees which deals on the board", () => {
     expect(await visibleDealIds(page, [o.deal2, o.foreign].map((d) => d.transactionId))).toEqual([]);
   });
 
-  test("an org admin sees every shop's deals in their agency, and nothing from another agency", async ({ page }) => {
+  test("an org admin sees every shop's deals in their agency, and nothing from another agency", { tag: "@smoke" }, async ({ page }) => {
     const o = await buildOrg(page);
     await signIn(page, o.agency.adminEmail);
     await openBoard(page);

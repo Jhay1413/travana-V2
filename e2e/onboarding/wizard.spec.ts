@@ -36,7 +36,7 @@ async function onboardingStatus(email: string): Promise<string | undefined> {
 }
 
 test.describe("setup wizard", () => {
-  test("single shop: business details, invite the team, finish at the dashboard", async ({ page }) => {
+  test("single shop: business details, invite the team, finish at the dashboard", { tag: "@smoke" }, async ({ page }) => {
     const owner = await pendingOwner(page);
     await openWizard(page);
 

@@ -16,11 +16,13 @@ import { seedDealsAgency, seedHomeworker, seedMember } from "../helpers/seed";
 const SS_ROW = `conversation-row-${INBOX_CONVERSATION_ID}`;
 
 /** An agency, an agent signed in on `page` with the SendSeven side stubbed (one SMS row), and one portal customer. */
-async function setup(page: Page) {
+async function setup(page: Page, opts: { sendSevenNewest?: boolean } = {}) {
   const agency = await seedDealsAgency();
   await signIn(page, agency.agentEmail);
   const staffClient = await apiCreateClient(page.request);
-  await stubInbox(page, { client: staffClient, intent: PACKAGE_INTENT });
+  // The Inbox opens its top row on load and opening marks it read. The SendSeven row is made the newest so IT is the one opened and
+  // the portal rows stay unread until a test opens them (a newer portal row would be auto-opened and show no Unread dot).
+  await stubInbox(page, { client: staffClient, intent: PACKAGE_INTENT, lastActivityAt: opts.sendSevenNewest === false ? undefined : new Date(Date.now() + 3_600_000) });
   const customer = await seedPortalCustomerInAgency(agency);
   // The client pane is a side card (not a sheet) from 1500px wide.
   await page.setViewportSize({ width: 1600, height: 1000 });
@@ -207,7 +209,8 @@ test.describe("inbox: Portal channel", () => {
     await openTab(page, "Snoozed");
     await expect(row).toBeVisible();
     await row.click();
-    await page.getByRole("button", { name: "Wake now" }).click();
+    // The row's own hover button has the same name, so take the one in the thread header.
+    await page.getByTestId("thread-pane").getByRole("button", { name: "Wake now" }).click();
     await expect(row).toHaveCount(0);
     await openTab(page, "Open");
     await expect(row).toBeVisible();
@@ -273,7 +276,8 @@ test.describe("inbox: Portal channel", () => {
   });
 
   test("the ?client= link opens the client's portal chat", async ({ page, browser, baseURL }) => {
-    const { customer } = await setup(page);
+    // The stub maps every client to its SendSeven contact, so here the portal row must be the newest for the link to land on it.
+    const { customer } = await setup(page, { sendSevenNewest: false });
     const device = await openCustomerDevice(browser, baseURL, customer);
     await device.send("Found by client id");
     await saved(customer.clientId, 1);
@@ -342,12 +346,13 @@ test.describe("inbox: Portal channel", () => {
   test("a homeworker has no Inbox, but still sees the customer's chat on Live Chat", async ({ page, browser, baseURL }) => {
     const agency = await seedDealsAgency();
     const customer = await seedPortalCustomerInAgency(agency);
+    // The homeworker joins before the customer writes: the bridge puts the agency's members into the chat when the first message arrives.
+    const homeworker = await seedHomeworker(agency.orgId);
     const device = await openCustomerDevice(browser, baseURL, customer);
     await device.send("Hello team");
     await saved(customer.clientId, 1);
     await device.close();
 
-    const homeworker = await seedHomeworker(agency.orgId);
     await signIn(page, homeworker.email);
     const watch = watchPortalIds(page);
     // No Inbox: the API refuses and the page is not offered.
@@ -425,13 +430,14 @@ test.describe("inbox: Portal channel", () => {
   test("a homeworker's old /chat?conversation=<id> link still opens the chat on Live Chat (no redirect)", async ({ page, browser, baseURL }) => {
     const agency = await seedDealsAgency();
     const customer = await seedPortalCustomerInAgency(agency);
+    // The homeworker joins before the customer writes: the bridge puts the agency's members into the chat when the first message arrives.
+    const homeworker = await seedHomeworker(agency.orgId);
     const device = await openCustomerDevice(browser, baseURL, customer);
     await device.send("Hello team");
     await saved(customer.clientId, 1);
     const chatId = await liveChatConversationId(customer.clientId);
     await device.close();
 
-    const homeworker = await seedHomeworker(agency.orgId);
     await signIn(page, homeworker.email);
     await page.goto(`/chat?conversation=${chatId}`);
     await expect(page).toHaveURL(/\/chat\?conversation=/);

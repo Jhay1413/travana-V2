@@ -1,4 +1,5 @@
 import type { PortalDocument, PortalDocumentViewKind } from '@shared/portal-documents';
+import { sectionForCategory } from '@shared/booking-documents';
 import type { PortalLinkedFileRow } from './portal-documents.types';
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -132,24 +133,7 @@ export function viewTypeFor(mimeType: string, originalName: string): { kind: Por
   return { kind: type.kind, contentType: type.contentType };
 }
 
-/** True when the first bytes are a genuine file of that content type (PDF "%PDF-", JPEG, PNG, GIF, WebP signatures). */
-export function matchesSignature(contentType: string, head: Buffer): boolean {
-  const starts = (bytes: readonly number[], offset = 0): boolean => head.length >= offset + bytes.length && bytes.every((b, i) => head[offset + i] === b);
-  switch (contentType) {
-    case 'application/pdf':
-      return starts([0x25, 0x50, 0x44, 0x46, 0x2d]);
-    case 'image/jpeg':
-      return starts([0xff, 0xd8, 0xff]);
-    case 'image/png':
-      return starts([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-    case 'image/gif':
-      return starts([0x47, 0x49, 0x46, 0x38, 0x37, 0x61]) || starts([0x47, 0x49, 0x46, 0x38, 0x39, 0x61]);
-    case 'image/webp':
-      return starts([0x52, 0x49, 0x46, 0x46]) && starts([0x57, 0x45, 0x42, 0x50], 8);
-    default:
-      return false;
-  }
-}
+export { matchesSignature } from '../../utils/file-signature';
 
 /** `inline` header for an already sanitised name (same encoding as the attachment form). */
 export function inlineDisposition(fileName: string): string {
@@ -163,6 +147,7 @@ export function toPortalDocument(row: PortalLinkedFileRow, bookingId: string | n
     id: row.id,
     name: (row.title ?? '').trim() || row.originalName,
     category: categoryLabel(row.category),
+    section: sectionForCategory(row.category),
     kind: kindLabel(row.mimeType),
     sizeBytes: row.size,
     uploadedAt: row.createdAt.toISOString(),

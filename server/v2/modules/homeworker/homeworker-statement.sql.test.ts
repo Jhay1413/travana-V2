@@ -54,15 +54,21 @@ describe("statementBookingConds (a)", () => {
   it("scopes to the org and branch and excludes test/inactive transactions (NULL is_test counts as false)", () => {
     expect(text).toContain('"transaction"."org_id" =');
     expect(text).toContain('"transaction"."branch_id" =');
-    expect(text).toContain('COALESCE("transaction"."is_test", false) = false');
-    expect(text).toContain('"transaction"."is_active" =');
+    expect(text).toContain('"transaction"."is_test" IS NOT TRUE');
+    // The deal's own is_active flag is NOT required: a lost quote switches the deal off, not the booking.
+    expect(text).not.toContain('"transaction"."is_active"');
     expect(params).toContain("org-1");
     expect(params).toContain("hb-1");
   });
 
-  it("treats a NULL booking.is_active as active, but excludes inactive bookings", () => {
-    expect(text).toContain('"booking_table"."is_active" is null');
-    expect(text).toContain('"booking_table"."is_active" =');
+  it("treats a NULL booking.is_active as active, but excludes inactive (cancelled) bookings", () => {
+    expect(text).toContain('"booking_table"."is_active" IS NULL');
+    expect(text).toContain('"booking_table"."is_active" = true');
+  });
+
+  it("excludes LOST bookings (a NULL status counts as live)", () => {
+    expect(text).toContain('"booking_table"."booking_status" is null');
+    expect(text).toContain(`"booking_table"."booking_status" <> 'LOST'`);
   });
 
   it("bounds booking.date_created to [from, to)", () => {
@@ -88,16 +94,18 @@ describe("statementUpsellConds (b: upsell half)", () => {
     expect(params).toContain(W.end.toISOString());
   });
 
-  it("binds is_active = true for the transaction, the booking and the upsell", () => {
-    expect(params.filter((p) => p === true).length).toBeGreaterThanOrEqual(3);
+  it("binds is_active = true for the upsell and uses the live-booking rule for its booking (LOST and cancelled upsells are out)", () => {
+    expect(params.filter((p) => p === true).length).toBeGreaterThanOrEqual(1);
+    expect(text).toContain(`"booking_table"."booking_status" <> 'LOST'`);
+    expect(text).not.toContain('"transaction"."is_active"');
   });
 
   it("only counts active upsells on active bookings of the same org/branch, excluding test transactions", () => {
     expect(text).toContain('"booking_upsell"."is_active" =');
-    expect(text).toContain('"booking_table"."is_active" is null');
+    expect(text).toContain('"booking_table"."is_active" IS NULL');
     expect(text).toContain('"transaction"."org_id" =');
     expect(text).toContain('"transaction"."branch_id" =');
-    expect(text).toContain('COALESCE("transaction"."is_test", false) = false');
+    expect(text).toContain('"transaction"."is_test" IS NOT TRUE');
     expect(params).toEqual(expect.arrayContaining(["org-1", "hb-1"]));
   });
 });

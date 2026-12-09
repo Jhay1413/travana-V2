@@ -53,3 +53,12 @@ describe("applyCheck (optimistic)", () => {
     expect(next.lastChange?.what).toBe("Marked not paid");
   });
 });
+
+describe("applyCheck and balance due", () => {
+  it("a paid tick clears dueNow at once; other ticks leave it", () => {
+    const due = makeRow({ dueNow: true });
+    const actor = { id: "u", name: "U" };
+    expect(applyCheck(due, "fullyPaid", true, actor, new Date()).dueNow).toBe(false);
+    expect(applyCheck(due, "checkIn", true, actor, new Date()).dueNow).toBe(true);
+  });
+});

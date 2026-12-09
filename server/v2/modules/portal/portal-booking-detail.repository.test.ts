@@ -51,7 +51,7 @@ describe("findOwnedHeader", () => {
     await portalBookingDetailRepository.findOwnedHeader("c1", "b1");
     const where = last().text.slice(last().text.lastIndexOf(" where "));
     expect(where).toContain(`"booking_table"."is_active" = $`);
-    expect(where).toContain(`"transaction"."is_test" = $`);
+    expect(where).toContain(`"transaction"."is_test" IS NOT TRUE`);
     expect(where).toContain(`"booking_status" <> 'LOST'`);
     expect(where).toContain(`"booking_status" is null`);
   });

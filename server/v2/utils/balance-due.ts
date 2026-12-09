@@ -1,7 +1,8 @@
 /**
- * Placeholder carried over from the original SMS reminder. The customer balance-due rule is undecided (owner,
- * 24 Nov 2026); do not derive it from org_tour_operator.balance_due_weeks, which is the agency's own payment term
- * to the operator.
+ * Placeholder carried over from the original SMS reminder: the customer balance-due rule for the departure SMS is
+ * undecided (owner, 24 Nov 2026), so it stays a flat 14 days. org_tour_operator.balance_due_weeks is the agency's own
+ * payment term to the operator, not the customer's; it is used elsewhere (the admin dashboard's Balances to collect
+ * card), just not for this SMS rule.
  */
 export const PLACEHOLDER_BALANCE_DUE_DAYS_BEFORE_DEPARTURE = 14;
 

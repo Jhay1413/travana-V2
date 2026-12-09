@@ -1,0 +1,2 @@
+CREATE INDEX "idx_booking_travel_date" ON "booking_table" USING btree ("travel_date");--> statement-breakpoint
+CREATE INDEX "idx_booking_upsell_booking_id" ON "booking_upsell" USING btree ("booking_id");

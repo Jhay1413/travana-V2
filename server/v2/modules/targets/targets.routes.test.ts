@@ -15,6 +15,10 @@ vi.mock("./targets.controller", () => ({
   setHomeworkerOverride: vi.fn(),
   revertHomeworkerOverride: vi.fn(),
   saveAllocation: vi.fn(),
+  getGrid: vi.fn(),
+  saveGridRow: vi.fn(),
+  clearHandSet: vi.fn(),
+  getHistory: vi.fn(),
 }));
 
 import router from "./targets.routes";
@@ -47,6 +51,10 @@ describe("targets routes - write guard", () => {
     ["put", "/business", controller.setBusiness, ["org_admin", "platform_admin"]],
     ["put", "/homeworkers/:userId/override", controller.setHomeworkerOverride, ["org_admin", "platform_admin"]],
     ["delete", "/homeworkers/:userId/override", controller.revertHomeworkerOverride, ["org_admin", "platform_admin"]],
+    ["get", "/grid", controller.getGrid, ["org_admin", "platform_admin"]],
+    ["put", "/grid/row", controller.saveGridRow, ["org_admin", "platform_admin"]],
+    ["delete", "/agents/:userId/hand-set", controller.clearHandSet, ["org_admin", "platform_admin"]],
+    ["get", "/history", controller.getHistory, ["org_admin", "platform_admin"]],
   ] as const) {
     const denied = ["agent", "homeworker", "social_media_manager", "branch_manager", "org_admin", "platform_admin"].filter(
       (r) => !(allowed as readonly string[]).includes(r),

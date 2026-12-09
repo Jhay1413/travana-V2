@@ -1,4 +1,5 @@
-import { and, asc, eq, gte, isNull, or, sql } from 'drizzle-orm';
+import { and, asc, eq, gte, inArray, isNull, or, sql } from 'drizzle-orm';
+import { notTestDealCond } from "../../utils/live-booking";
 import { db } from '../../config/database';
 import { booking, clientPassenger, transaction, type ClientPassengerRow } from '@shared/schema';
 import type { LeadPassportFields, PassengerFields } from './client-passenger.types';
@@ -25,6 +26,30 @@ export const clientPassengerRepository = {
             .orderBy(sql`${legacy.isLead} DESC`, asc(legacy.createdAt), asc(legacy.id))
         ).map(fromLegacyRow),
     );
+  },
+
+  /** Saved rows for many clients in one query, grouped by client id (same order as findByClient inside each group). */
+  async findByClients(clientIds: string[]): Promise<Map<string, ClientPassengerRow[]>> {
+    const out = new Map<string, ClientPassengerRow[]>();
+    if (clientIds.length === 0) return out;
+    const rows = await withLegacyFallback(
+      () =>
+        db
+          .select()
+          .from(clientPassenger)
+          .where(inArray(clientPassenger.clientId, clientIds))
+          .orderBy(sql`${clientPassenger.isLead} DESC`, asc(clientPassenger.createdAt), asc(clientPassenger.id)),
+      async () =>
+        (
+          await db
+            .select()
+            .from(legacy)
+            .where(inArray(legacy.clientId, clientIds))
+            .orderBy(sql`${legacy.isLead} DESC`, asc(legacy.createdAt), asc(legacy.id))
+        ).map(fromLegacyRow),
+    );
+    for (const r of rows) out.set(r.clientId, [...(out.get(r.clientId) ?? []), r]);
+    return out;
   },
 
   async findLead(clientId: string): Promise<ClientPassengerRow | null> {
@@ -135,6 +160,14 @@ export const clientPassengerRepository = {
     );
   },
 
+  /** The client's lead row, created empty when there is none. Never changes an existing lead row. */
+  async ensureLead(clientId: string): Promise<ClientPassengerRow> {
+    await db.insert(clientPassenger).values({ clientId, isLead: true }).onConflictDoNothing();
+    const lead = await clientPassengerRepository.findLead(clientId);
+    if (!lead) throw new Error("Lead passenger row missing after insert");
+    return lead;
+  },
+
   /**
    * Earliest travel date >= fromYmd on this client's live bookings, or null. "Cancelled" = the booking
    * is LOST (booking_status) or soft-deleted (is_active = false), or its transaction is inactive/test.
@@ -147,7 +180,7 @@ export const clientPassengerRepository = {
       .where(
         and(
           eq(transaction.client_id, clientId),
-          eq(transaction.is_test, false),
+          notTestDealCond(),
           eq(transaction.is_active, true),
           or(isNull(booking.is_active), eq(booking.is_active, true)),
           or(isNull(booking.booking_status), sql`${booking.booking_status} <> 'LOST'`),

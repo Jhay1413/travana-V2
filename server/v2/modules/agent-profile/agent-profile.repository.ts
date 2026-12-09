@@ -20,8 +20,7 @@ import {
   windowQuotedDealsExpr,
 } from "../organization-overview/organization-overview.sql";
 import {
-  bookingActiveCond,
-  bookingNotLostCond,
+  bookingDealScopeConds,
   countableQuoteConds,
   dealScopeConds,
   lifetimeProfitExpr,
@@ -99,7 +98,7 @@ export const agentProfileRepository = {
       .from(booking)
       .innerJoin(transaction, eq(booking.transaction_id, transaction.id))
       .innerJoin(clientTable, eq(transaction.client_id, clientTable.id))
-      .where(and(...dealScopeConds(f), bookingActiveCond));
+      .where(and(...bookingDealScopeConds(f)));
     return Number(row?.profit ?? 0);
   },
 
@@ -123,7 +122,7 @@ export const agentProfileRepository = {
       .innerJoin(transaction, eq(booking.transaction_id, transaction.id))
       .innerJoin(clientTable, eq(transaction.client_id, clientTable.id))
       .leftJoin(quote, eq(quote.id, booking.quote_id))
-      .where(and(...dealScopeConds(f), bookingActiveCond, bookingNotLostCond()))
+      .where(and(...bookingDealScopeConds(f)))
       .orderBy(desc(commission), desc(booking.date_created))
       .limit(limit);
     return rows.map((r) => ({
@@ -144,7 +143,7 @@ export const agentProfileRepository = {
       .from(booking)
       .innerJoin(transaction, eq(booking.transaction_id, transaction.id))
       .innerJoin(clientTable, eq(transaction.client_id, clientTable.id))
-      .where(and(...dealScopeConds(f), bookingActiveCond, bookingTouchedSinceCond(w.from)));
+      .where(and(...bookingDealScopeConds(f), bookingTouchedSinceCond(w.from)));
     return {
       profit: Number(row?.profit ?? 0),
       bookings: Number(row?.bookings ?? 0),
@@ -204,9 +203,7 @@ export const agentProfileRepository = {
       .leftJoin(quote, eq(quote.id, booking.quote_id))
       .where(
         and(
-          ...dealScopeConds(f),
-          bookingActiveCond,
-          bookingNotLostCond(),
+          ...bookingDealScopeConds(f),
           gte(booking.travel_date, startYmd),
           lt(booking.travel_date, endExclYmd),
         ),

@@ -11,7 +11,10 @@ import {
 import type { Scope } from '../../utils/scope';
 import { toUkWallClock } from '../../utils/uk-time';
 import { neonClientService } from '../neon-client/neon-client.service';
+import type { PortalPassportReadResult } from '@shared/portal-passengers';
+import { staffPassportReadService } from '../portal/portal-passport-read.service';
 import { clientPassengerRepository } from './client-passenger.repository';
+import { bookingChecklistSync, staffActor } from '../booking-checklist/booking-checklist-sync.service';
 import type {
   ClientPassenger,
   ClientPassengersResponse,
@@ -172,7 +175,21 @@ export const clientPassengerService = {
     const message = firstPassengerError(errors);
     if (message) throw new AppError(message, 400);
     const row = await clientPassengerRepository.upsertLead(clientId, fields);
+    await bookingChecklistSync.syncClient(clientId, await staffActor(scope));
     return leadToApi(client, row, nextDeparture);
+  },
+
+  /**
+   * Reads a passport photo for staff filling in a passenger form. Nothing is saved: the staff member reviews the
+   * answer first. Same client write scope as editing the passengers; the allowance is the staff member's own.
+   */
+  async readPassport(clientId: string, photo: Buffer, scope: Scope, clientGone?: AbortSignal): Promise<PortalPassportReadResult> {
+    await this.loadClientForWrite(clientId, scope);
+    return staffPassportReadService.readFor(
+      { limiterKey: `staff:${scope.userId ?? 'unknown'}`, resolveTarget: async () => ({ orgId: scope.orgId, orgActive: true }) },
+      photo,
+      clientGone,
+    );
   },
 
   async create(clientId: string, input: CreatePassengerInput, scope: Scope): Promise<ClientPassenger> {
@@ -181,6 +198,7 @@ export const clientPassengerService = {
     const fields = normalizeFields(input);
     assertPassengerRules(fields, nextDeparture);
     const row = await clientPassengerRepository.create(clientId, fields);
+    await bookingChecklistSync.syncClient(clientId, await staffActor(scope));
     return toApi(row, nextDeparture);
   },
 
@@ -207,6 +225,7 @@ export const clientPassengerService = {
     assertPassengerRules(merged, nextDeparture);
     const row = await clientPassengerRepository.update(clientId, passengerId, merged);
     if (!row) throw new AppError('Passenger not found', 404);
+    await bookingChecklistSync.syncClient(clientId, await staffActor(scope));
     return toApi(row, nextDeparture);
   },
 
@@ -217,5 +236,6 @@ export const clientPassengerService = {
     if (existing.isLead) throw new AppError('The lead passenger cannot be deleted', 400);
     const removed = await clientPassengerRepository.remove(clientId, passengerId);
     if (!removed) throw new AppError('Passenger not found', 404);
+    await bookingChecklistSync.syncClient(clientId, await staffActor(scope));
   },
 };

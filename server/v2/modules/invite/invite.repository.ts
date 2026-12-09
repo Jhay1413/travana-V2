@@ -13,6 +13,8 @@ export interface PendingInviteRow {
   invitedAt:        Date | null;
   inviteTokenExpiry: Date | null;
   invitedBy:        string | null;
+  firstName:        string | null;
+  lastName:         string | null;
   branchId:         string | null;
   branchName:       string | null;
 }
@@ -27,6 +29,8 @@ export const inviteRepository = {
         invitedAt:        user.invitedAt,
         inviteTokenExpiry: user.inviteTokenExpiry,
         invitedBy:        user.invitedBy,
+        firstName:        user.firstName,
+        lastName:         user.lastName,
         branchId:         branches.id,
         branchName:       branches.name,
       })
@@ -34,7 +38,8 @@ export const inviteRepository = {
       .leftJoin(branchMembers, and(eq(branchMembers.userId, user.id), eq(branchMembers.orgId, orgId)))
       .leftJoin(branches, eq(branches.id, branchMembers.branchId))
       .where(and(eq(user.orgId, orgId), isNotNull(user.inviteToken)));
-    return rows;
+    // Pending invites usually have no name yet (stored as ''), so blank becomes null.
+    return rows.map((r) => ({ ...r, firstName: r.firstName?.trim() || null, lastName: r.lastName?.trim() || null }));
   },
 
   async findByEmail(email: string) {

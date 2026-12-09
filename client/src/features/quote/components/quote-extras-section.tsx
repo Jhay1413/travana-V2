@@ -9,6 +9,7 @@ import {
   Coffee,
   ParkingSquare,
   Hotel,
+  Plane,
   X,
   Plus,
   type LucideIcon,
@@ -42,6 +43,8 @@ import { operatorCommissionPct } from "@/features/quote/lib/pricing";
 import { includedPackageResets } from "@/features/quote/lib/extras-included-toggle";
 import { withExtraDateDefaults, type ExtrasDateContext } from "@/features/quote/lib/extras-date-defaults";
 import { orderBoardBasisRows } from "@/features/lookups";
+import { QuoteFlightLegs } from "@/features/quote/components/drawer-sections/QuoteDrawerFlightsSection";
+import { EMPTY_FLIGHT_FIELDS } from "@/features/quote/lib/holiday-kind-rules";
 import { operatorSelectOptions, useOperatorNames } from "@/features/tour-operator";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -59,11 +62,12 @@ const EXTRA_OPTIONS: { type: ExtraType; label: string; icon: LucideIcon; color: 
 
 // ─── Extra Card Wrapper ───────────────────────────────────────────────────────
 
-function ExtraCard({ icon: Icon, title, iconColor, onRemove, children }: {
+function ExtraCard({ icon: Icon, title, iconColor, onRemove, removeTestId, children }: {
   icon: LucideIcon;
   title: string;
   iconColor: string;
   onRemove: () => void;
+  removeTestId?: string;
   children: React.ReactNode;
 }) {
   return (
@@ -73,7 +77,7 @@ function ExtraCard({ icon: Icon, title, iconColor, onRemove, children }: {
           <Icon className="h-3.5 w-3.5" />
           {title}
         </div>
-        <Button type="button" variant="ghost" size="sm" onClick={onRemove} className="h-6 w-6 p-0 text-black/40 hover:text-red-500">
+        <Button type="button" variant="ghost" size="sm" onClick={onRemove} className="h-6 w-6 p-0 text-black/40 hover:text-red-500" data-testid={removeTestId}>
           <X className="h-3.5 w-3.5" />
         </Button>
       </div>
@@ -689,9 +693,17 @@ function ExtraAccommodationExtra({ control, index, initialLabel, boardBasisOptio
 
 // ─── Main Extras Section ──────────────────────────────────────────────────────
 
-export function QuoteExtrasSection({ control, initialAccomLabels = [], mainTourOperatorId = "", isCruise = false }: { control: Control<ExtrasFormValues>; initialAccomLabels?: string[]; mainTourOperatorId?: string; isCruise?: boolean }) {
+export function QuoteExtrasSection({ control, initialAccomLabels = [], mainTourOperatorId = "", isCruise = false, allowFlightExtra = false }: { control: Control<ExtrasFormValues>; initialAccomLabels?: string[]; mainTourOperatorId?: string; isCruise?: boolean; /** Offer the Flight add-on (Hotel Only). */ allowFlightExtra?: boolean }) {
   const formMethods = useFormContext();
   const { setValue } = formMethods;
+  const flightExtraOn = allowFlightExtra && formMethods.watch("flightExtra") === true;
+  // Removing the Flight extra empties the flight fields it is bound to.
+  const removeFlightExtra = () => {
+    for (const [key, value] of Object.entries(EMPTY_FLIGHT_FIELDS)) {
+      setValue(key, Array.isArray(value) ? [] : value, { shouldDirty: true });
+    }
+    setValue("flightExtra", false, { shouldDirty: true });
+  };
   // The quote's selected destination lives on the same form — use it to
   // pre-fill the Add-Accommodation modal so agents don't re-enter it.
   const quoteCountryId = formMethods.watch("country") as string | undefined;
@@ -722,7 +734,7 @@ export function QuoteExtrasSection({ control, initialAccomLabels = [], mainTourO
   // section's own field array so the managed rows render immediately.
   useCruiseStayAccommodations({ isCruise, replace: replaceExtraAccommodations as unknown as (items: any[]) => void });
 
-  const totalExtras = transfers.length + carHires.length + attractionTickets.length + loungePasses.length + airportParkings.length + extraAccommodations.length;
+  const totalExtras = transfers.length + carHires.length + attractionTickets.length + loungePasses.length + airportParkings.length + extraAccommodations.length + (flightExtraOn ? 1 : 0);
 
   const handleAdd = (type: ExtraType) => {
     // New rows pick up the quote travel / return dates (empty fields only).
@@ -765,6 +777,20 @@ export function QuoteExtrasSection({ control, initialAccomLabels = [], mainTourO
             {label}
           </Button>
         ))}
+        {allowFlightExtra && !flightExtraOn && (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className={`${fmSmallButtonClass} gap-1.5`}
+            onClick={() => setValue("flightExtra", true, { shouldDirty: true })}
+            data-testid="button-add-extra-flight"
+          >
+            <Plane className="h-3 w-3 text-sky-600" />
+            <Plus className="h-2.5 w-2.5 text-black/40" />
+            Flight
+          </Button>
+        )}
       </div>
 
       {/* No extras placeholder */}
@@ -777,6 +803,13 @@ export function QuoteExtrasSection({ control, initialAccomLabels = [], mainTourO
       {/* Rendered extras */}
       {totalExtras > 0 && (
         <div className="space-y-3">
+          {flightExtraOn && (
+            <div data-testid="extra-flight">
+              <ExtraCard icon={Plane} title="Flight" iconColor="text-sky-600" onRemove={removeFlightExtra} removeTestId="button-remove-extra-flight">
+                <QuoteFlightLegs />
+              </ExtraCard>
+            </div>
+          )}
           {transfers.map((field, idx) => (
             <TransferExtra key={field.id} control={control} index={idx} mainTourOperatorId={mainTourOperatorId} setValue={setValue} onRemove={() => removeTransfer(idx)} />
           ))}

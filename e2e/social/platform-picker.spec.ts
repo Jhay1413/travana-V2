@@ -231,7 +231,8 @@ test.describe("platform picker in the editor", () => {
     await expectToast(page, "Draft saved");
 
     expect(patched).toMatchObject({ accountIds: [FB_PAGE] });
-    expect(Object.keys(patched ?? {}).sort()).toEqual(["accountIds", "post", "postImages"]);
+    // postImagesBaselineCover rides along with the photo list (the server swaps the quote cover only when this save changed it).
+    expect(Object.keys(patched ?? {}).sort()).toEqual(["accountIds", "post", "postImages", "postImagesBaselineCover"]);
   });
 
   test("a post with saved targets opens with exactly those accounts ticked", async ({ page }) => {

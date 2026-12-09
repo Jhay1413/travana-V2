@@ -1,10 +1,13 @@
 import {
   Anchor,
   ArrowLeftRight,
+  BedDouble,
   Bus,
   Car,
   Coffee,
   Hotel,
+  LogOut,
+  Moon,
   ParkingSquare,
   PawPrint,
   Plane,
@@ -28,6 +31,9 @@ const ICONS: Record<TripIcon, LucideIcon> = {
   ticket: Ticket,
   coffee: Coffee,
   parking: ParkingSquare,
+  bed: BedDouble,
+  moon: Moon,
+  "log-out": LogOut,
 };
 
 const TONE_CHIP: Record<TripTone, string> = {
@@ -38,6 +44,7 @@ const TONE_CHIP: Record<TripTone, string> = {
   extra: "bg-qp-chip-bg text-qp-chip-fg",
   cruise: "bg-qp-trip-out-bg text-qp-trip-out-fg",
   lodge: "bg-qp-trip-transfer-bg text-qp-trip-transfer-fg",
+  stay: "bg-qp-trip-transfer-bg text-[#B45309]",
 };
 
 const TONE_LABEL: Record<TripTone, string> = {
@@ -48,6 +55,7 @@ const TONE_LABEL: Record<TripTone, string> = {
   extra: "text-qp-chip-fg",
   cruise: "text-qp-trip-out-fg",
   lodge: "text-qp-trip-transfer-fg",
+  stay: "text-[#B45309]",
 };
 
 function FlightRow({ airport, time, testId }: { airport: string; time?: string; testId: string }) {

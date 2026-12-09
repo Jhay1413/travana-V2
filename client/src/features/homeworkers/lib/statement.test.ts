@@ -4,6 +4,7 @@ import {
   currentMonth,
   displayFigures,
   driftMessage,
+  formatLondonDate,
   finaliseEnabled,
   formatMoney,
   groupLines,
@@ -86,6 +87,8 @@ describe("frozen figures and drift", () => {
     orgShare: "60.00",
     bookingCount: 2,
     lines: [],
+    excludedLines: [],
+    driftMayBeLostOrCancelled: false,
     finalised: null,
   };
   it("shows top-level figures, not frozen, when not finalised", () => {
@@ -111,6 +114,12 @@ describe("frozen figures and drift", () => {
     expect(driftMessage({ driftWarning: true, liveGross: "200.00" })).toContain("live gross");
     expect(driftMessage({ driftWarning: true, liveGross: "200.00" })).toContain("200.00");
   });
+  it("says why when the difference is due to lost or cancelled bookings", () => {
+    const msg = driftMessage({ driftWarning: true, liveGross: "100.00", driftMayBeLostOrCancelled: true });
+    expect(msg).toContain("This may be because a booking in this period was lost or cancelled after the statement was finalised.");
+    expect(msg).toContain("The finalised figures are unchanged.");
+    expect(msg).not.toMatch(/so live figures differ/); // never asserts a cause
+  });
 });
 
 describe("formatMoney", () => {
@@ -118,5 +127,15 @@ describe("formatMoney", () => {
     expect(formatMoney("12.5")).toContain("12.50");
     expect(formatMoney(null)).toBe("–");
     expect(formatMoney("abc")).toBe("–");
+  });
+});
+
+describe("formatLondonDate", () => {
+  it("shows the Europe/London day, not the UTC day (00:30 BST on 1 July is 23:30 UTC on 30 June)", () => {
+    expect(formatLondonDate("2026-06-30T23:30:00.000Z")).toBe("1 Jul 2026");
+  });
+  it("is a dash for nothing or rubbish", () => {
+    expect(formatLondonDate(null)).toBe("–");
+    expect(formatLondonDate("nope")).toBe("–");
   });
 });

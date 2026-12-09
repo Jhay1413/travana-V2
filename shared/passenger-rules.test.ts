@@ -7,7 +7,9 @@ import {
   normalisePassportNumber,
   passportExpiryDeadline,
   passportExpiryError,
+  passportGapsForTrip,
   passportNumberError,
+  passportReadyForTrip,
   validatePassenger,
 } from "./passenger-rules";
 
@@ -95,5 +97,52 @@ describe("validatePassenger", () => {
   it("Non-UK flag switches the number rule", () => {
     expect(validatePassenger({ ...FULL, passportNumber: "AB12345" }, { nextDeparture: null, today: TODAY }).passportNumber).toBe(UK_PASSPORT_MESSAGE);
     expect(validatePassenger({ ...FULL, passportNumber: "AB12345", passportNonUk: true }, { nextDeparture: null, today: TODAY })).toEqual({});
+  });
+});
+
+describe("passportReadyForTrip", () => {
+  const READY = { dateOfBirth: "1990-01-01", passportNumber: "123456789", passportExpiry: "2031-01-01", passportNonUk: false, nationality: "British" };
+  const RETURN = "2027-08-08";
+
+  it("is ready when date of birth, a valid number, an expiry after the return date and a nationality are all there", () => {
+    expect(passportReadyForTrip(READY, RETURN)).toBe(true);
+    expect(passportGapsForTrip(READY, RETURN)).toEqual([]);
+  });
+
+  it.each([
+    ["date of birth", { dateOfBirth: null }, "dateOfBirth"],
+    ["date of birth (blank)", { dateOfBirth: "  " }, "dateOfBirth"],
+    ["passport number", { passportNumber: null }, "passportNumber"],
+    ["a UK number that is not nine digits", { passportNumber: "12345678" }, "passportNumber"],
+    ["passport expiry", { passportExpiry: null }, "passportExpiry"],
+    ["nationality", { nationality: null }, "nationality"],
+    ["nationality (blank)", { nationality: " " }, "nationality"],
+  ] as const)("is not ready without %s", (_name, patch, gap) => {
+    expect(passportReadyForTrip({ ...READY, ...patch }, RETURN)).toBe(false);
+    expect(passportGapsForTrip({ ...READY, ...patch }, RETURN)).toEqual([gap]);
+  });
+
+  it("an expiry equal to the return date is NOT ready; the day after is", () => {
+    expect(passportGapsForTrip({ ...READY, passportExpiry: RETURN }, RETURN)).toEqual(["expiresBeforeReturn"]);
+    expect(passportReadyForTrip({ ...READY, passportExpiry: "2027-08-07" }, RETURN)).toBe(false);
+    expect(passportReadyForTrip({ ...READY, passportExpiry: "2027-08-09" }, RETURN)).toBe(true);
+  });
+
+  it("accepts a Non-UK style number only when the Non-UK flag is set", () => {
+    expect(passportReadyForTrip({ ...READY, passportNumber: "ab12345" }, RETURN)).toBe(false);
+    expect(passportReadyForTrip({ ...READY, passportNumber: "ab12345", passportNonUk: true }, RETURN)).toBe(true);
+    expect(passportReadyForTrip({ ...READY, passportNumber: "AB 1234", passportNonUk: true }, RETURN)).toBe(false);
+  });
+
+  it("the lead's date of birth (from the client record) is required like anyone else's", () => {
+    expect(passportGapsForTrip({ ...READY, dateOfBirth: null }, RETURN)).toContain("dateOfBirth");
+  });
+
+  it("reports every gap at once, in a stable order", () => {
+    expect(passportGapsForTrip({}, RETURN)).toEqual(["dateOfBirth", "passportNumber", "passportExpiry", "nationality"]);
+  });
+
+  it("does not change what the existing validators do", () => {
+    expect(validatePassenger({ title: "Mr", firstName: "A", surname: "B", dateOfBirth: "1990-01-01", passportNumber: "123456789", passportExpiry: "2031-01-01" }, { nextDeparture: null, today: "2026-12-09" })).toEqual({});
   });
 });

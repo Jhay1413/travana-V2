@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { useFormContext } from "react-hook-form";
 import { ExternalLink, Tag, X } from "lucide-react";
 import { FormSection } from "@/components/shared/form-shell";
@@ -7,6 +8,17 @@ import { FormLabelTooltip } from "@/components/shared/label-tooltip";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { SearchableSelect } from "@/components/ui/searchable-select";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import type { TypeSwitchWarning } from "@/features/quote/lib/holiday-kind-rules";
 import { usePackageTypes, useTourOperators } from "@/hooks/queries";
 import { findOperator, operatorSelectOptions, OperatorRateHint, useOperatorNames } from "@/features/tour-operator";
 import { fmControlClass, fmInputClass, fmLabelClass } from "@/features/quote/components/fm-classes";
@@ -20,6 +32,11 @@ interface QuoteDrawerOverviewProps {
   titleLabel?: string;
   /** Bookings have no quote link field. */
   showQuoteLink?: boolean;
+  /**
+   * Asked when the holiday type changes on a saved record. Returns the confirmation to show, or null
+   * to switch straight away. Cancel keeps the old type; the data is only removed when the form is saved.
+   */
+  typeSwitchWarning?: (nextPackageTypeId: string) => TypeSwitchWarning | null;
 }
 
 /**
@@ -27,11 +44,12 @@ interface QuoteDrawerOverviewProps {
  * then Holiday Type / Tour Operator / Lead Source in one row. Shared by the
  * quote and booking forms — both carry these fields under the same names.
  */
-export function QuoteDrawerOverview({ titleLabel = "Quote title", showQuoteLink = true }: QuoteDrawerOverviewProps) {
+export function QuoteDrawerOverview({ titleLabel = "Quote title", showQuoteLink = true, typeSwitchWarning }: QuoteDrawerOverviewProps) {
   const { control, setValue, getValues } = useFormContext<SharedHolidayFormValues>();
   const { data: packageTypesData } = usePackageTypes();
   const { data: tourOperatorsData } = useTourOperators();
   const operatorNames = useOperatorNames();
+  const [pendingSwitch, setPendingSwitch] = useState<{ nextId: string; warning: TypeSwitchWarning } | null>(null);
 
   return (
     <FormSection id={formSectionDomId("overview")} title={`${titleLabel.replace(/ title$/i, "")} details`} icon={<Tag size={16} color="#D97706" aria-hidden="true" />} data-testid="drawer-overview">
@@ -74,15 +92,22 @@ export function QuoteDrawerOverview({ titleLabel = "Quote title", showQuoteLink 
           render={({ field }) => (
             <FormItem className="space-y-0">
               <FormLabelTooltip className={fmLabelClass} tip="The kind of holiday being quoted. It decides which sections appear, such as cruise or lodge details.">Holiday type</FormLabelTooltip>
-              <Select value={field.value} onValueChange={field.onChange}>
+              <Select
+                value={field.value}
+                onValueChange={(next) => {
+                  const warning = next !== field.value ? typeSwitchWarning?.(next) ?? null : null;
+                  if (warning) setPendingSwitch({ nextId: next, warning });
+                  else field.onChange(next);
+                }}
+              >
                 <FormControl>
-                  <SelectTrigger className={fmControlClass}>
+                  <SelectTrigger className={fmControlClass} data-testid="select-holiday-type">
                     <SelectValue placeholder="Select holiday type..." />
                   </SelectTrigger>
                 </FormControl>
                 <SelectContent>
                   {(packageTypesData || []).map((pt: { id: string; name: string }) => (
-                    <SelectItem key={pt.id} value={pt.id}>{pt.name}</SelectItem>
+                    <SelectItem key={pt.id} value={pt.id} data-testid={`option-holiday-type-${pt.name.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-")}`}>{pt.name}</SelectItem>
                   ))}
                 </SelectContent>
               </Select>
@@ -145,6 +170,26 @@ export function QuoteDrawerOverview({ titleLabel = "Quote title", showQuoteLink 
         />
       {showQuoteLink && <QuoteLinkField />}
     </div>
+    <AlertDialog open={pendingSwitch !== null} onOpenChange={(o) => { if (!o) setPendingSwitch(null); }}>
+      <AlertDialogContent data-testid="type-switch-confirm">
+        <AlertDialogHeader>
+          <AlertDialogTitle>{pendingSwitch?.warning.title}</AlertDialogTitle>
+          <AlertDialogDescription>{pendingSwitch?.warning.body}</AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel data-testid="type-switch-cancel">Cancel</AlertDialogCancel>
+          <AlertDialogAction
+            data-testid="type-switch-confirm-change"
+            onClick={() => {
+              if (pendingSwitch) setValue("packageType", pendingSwitch.nextId, { shouldDirty: true, shouldValidate: true });
+              setPendingSwitch(null);
+            }}
+          >
+            Change type
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
     </FormSection>
   );
 }

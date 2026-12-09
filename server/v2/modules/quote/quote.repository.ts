@@ -1,4 +1,5 @@
 import { db } from "../../config/database";
+import { notTestDealCond } from "../../utils/live-booking";
 import {
   quote, quote_flights, quote_accomodation, quote_transfers, quote_car_hire,
   quote_attraction_ticket, quote_lounge_pass, quote_airport_parking,
@@ -11,6 +12,7 @@ import {
   park,
   travel_deal,
   clientTable,
+  auditLog,
   user as userTable,
 } from "@shared/schema";
 import type {
@@ -171,11 +173,19 @@ function embeddableFreeQuoteConditions() {
     eq(quote.isFreeQuote, true),
     eq(quote.is_active, true),
     isNull(quote.deleted_at),
-    eq(transaction.is_test, false),
+    notTestDealCond(),
     eq(quote.not_for_social, false),
     isNotNull(transaction.org_id),
   ];
 }
+
+export type MoveQuoteResult =
+  | { ok: true; transactionId: string; fromTransactionId: string }
+  | {
+      ok: false;
+      code: "QUOTE_MOVED" | "DEAL_BOOKING_CHANGED" | "QUOTE_ALREADY_CONVERTED";
+      existingBooking?: { id: string; haysRef: string | null; supplierRef: string | null; status: string | null; isActive: boolean };
+    };
 
 export const newQuoteRepository = {
   async findById(id: string): Promise<Quote | undefined> {
@@ -391,6 +401,78 @@ export const newQuoteRepository = {
     });
   },
 
+  /**
+   * Moves a quote onto a NEW deal, in one database transaction: a new transaction is created for the same
+   * client / agent / branch / org (and lead source, priority, test flag), the quote is re-pointed at it as its
+   * MAIN quote (isQuoteCopy false, so the new deal has a valid main), and an audit row is written. The
+   * quote's child rows (flights, accommodation, extras, passengers, images, tags, views) follow the quote id
+   * and need no change. The original deal, its booking, enquiry, referral, tasks, notes and tickets are not
+   * touched. Returns the new and the old transaction ids.
+   */
+  async moveQuoteToNewDeal(
+    quoteId: string,
+    input: { fromTransactionId: string; userId: string | null; name: string | null },
+  ): Promise<MoveQuoteResult> {
+    // Joins the caller's database transaction when there is one (see withDbTransaction); otherwise opens its own.
+    return db.transaction(async (tx) => {
+      // The quote row is locked: nobody can move, convert or delete it until this transaction ends.
+      const [q] = await tx.select().from(quote).where(eq(quote.id, quoteId)).for("update");
+      if (!q || q.transaction_id !== input.fromTransactionId) return { ok: false, code: "QUOTE_MOVED" };
+
+      const [source] = await tx.select().from(transaction).where(eq(transaction.id, q.transaction_id)).limit(1);
+      if (!source) return { ok: false, code: "QUOTE_MOVED" };
+
+      // The deal must still have a booking, and not this quote's own: otherwise there is nothing to separate from.
+      const [existing] = await tx.select().from(booking).where(eq(booking.transaction_id, source.id)).limit(1);
+      if (!existing) return { ok: false, code: "DEAL_BOOKING_CHANGED" };
+      if (existing.quote_id === quoteId) {
+        return {
+          ok: false,
+          code: "QUOTE_ALREADY_CONVERTED",
+          existingBooking: {
+            id: existing.id, haysRef: existing.hays_ref, supplierRef: existing.supplier_ref,
+            status: existing.booking_status ?? null, isActive: existing.is_active !== false,
+          },
+        };
+      }
+
+      const [created] = await tx
+        .insert(transaction)
+        .values({
+          status: "on_quote",
+          is_active: true,
+          is_test: source.is_test,
+          client_id: source.client_id,
+          lead_source: source.lead_source,
+          user_id: source.user_id,
+          org_id: source.org_id,
+          branch_id: source.branch_id,
+          priority: source.priority,
+        })
+        .returning({ id: transaction.id });
+
+      await tx.update(quote).set({ transaction_id: created.id, isQuoteCopy: false }).where(eq(quote.id, quoteId));
+
+      await tx.insert(auditLog).values({
+        action: "quote.move_to_new_deal",
+        entityType: "quote",
+        entityId: quoteId,
+        entityTitle: q.title ?? null,
+        entityData: {
+          fromTransactionId: source.id,
+          toTransactionId: created.id,
+          wasQuoteCopy: q.isQuoteCopy === true,
+          reason: "converted while the original deal already had a booking",
+        },
+        performedBy: input.userId ?? "system",
+        performedByName: input.name,
+        clientId: source.client_id ?? null,
+      });
+
+      return { ok: true, transactionId: created.id, fromTransactionId: source.id };
+    });
+  },
+
   async findAll(scope: ScopeOrTrusted): Promise<Quote[]> {
     const rows = await db
       .select({ quote })
@@ -417,7 +499,7 @@ export const newQuoteRepository = {
     const conds: SQL[] = [
       eq(quote.isFreeQuote, true),
       eq(quote.is_active, true),
-      eq(transaction.is_test, false),
+      notTestDealCond(),
       eq(quote.not_for_social, false),
       ...buildTransactionScopeConds(scope),
     ];
@@ -466,7 +548,7 @@ export const newQuoteRepository = {
     const baseWhereConditions: any[] = [
       eq(quote.isFreeQuote, true),
       eq(quote.is_active, true),
-      eq(transaction.is_test, false),
+      notTestDealCond(),
       eq(quote.not_for_social, false),
       ...scopeConds,
       ...(searchCondition ? [searchCondition] : []),
@@ -1401,6 +1483,16 @@ export const newQuoteRepository = {
       }));
       return tx.insert(quote_flights).values(rows).returning();
     });
+  },
+
+  /** Removes every flight row of one direction (leg 0 and all connecting legs). */
+  async deleteFlightsByType(quoteId: string, flightType: "outbound" | "inbound"): Promise<void> {
+    await db.delete(quote_flights).where(and(eq(quote_flights.quote_id, quoteId), eq(quote_flights.flight_type, flightType)));
+  },
+
+  /** Removes the primary accommodation row only; extra accommodations stay. */
+  async deletePrimaryAccommodation(quoteId: string): Promise<void> {
+    await db.delete(quote_accomodation).where(and(eq(quote_accomodation.quote_id, quoteId), eq(quote_accomodation.is_primary, true)));
   },
 
   async upsertPrimaryAccommodation(quoteId: string, data: Partial<InsertQuoteAccomodation>): Promise<QuoteAccomodation> {

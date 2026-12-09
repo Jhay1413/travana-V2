@@ -8,6 +8,7 @@ import type { InviteHomeworkerPayload, UpdateHomeworkerPayload } from "../types"
 export function useInviteHomeworker() {
   const qc = useQueryClient();
   return useMutation({
+    mutationKey: ["team", "homeworker-invite"],
     mutationFn: (payload: InviteHomeworkerPayload) => homeworkersApi.invite(payload),
     onSuccess: () => {
       invalidateHomeworkerData(qc);
@@ -20,6 +21,7 @@ export function useInviteHomeworker() {
 export function useUpdateHomeworker() {
   const qc = useQueryClient();
   return useMutation({
+    mutationKey: ["team", "homeworker-update"],
     mutationFn: ({ branchId, payload }: { branchId: string; payload: UpdateHomeworkerPayload }) =>
       homeworkersApi.update(branchId, payload),
     onSuccess: () => invalidateHomeworkerData(qc),
@@ -29,6 +31,7 @@ export function useUpdateHomeworker() {
 export function useArchiveHomeworker() {
   const qc = useQueryClient();
   return useMutation({
+    mutationKey: ["team", "homeworker-archive"],
     mutationFn: (branchId: string) => homeworkersApi.archive(branchId),
     onSuccess: () => {
       invalidateHomeworkerData(qc);

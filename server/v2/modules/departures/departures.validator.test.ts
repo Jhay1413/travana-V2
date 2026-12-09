@@ -26,6 +26,28 @@ describe("listValidator", () => {
   });
 });
 
+describe("branchId", () => {
+  it("is optional on list and summary and must be a uuid", () => {
+    expect(listValidator.safeParse({ query: { branchId: ID } }).success).toBe(true);
+    expect(listValidator.safeParse({ query: { branchId: "nope" } }).success).toBe(false);
+    expect(summaryValidator.safeParse({ query: { days: "14", branchId: ID } }).success).toBe(true);
+    expect(summaryValidator.safeParse({ query: { branchId: "nope" } }).success).toBe(false);
+  });
+});
+
+describe("list limit", () => {
+  const ok = (limit: string) => listValidator.safeParse({ query: { limit } }).success;
+
+  it("is optional and 1..50", () => {
+    expect(listValidator.safeParse({ query: {} }).success).toBe(true);
+    expect(ok("6")).toBe(true);
+    expect(ok("50")).toBe(true);
+    expect(ok("0")).toBe(false);
+    expect(ok("51")).toBe(false);
+    expect(ok("six")).toBe(false);
+  });
+});
+
 describe("summaryValidator", () => {
   const ok = (days?: string) => summaryValidator.safeParse({ query: days === undefined ? {} : { days } }).success;
 

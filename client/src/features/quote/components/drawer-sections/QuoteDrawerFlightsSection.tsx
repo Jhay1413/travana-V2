@@ -223,10 +223,28 @@ function FlightLegFields({
   );
 }
 
-/** "Flights" drawer section — outbound and inbound legs with a live summary in the bar. */
-export function QuoteDrawerFlightsSection() {
+/** Outbound and inbound leg fields (with connecting legs), shared by the Flights section and the Flight extra. */
+export function QuoteFlightLegs() {
   const { control } = useFormContext<SharedHolidayFormValues>();
   const countryId = useWatch({ control, name: "country" });
+  const { data: airportsData } = useAirports();
+  const airportOptions = ((airportsData || []) as AirportRow[]).map((a) => ({
+    value: a.id,
+    label: `${a.airport_name}${a.airport_code ? ` (${a.airport_code})` : ""}`,
+  }));
+  const { data: mostUsedIds } = useMostUsedDepartureAirportIds();
+  const departureAirportOptions = buildDepartureAirportOptions(airportsData || [], mostUsedIds ?? []);
+  return (
+    <div>
+      <FlightLegFields direction="outbound" airportOptions={airportOptions} departureAirportOptions={departureAirportOptions} countryId={countryId} />
+      <FlightLegFields direction="inbound" airportOptions={airportOptions} departureAirportOptions={departureAirportOptions} countryId={countryId} />
+    </div>
+  );
+}
+
+/** "Flights" drawer section — outbound and inbound legs with a live summary in the bar. */
+export function QuoteDrawerFlightsSection({ returnDateFromNights = true }: { /** Flight Only has no nights field, so the return date is not worked out from it. */ returnDateFromNights?: boolean } = {}) {
+  const { control } = useFormContext<SharedHolidayFormValues>();
   const [departDate, departAirportId, departTime, arriveDate, arriveAirportId, arriveTime] = useWatch({
     control,
     name: [
@@ -240,12 +258,6 @@ export function QuoteDrawerFlightsSection() {
   });
   const { data: airportsData } = useAirports();
   const airports: AirportRow[] = airportsData || [];
-  const airportOptions = airports.map((a) => ({
-    value: a.id,
-    label: `${a.airport_name}${a.airport_code ? ` (${a.airport_code})` : ""}`,
-  }));
-  const { data: mostUsedIds } = useMostUsedDepartureAirportIds();
-  const departureAirportOptions = buildDepartureAirportOptions(airportsData || [], mostUsedIds ?? []);
   const airportName = (id: string | undefined) => airports.find((a) => a.id === id)?.airport_name ?? "";
 
   const { setValue, getValues } = useFormContext<SharedHolidayFormValues>();
@@ -257,7 +269,7 @@ export function QuoteDrawerFlightsSection() {
     if (out.outboundDepartAirportId) setValue("inboundArriveAirportId", out.outboundDepartAirportId, opts);
     const nights = Number(out.nights);
     const start = out.travelDate ? parseISO(out.travelDate) : null;
-    if (start && isValid(start) && nights >= 1) setValue("inboundDepartDate", format(addDays(start, nights), "yyyy-MM-dd"), opts);
+    if (returnDateFromNights && start && isValid(start) && nights >= 1) setValue("inboundDepartDate", format(addDays(start, nights), "yyyy-MM-dd"), opts);
   };
 
   const title = buildFlightsTitle(
@@ -274,10 +286,7 @@ export function QuoteDrawerFlightsSection() {
       }
       data-testid="drawer-section-flights"
     >
-      <div>
-        <FlightLegFields direction="outbound" airportOptions={airportOptions} departureAirportOptions={departureAirportOptions} countryId={countryId} />
-        <FlightLegFields direction="inbound" airportOptions={airportOptions} departureAirportOptions={departureAirportOptions} countryId={countryId} />
-      </div>
+      <QuoteFlightLegs />
     </FormSection>
   );
 }

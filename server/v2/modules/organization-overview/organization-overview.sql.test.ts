@@ -48,8 +48,3 @@ describe("bookingTouchedSinceCond", () => {
   });
 });
 
-describe("leadSourceKeyExpr", () => {
-  it("coalesces the deal lead source to none", () => {
-    expect(render(leadSourceKeyExpr()).sql).toBe(`COALESCE("transaction"."lead_source"::text, 'none')`);
-  });
-});

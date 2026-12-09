@@ -1,4 +1,5 @@
 import { and, desc, eq, ilike, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
+import { liveBookingCond, notTestDealCond } from "../../utils/live-booking";
 import { db } from "../../config/database";
 import { phoneDigitsCondition } from "../../utils/phone-search";
 import type { Scope } from "../../utils/scope";
@@ -163,7 +164,7 @@ export interface ClientDetailRowsResult<T> {
 // getClientPipelineCounts — this deliberately does NOT re-apply branch/user
 // transaction scope on top.
 function buildClientRecordTxnConds(clientId: string, orgId: string, partitionScope?: Scope): SQL[] {
-  const conds = [eq(transaction.client_id, clientId), eq(transaction.org_id, orgId), eq(transaction.is_test, false)];
+  const conds = [eq(transaction.client_id, clientId), eq(transaction.org_id, orgId), notTestDealCond()];
   // Only the shop/homeworker partition is re-applied (never branch/user pinning).
   const partition = partitionScope ? buildPartitionCond(partitionScope, transaction.branch_id, transaction.user_id) : undefined;
   if (partition) conds.push(partition);
@@ -303,7 +304,7 @@ export const internalChatClientsRepository = {
         .select({ count: sql<number>`COUNT(*)` })
         .from(booking)
         .innerJoin(transaction, eq(booking.transaction_id, transaction.id))
-        .where(and(...txConds, sql`(${booking.is_active} IS NULL OR ${booking.is_active} = true)`)),
+        .where(and(...txConds, liveBookingCond())),
 
       db
         .select({ status: transaction.status, createdAt: transaction.created_at })

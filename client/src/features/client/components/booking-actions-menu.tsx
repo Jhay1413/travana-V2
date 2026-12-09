@@ -30,6 +30,7 @@ export function BookingActionsMenu({
   trigger = "button",
   hideItems,
   editOpen,
+  editSection,
   onEditOpenChange,
   upsellsOpen,
   onUpsellsOpenChange,
@@ -46,6 +47,8 @@ export function BookingActionsMenu({
   hideItems?: ReadonlyArray<BookingMenuItem>;
   /** Optional controlled dialog state, so the page can open a dialog this menu owns. */
   editOpen?: boolean;
+  /** Section the edit dialog opens at (passed to the dialog as `initialSection`). */
+  editSection?: "extras";
   onEditOpenChange?: (open: boolean) => void;
   upsellsOpen?: boolean;
   onUpsellsOpenChange?: (open: boolean) => void;
@@ -138,6 +141,7 @@ export function BookingActionsMenu({
         bookingId={bookingId}
         open={showEditDialog}
         onOpenChange={setShowEditDialog}
+        initialSection={editSection}
       />
       <BookingUpsellsDialog bookingId={bookingId} open={showUpsellsDialog} onOpenChange={setShowUpsellsDialog} />
       <CreateTicketDialog

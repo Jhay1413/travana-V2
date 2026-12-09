@@ -105,9 +105,10 @@ export function portalRow(page: Page, clientId: string) {
 
 /** The Live Chat conversation the bridge made for a customer's portal chat (what an old /chat?conversation=<id> link holds). */
 export async function liveChatConversationId(clientId: string): Promise<string> {
-  const rows = await queryRows<{ id: string }>("select id from chat_conversations where portal_client_id = $1", [clientId]);
-  expect(rows, "the bridge keeps one Live Chat conversation per portal customer").toHaveLength(1);
-  return rows[0].id;
+  const find = () => queryRows<{ id: string }>("select id from chat_conversations where portal_client_id = $1", [clientId]);
+  // The message row is saved first and the bridge makes the Live Chat conversation a moment later, so wait for it.
+  await expect.poll(async () => (await find()).length, { message: "the bridge keeps one Live Chat conversation per portal customer" }).toBe(1);
+  return (await find())[0].id;
 }
 
 /** Switches the list tab (Open / Snoozed / Done). */

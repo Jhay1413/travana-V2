@@ -181,7 +181,7 @@ describe("passenger draft", () => {
 });
 
 describe("RIGHT_CARD_TABS", () => {
-  it("lists the three tabs, details first", () => {
-    expect(RIGHT_CARD_TABS.map((t) => t.label)).toEqual(["Client details", "Portal access", "Referral network"]);
+  it("lists the four tabs, details first, Bookings second", () => {
+    expect(RIGHT_CARD_TABS.map((t) => t.label)).toEqual(["Client details", "Bookings", "Portal access", "Referral network"]);
   });
 });

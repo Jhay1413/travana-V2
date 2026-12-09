@@ -40,6 +40,12 @@ const SYSTEM_PROMPT = [
   'dateOfIssue is the date of issue printed in the visual zone (it is not in the machine-readable lines).',
 ].join('\n');
 
+/** Who the read is for: the key its allowance is counted under, and where to find the agency to meter. */
+export interface PassportReadSubject {
+  limiterKey: string;
+  resolveTarget: () => Promise<{ orgId: string | null; orgActive: boolean } | undefined | null>;
+}
+
 interface Deps {
   limiter: PassportReadLimiter;
   gate: ConcurrencyGate;
@@ -68,6 +74,11 @@ export function createPassportReadService(deps: Deps) {
      * `clientGone` aborts the work when the customer disconnects.
      */
     async read(clientId: string, photo: Buffer, clientGone?: AbortSignal): Promise<PortalPassportReadResult> {
+      return this.readFor({ limiterKey: clientId, resolveTarget: () => portalPinResetRepository.findTarget(clientId) }, photo, clientGone);
+    },
+
+    /** The same read for any subject (the customer, or a staff member): own allowance key, own agency lookup. */
+    async readFor(subject: PassportReadSubject, photo: Buffer, clientGone?: AbortSignal): Promise<PortalPassportReadResult> {
       const startedAt = Date.now();
 
       // Wrong or oversized files are refused by their bytes, costing nothing.
@@ -81,7 +92,7 @@ export function createPassportReadService(deps: Deps) {
       }
 
       // Atomic: check and take the allowance before anything is awaited, so parallel requests cannot all pass.
-      const start = deps.limiter.tryStart(clientId);
+      const start = deps.limiter.tryStart(subject.limiterKey);
       if (!start.allowed) {
         logOutcome('rate_limited', startedAt);
         throw new AppError(PASSPORT_RATE_LIMIT_MESSAGE, 429, true, 'RATE_LIMITED', { retryAfterSeconds: Math.ceil(start.retryAfterMs / 1000) });
@@ -89,7 +100,7 @@ export function createPassportReadService(deps: Deps) {
 
       let refunded = false;
       const refund = (): void => {
-        if (!refunded) deps.limiter.refund(clientId);
+        if (!refunded) deps.limiter.refund(subject.limiterKey);
         refunded = true;
       };
       const refuse = (outcome: string, error: AppError): never => {
@@ -99,7 +110,7 @@ export function createPassportReadService(deps: Deps) {
       };
 
       try {
-        const target = await portalPinResetRepository.findTarget(clientId);
+        const target = await subject.resolveTarget();
         if (!target) return refuse('unknown_customer', new AppError('Unauthorized', 401));
         if (target.orgId && !target.orgActive) {
           return refuse('org_suspended', new AppError(PASSPORT_SUSPENDED_MESSAGE, 403, true, 'ORG_SUSPENDED'));
@@ -208,14 +219,24 @@ export function createPassportReadService(deps: Deps) {
         logOutcome('read', startedAt);
         return result;
       } finally {
-        deps.limiter.finish(clientId);
+        deps.limiter.finish(subject.limiterKey);
       }
     },
   };
 }
 
+// One gate for both: staff and customers share the process's decoding / provider capacity.
+const passportGate = new ConcurrencyGate(PASSPORT_READ_MAX_CONCURRENT, PASSPORT_READ_MAX_QUEUED);
+
 export const portalPassportReadService = createPassportReadService({
   limiter: new InMemoryPassportReadLimiter(),
-  gate: new ConcurrencyGate(PASSPORT_READ_MAX_CONCURRENT, PASSPORT_READ_MAX_QUEUED),
+  gate: passportGate,
+  now: () => new Date(),
+});
+
+/** Staff reads count against their own allowance (keyed "staff:<userId>"), never the customers'. */
+export const staffPassportReadService = createPassportReadService({
+  limiter: new InMemoryPassportReadLimiter(),
+  gate: passportGate,
   now: () => new Date(),
 });

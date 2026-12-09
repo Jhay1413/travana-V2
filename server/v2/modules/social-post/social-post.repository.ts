@@ -1,4 +1,5 @@
 import { db } from "../../config/database";
+import { notTestDealCond } from "../../utils/live-booking";
 import { buildPartitionCond, type ScopeOrTrusted } from "../../utils/scope-conditions";
 import type { Scope } from "../../utils/scope";
 import {
@@ -276,7 +277,7 @@ export const socialPostRepository = {
       .where(
         and(
           isNotNull(travel_deal.onlySocialsId),
-          eq(transaction.is_test, false),
+          notTestDealCond(),
           isNotNull(transaction.org_id),
         ),
       )

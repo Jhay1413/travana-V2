@@ -37,7 +37,7 @@ describe("departuresController", () => {
     vi.mocked(departuresService.list).mockResolvedValue(data as never);
     const res = mockRes();
     await departuresController.list(req({ query: { from: "2026-10-20", to: "2026-10-27" } }), res as never, vi.fn());
-    expect(departuresService.list).toHaveBeenCalledWith(scopeMatcher, "2026-10-20", "2026-10-27");
+    expect(departuresService.list).toHaveBeenCalledWith(scopeMatcher, "2026-10-20", "2026-10-27", undefined, undefined, undefined);
     expect(res.status).toHaveBeenCalledWith(200);
     expect(res.json).toHaveBeenCalledWith({ success: true, message: expect.any(String), data });
   });
@@ -45,15 +45,30 @@ describe("departuresController", () => {
   it("list passes undefined dates when none are given", async () => {
     vi.mocked(departuresService.list).mockResolvedValue({ rows: [] } as never);
     await departuresController.list(req(), mockRes() as never, vi.fn());
-    expect(departuresService.list).toHaveBeenCalledWith(scopeMatcher, undefined, undefined);
+    expect(departuresService.list).toHaveBeenCalledWith(scopeMatcher, undefined, undefined, undefined, undefined, undefined);
+  });
+
+  it("list converts limit to a number", async () => {
+    vi.mocked(departuresService.list).mockResolvedValue({ rows: [] } as never);
+    await departuresController.list(req({ query: { limit: "6" } }), mockRes() as never, vi.fn());
+    expect(departuresService.list).toHaveBeenCalledWith(scopeMatcher, undefined, undefined, undefined, undefined, 6);
   });
 
   it("summary converts days to a number, or leaves it undefined", async () => {
     vi.mocked(departuresService.summary).mockResolvedValue({} as never);
     await departuresController.summary(req({ query: { days: "14" } }), mockRes() as never, vi.fn());
-    expect(departuresService.summary).toHaveBeenLastCalledWith(scopeMatcher, 14);
+    expect(departuresService.summary).toHaveBeenLastCalledWith(scopeMatcher, 14, undefined, undefined);
     await departuresController.summary(req(), mockRes() as never, vi.fn());
-    expect(departuresService.summary).toHaveBeenLastCalledWith(scopeMatcher, undefined);
+    expect(departuresService.summary).toHaveBeenLastCalledWith(scopeMatcher, undefined, undefined, undefined);
+  });
+
+  it("list and summary forward the optional branchId", async () => {
+    vi.mocked(departuresService.list).mockResolvedValue({ rows: [] } as never);
+    vi.mocked(departuresService.summary).mockResolvedValue({} as never);
+    await departuresController.list(req({ query: { branchId: "b2" } }), mockRes() as never, vi.fn());
+    expect(departuresService.list).toHaveBeenLastCalledWith(scopeMatcher, undefined, undefined, undefined, "b2", undefined);
+    await departuresController.summary(req({ query: { days: "14", branchId: "b2" } }), mockRes() as never, vi.fn());
+    expect(departuresService.summary).toHaveBeenLastCalledWith(scopeMatcher, 14, undefined, "b2");
   });
 
   it("setCheck passes the booking id, key and value and returns the row", async () => {

@@ -1,7 +1,9 @@
 // Side-menu sections of the quote form per holiday type, and when each counts as done.
 // Pure so it can be unit tested; the form feeds it values from useWatch.
 
-export type QuoteHolidayKind = "package" | "hot-tub" | "cruise";
+import { normaliseHolidayTypeName } from "@/lib/holiday-type-name";
+
+export type QuoteHolidayKind = "package" | "hot-tub" | "cruise" | "hotel-only" | "flight-only";
 
 export type QuoteSectionKey =
   | "overview"
@@ -26,6 +28,9 @@ export interface QuoteSectionDef {
 export function holidayKindFromName(name: string | undefined | null): QuoteHolidayKind {
   if (name === "Hot Tub Break") return "hot-tub";
   if (name === "Cruise Package") return "cruise";
+  const normalised = normaliseHolidayTypeName(name);
+  if (normalised === "hotel only") return "hotel-only";
+  if (normalised === "flight only") return "flight-only";
   return "package";
 }
 
@@ -45,10 +50,19 @@ export function quoteSectionsFor(kind: QuoteHolidayKind, opts: { cruiseOnly?: bo
   if (kind === "cruise") {
     return [OVERVIEW, TRAVEL, { key: "cruise", label: "Cruise" }, ...(opts.cruiseOnly ? [] : [FLIGHTS]), EXTRAS, IMAGES, COSTINGS, TAGS];
   }
+  if (kind === "hotel-only") {
+    // Flights, when wanted, are added from the Extras section.
+    return [OVERVIEW, TRAVEL, { key: "hotel", label: "Hotel" }, EXTRAS, IMAGES, COSTINGS, TAGS];
+  }
+  if (kind === "flight-only") {
+    return [OVERVIEW, TRAVEL, FLIGHTS, EXTRAS, IMAGES, COSTINGS, TAGS];
+  }
   return [OVERVIEW, TRAVEL, { key: "hotel", label: "Hotel" }, FLIGHTS, EXTRAS, IMAGES, COSTINGS, TAGS];
 }
 
 export interface QuoteSectionInputs {
+  /** The holiday kind; Flight Only hides nights and counts a one-way flight as done. */
+  kind?: QuoteHolidayKind;
   packageType?: string | null;
   quoteTitle?: string | null;
   tourOperatorId?: string | null;
@@ -83,7 +97,8 @@ const num = (v: number | string | null | undefined): number => {
 export function sectionsDone(i: QuoteSectionInputs): Record<QuoteSectionKey, boolean> {
   return {
     overview: filled(i.packageType) && filled(i.quoteTitle) && filled(i.tourOperatorId),
-    travel: filled(i.travelDate) && num(i.nights) >= 1 && num(i.passengersAdults) >= 1,
+    travel:
+      filled(i.travelDate) && (i.kind === "flight-only" || num(i.nights) >= 1) && num(i.passengersAdults) >= 1,
     hotel: filled(i.accommodationId),
     lodge: filled(i.parkId) && filled(i.lodgeId),
     cruise: filled(i.cruiseLine) && filled(i.shipName),
@@ -91,8 +106,8 @@ export function sectionsDone(i: QuoteSectionInputs): Record<QuoteSectionKey, boo
       filled(i.outboundDepartAirportId) &&
       filled(i.outboundArriveAirportId) &&
       filled(i.outboundDepartDate) &&
-      filled(i.inboundDepartAirportId) &&
-      filled(i.inboundDepartDate),
+      // Flight Only allows a one-way trip, so the return leg is not required there.
+      (i.kind === "flight-only" || (filled(i.inboundDepartAirportId) && filled(i.inboundDepartDate))),
     extras: i.extrasCount > 0,
     images: i.imageCount >= 1,
     costings: num(i.price) > 0,
@@ -106,6 +121,6 @@ export function quoteSectionState(
   opts: { cruiseOnly?: boolean },
   inputs: QuoteSectionInputs,
 ): Array<QuoteSectionDef & { done: boolean }> {
-  const done = sectionsDone(inputs);
+  const done = sectionsDone({ ...inputs, kind });
   return quoteSectionsFor(kind, opts).map((s) => ({ ...s, done: done[s.key] }));
 }

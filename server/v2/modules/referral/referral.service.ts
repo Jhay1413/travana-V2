@@ -258,6 +258,46 @@ export const referralService = {
     }
   },
 
+  /**
+   * Keeps a booking's referral reward in step with the booking's CURRENT state; call it on every booking save
+   * (state-based, so a failed run is simply retried by the next save).
+   * - Booking LOST or not active (cancelled) and the reward is PENDING: void it, and record WHY (an audit-log
+   *   marker, see referralRepository.voidForLostBooking). An IN_WALLET (credited) or PAID reward is never
+   *   touched, nothing is clawed back; it stays reportable as "paid before the booking was lost" because the
+   *   referral keeps its status and its booking reads LOST (getVipOverview.paidBeforeBookingLost).
+   * - Booking live again and the reward was voided BECAUSE the booking was lost (marker present, no wallet
+   *   transaction for it): re-open it as PENDING with figures recalculated from the booking. A reward an admin
+   *   voided by hand has no marker and stays voided.
+   */
+  async syncForBookingState(params: {
+    transactionId: string;
+    booking: { booking_status?: string | null; is_active?: boolean | null; travel_date?: string | null; package_commission?: string | null };
+  }) {
+    const { transactionId, booking } = params;
+    const existing = await referralRepository.findByTransactionId(transactionId);
+    if (!existing) return;
+
+    const isLostOrCancelled = booking.booking_status === "LOST" || booking.is_active === false;
+    if (isLostOrCancelled) {
+      if (existing.referralStatus !== "PENDING") return;
+      await referralRepository.voidForLostBooking(existing.id, transactionId);
+      if (existing.referrerClientId) await vipEnrollmentService.recalculateTier(existing.referrerClientId);
+      return;
+    }
+
+    if (existing.referralStatus !== "VOIDED") return;
+    if (!(await referralRepository.wasVoidedBecauseBookingLost(existing.id))) return;
+
+    const rate = existing.commissionRate ? parseFloat(existing.commissionRate) : DEFAULT_REFERRAL_RATE;
+    const { travel_date: travelDate, package_commission: commission } = booking;
+    await referralRepository.restoreAfterBookingLive(existing.id, {
+      commission: commission ?? existing.commission,
+      payoutAmount: calculatePayoutAmount(commission ?? existing.commission, rate),
+      ...(travelDate ? { travelDate, payoutTriggerDate: calculatePayoutTriggerDate(travelDate) } : {}),
+    });
+    if (existing.referrerClientId) await vipEnrollmentService.recalculateTier(existing.referrerClientId);
+  },
+
   async syncCommissionByTransaction(transactionId: string, newCommission: string) {
     const existing = await referralRepository.findByTransactionId(transactionId);
     if (!existing) return;

@@ -1,4 +1,5 @@
 import { db } from "../../config/database";
+import { liveBookingCond } from "../../utils/live-booking";
 import {
   booking,
   quote,
@@ -56,8 +57,8 @@ function bookingRangeConds(scope: ReportScope): SQL[] {
   const conds: SQL[] = [
     gte(booking.date_created, scope.from),
     lte(booking.date_created, scope.to),
-    sql`(${booking.is_active} IS NULL OR ${booking.is_active} = true)`,
-    eq(transaction.is_active, true),
+    // Live booking only (see utils/live-booking.ts); transaction.is_active is deliberately not required.
+    liveBookingCond(),
     ...buildScopeConditions(scope),
   ];
   if (scope.agentId) conds.push(eq(transaction.user_id, scope.agentId));
@@ -481,9 +482,7 @@ export const reportsRepository = {
             and(
               gte(booking.date_created, yearStart),
               lte(booking.date_created, yearEnd),
-              sql`(${booking.is_active} IS NULL OR ${booking.is_active} = true)`,
-              eq(transaction.is_active, true),
-              eq(transaction.is_test, false),
+              liveBookingCond(),
               eq(transaction.branch_id, scope.branchId),
             ),
           )
@@ -505,9 +504,7 @@ export const reportsRepository = {
             and(
               gte(booking.date_created, yearStart),
               lte(booking.date_created, yearEnd),
-              sql`(${booking.is_active} IS NULL OR ${booking.is_active} = true)`,
-              eq(transaction.is_active, true),
-              eq(transaction.is_test, false),
+              liveBookingCond(),
               eq(transaction.branch_id, scope.branchId),
             ),
           )

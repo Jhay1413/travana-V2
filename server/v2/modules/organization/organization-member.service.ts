@@ -59,6 +59,8 @@ async function isCurrentlySuspended(userId: string): Promise<boolean> {
   return standing.total > 0 && standing.active === 0;
 }
 
+export const LAST_SHOP_MESSAGE = 'Everyone except an owner works from at least one shop. Add another shop first.';
+
 export const orgMemberService = {
   async list(orgId: string) {
     return branchMemberRepository.listOrgMembersWithBranches(orgId);
@@ -185,6 +187,16 @@ export const orgMemberService = {
     }
     const branch = await branchRepository.findById(branchId, orgId);
     if (!branch) throw new AppError('Branch not found', 404);
+
+    // Everyone except an owner works from at least one shop, or they would see no deals.
+    // Suspend / remove / archive deactivate memberships by design and never come through here.
+    const roles = await loadRoleUnion(userId, orgId, target.orgRole ?? null);
+    if (!roles.includes('org_admin')) {
+      const activeShops = await branchMemberRepository.listActiveShopBranchIds(orgId, userId);
+      if (activeShops.length === 1 && activeShops[0] === branchId) {
+        throw new AppError(LAST_SHOP_MESSAGE, 400);
+      }
+    }
 
     await branchMemberRepository.removeFromBranch(branchId, userId);
     await organizationAuditService.record({

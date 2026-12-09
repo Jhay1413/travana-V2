@@ -8,10 +8,11 @@ export const homeworkerKeys = {
   me: () => [...homeworkerKeys.all, "me"] as const,
 };
 
-export function useHomeworkers(includeArchived: boolean) {
+export function useHomeworkers(includeArchived: boolean, options?: { enabled?: boolean }) {
   return useQuery<HomeworkerListItem[]>({
     queryKey: homeworkerKeys.list(includeArchived),
     queryFn: () => homeworkersApi.list(includeArchived),
+    enabled: options?.enabled ?? true,
   });
 }
 

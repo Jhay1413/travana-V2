@@ -15,22 +15,22 @@
 
 <!-- AUTO:START -->
 <!-- Run `npm run docs:arch` to regenerate this block from the live codebase. -->
-**Last refreshed:** 2026-12-04 (auto-generated — do not edit by hand)
+**Last refreshed:** 2026-12-09 (auto-generated — do not edit by hand)
 
 | Fact | Value |
 |------|-------|
-| Backend modules (`server/v2/modules/`) | **80** |
-| Tables defined (`pgTable`) in schema.ts | 172 |
+| Backend modules (`server/v2/modules/`) | **82** |
+| Tables defined (`pgTable`) in schema.ts | 177 |
 | Enums (`pgEnum`) in schema.ts | 31 |
-| `orgId`/`org_id` references in schema.ts | 122 |
-| Migrations (`migrations/*.sql`) | 74 (latest: `0072_perpetual_young_avengers.sql`) |
+| `orgId`/`org_id` references in schema.ts | 124 |
+| Migrations (`migrations/*.sql`) | 78 (latest: `0076_soft_malcolm_colcord.sql`) |
 | Client pages (`client/src/pages`) | ~52 |
 | Automated test runner | ✅ present |
 | Legacy v1 backend (`server/`) present | ⚠️ yes (alongside v2) |
 
 **Key versions:** React 19.2.0 · TypeScript 5.6.3 · Vite 7.1.9 · Express 5.0.1 · Drizzle ORM 0.39.3 · Zod 3.25.76 · React Query 5.60.5
 
-**Backend modules:** admin-import, agent-profile, ai-ask, ai-conversation, ai-embeddings, ai-enquiry, airport, announcement, audit, booking, bot-config, branch, branch-member, branch-overview, channels, chat, client, client-passenger, comments, contact-link, conversation-integration, conversations, customer-messaging, dashboard, departures, destination-guru, easyjet, email, enquiry, facebook, favorite, feedback, files, homeworker, hr, hub-post, image-upscale, inboxes, internal-chat, invite, json-mapper, knowledge-base, messages, neon-client, note, notification, onboarding, opportunities, organization, organization-overview, page-meta, plan, platform-admin, portal, portal-inbox, quote, quote-share, referral, reports, revenue, scraper, search, sendseven-webhook, sms, social-post, social-settings, tag, targets, task, ticket, tour-operator, training, transaction, usage, user, user-org-roles, wallet, website-public, whatsapp-templates, whatsapp-updates
+**Backend modules:** admin-import, agent-profile, ai-ask, ai-conversation, ai-embeddings, ai-enquiry, airport, announcement, audit, booking, booking-checklist, bot-config, branch, branch-member, branch-overview, channels, chat, client, client-passenger, comments, contact-link, conversation-integration, conversations, customer-messaging, dashboard, departures, destination-guru, easyjet, email, enquiry, facebook, favorite, feedback, files, forwards, homeworker, hr, hub-post, image-upscale, inboxes, internal-chat, invite, json-mapper, knowledge-base, messages, neon-client, note, notification, onboarding, opportunities, organization, organization-overview, page-meta, plan, platform-admin, portal, portal-inbox, quote, quote-share, referral, reports, revenue, scraper, search, sendseven-webhook, sms, social-post, social-settings, tag, targets, task, ticket, tour-operator, training, transaction, usage, user, user-org-roles, wallet, website-public, whatsapp-templates, whatsapp-updates
 <!-- AUTO:END -->
 
 ---

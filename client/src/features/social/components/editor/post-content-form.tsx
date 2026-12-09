@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type RefObject } from "react";
+import { useCallback, useMemo, useRef, useState, type RefObject } from "react";
 import { PenLine, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
@@ -19,6 +19,8 @@ import { postToPlainText } from "./preview-text";
 interface PostContentFormProps {
   /** The contentEditable node; owned by the dialog so it can read/seed its HTML. */
   postRef: RefObject<HTMLDivElement | null>;
+  /** Called when the editable node mounts (el) or unmounts (null), so saved text can be written once it exists. */
+  onEditorMount?: (el: HTMLDivElement | null) => void;
   /** Called on every editor input (the dialog throttles the preview refresh). */
   onEditorInput: () => void;
   /** Current post body, used for the character counter and the replace-confirm check. */
@@ -29,11 +31,19 @@ interface PostContentFormProps {
 /** The "Write with Luna" action and the contentEditable post editor. */
 export function PostContentForm({
   postRef,
+  onEditorMount,
   onEditorInput,
   previewHtml,
   onRegenerate,
 }: PostContentFormProps) {
   const savedPostRange = useRef<Range | null>(null);
+  const setEditorNode = useCallback(
+    (el: HTMLDivElement | null) => {
+      postRef.current = el;
+      onEditorMount?.(el);
+    },
+    [postRef, onEditorMount],
+  );
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [regenerating, setRegenerating] = useState(false);
 
@@ -114,7 +124,7 @@ export function PostContentForm({
           <EmojiInsertButton onPick={handlePickPostEmoji} data-testid="button-emoji-post" />
         </div>
         <div
-          ref={postRef}
+          ref={setEditorNode}
           contentEditable
           suppressContentEditableWarning
           onPaste={handlePostPaste}

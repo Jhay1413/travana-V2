@@ -52,6 +52,8 @@ export const portalDocumentsRepository = {
       .where(
         and(
           eq(clientFiles.clientId, clientId),
+          // "Team only" files never reach the customer: not listed, not downloadable, not viewable.
+          eq(clientFiles.clientVisible, true),
           eq(linkedDeal.client_id, clientId),
           sql`${linkedDeal.is_test} IS NOT TRUE`,
           fileId ? eq(clientFiles.id, fileId) : undefined,

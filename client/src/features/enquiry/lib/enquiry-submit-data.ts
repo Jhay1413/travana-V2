@@ -1,4 +1,4 @@
-import { holidayKind, nightsAsNumbers, type EnquiryForm } from "./enquiry-form";
+import { holidayKind, nightsAsNumbers, packageFieldsFor, packageVariant, type EnquiryForm } from "./enquiry-form";
 
 /** The enquiry body the form hands to its caller (same keys as the old wizard, per holiday type). */
 export type EnquirySubmitData = {
@@ -15,7 +15,8 @@ export type EnquirySubmitData = {
   budget?: string;
   max_budget?: string;
   budget_type?: string;
-  accom_min_star_rating?: string;
+  /** null clears a saved rating (edit only, when the type was changed to one that hides it). */
+  accom_min_star_rating?: string | null;
   flexibility_date?: string;
   flexible_date?: string;
   weekend_lodge?: string;
@@ -33,6 +34,15 @@ export type EnquirySubmitData = {
   passengers?: { type: string; age: number }[];
 };
 
+/**
+ * A hidden minimum star rating is cleared with null only when editing and the type was changed in this
+ * session; a new enquiry just leaves it out, and an enquiry reopened as the same type is left alone.
+ */
+function clearedStarRating(form: EnquiryForm, { initialHolidayTypeName }: { initialHolidayTypeName?: string }): null | undefined {
+  const typeChanged = initialHolidayTypeName !== undefined && initialHolidayTypeName !== form.holidayTypeName;
+  return typeChanged ? null : undefined;
+}
+
 const orUndefined = <T>(list: T[]): T[] | undefined => (list.length ? list : undefined);
 
 /**
@@ -40,7 +50,11 @@ const orUndefined = <T>(list: T[]): T[] | undefined => (list.length ? list : und
  * handleSubmit: the "Number of Nights" choice stores every duration in flexible_nights,
  * and the first one is the primary no_of_nights.
  */
-export function buildEnquirySubmitData(form: EnquiryForm): EnquirySubmitData {
+export function buildEnquirySubmitData(
+  form: EnquiryForm,
+  /** Edit only: the holiday type name the enquiry was opened with. Hidden fields are only cleared when it changed. */
+  opts: { initialHolidayTypeName?: string } = {},
+): EnquirySubmitData {
   const kind = holidayKind(form.holidayTypeName);
   const selectedNights = nightsAsNumbers(form.flexibleNights);
   const primaryNights = selectedNights[0];
@@ -94,6 +108,8 @@ export function buildEnquirySubmitData(form: EnquiryForm): EnquirySubmitData {
     };
   }
 
+  // Hotel Only / Flight Only leave out what they do not show.
+  const shown = packageFieldsFor(packageVariant(form.holidayTypeName));
   return {
     ...base,
     travel_date: form.travelDate || undefined,
@@ -104,13 +120,13 @@ export function buildEnquirySubmitData(form: EnquiryForm): EnquirySubmitData {
     flexible_nights: flexibleNights,
     budget: form.budget || undefined,
     budget_type: form.budgetType || undefined,
-    accom_min_star_rating: form.starRating || undefined,
+    accom_min_star_rating: shown.starRating ? form.starRating || undefined : clearedStarRating(form, opts),
     flexibility_date: form.flexibility || undefined,
     destinations: orUndefined(form.destinations),
     resorts: orUndefined(form.resorts),
-    accommodations: orUndefined(form.accommodations),
-    boardBases: orUndefined(form.boardBasis),
-    departureAirports: orUndefined(form.airports),
+    accommodations: shown.accommodations ? orUndefined(form.accommodations) : undefined,
+    boardBases: shown.boardBasis ? orUndefined(form.boardBasis) : undefined,
+    departureAirports: shown.airports ? orUndefined(form.airports) : undefined,
     passengers: orUndefined(childPassengers),
   };
 }

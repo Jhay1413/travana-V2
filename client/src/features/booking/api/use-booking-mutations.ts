@@ -10,8 +10,8 @@ import type { Booking } from "@/features/quote/types";
 export function useConvertToBooking() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ quoteId, haysRef, supplierRef }: { quoteId: string; haysRef: string; supplierRef: string }) =>
-      bookingApi.convertFromQuote(quoteId, haysRef, supplierRef),
+    mutationFn: ({ quoteId, haysRef, supplierRef, confirmSeparateDeal }: { quoteId: string; haysRef: string; supplierRef: string; confirmSeparateDeal?: boolean }) =>
+      bookingApi.convertFromQuote(quoteId, haysRef, supplierRef, confirmSeparateDeal),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: bookingKeys.all });
       queryClient.invalidateQueries({ queryKey: quoteKeys.all });

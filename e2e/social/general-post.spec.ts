@@ -188,7 +188,8 @@ test.describe("general posts", () => {
     // Calendar: labelled chip on its day (the day may fall in next month); clicking opens the editor.
     await page.goto("/social-posts/calendar");
     const chip = page.getByTestId(`calendar-general-chip-${row.id}`);
-    if (!(await chip.isVisible().catch(() => false))) await page.getByRole("button", { name: "Next" }).click();
+    // Give the calendar time to load before deciding the day is in next month (an instant check clicked Next too early).
+    if (!(await chip.waitFor({ state: "visible", timeout: 8_000 }).then(() => true, () => false))) await page.getByRole("button", { name: "Next" }).click();
     await expect(chip).toBeVisible();
     await expect(chip).toContainText("General post");
     await chip.click();

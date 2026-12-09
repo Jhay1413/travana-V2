@@ -1,5 +1,5 @@
 import type { OrgMember } from "@/features/organization/api/organization.api";
-import { ROLE_DISPLAY } from "./role-permissions";
+import { ROLE_DISPLAY } from "./role-display";
 
 export const ASSIGNABLE_ROLES = [
   { value: "org_admin", label: ROLE_DISPLAY.org_admin.label },

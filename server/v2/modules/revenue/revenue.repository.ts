@@ -1,8 +1,9 @@
 import { db } from "../../config/database";
 import { booking, transaction, clientTable, user, forwardsReport, booking_upsell } from "@shared/schema";
-import { sql, eq, and, gte, lte, isNull, isNotNull, notInArray } from "drizzle-orm";
+import { sql, eq, and, gte, lte, isNull, isNotNull, notInArray, type SQL } from "drizzle-orm";
 import { userOrgRolesRepository } from "../user-org-roles/user-org-roles.repository";
 import { totalBookingCommissionExpr } from "../../utils/commission-sql";
+import { liveBookingConds } from "../../utils/live-booking";
 
 /**
  * Inclusive [start, end] `travel_date` bounds (YYYY-MM-DD) for a report month's
@@ -37,23 +38,23 @@ export const revenueRepository = {
     const monthStart = new Date(year, month - 1, 1);
     const monthEnd = new Date(year, month, 0, 23, 59, 59, 999);
 
-    const conditions: any[] = [
+    const conditions: SQL[] = [
       eq(booking_upsell.is_active, true),
-      eq(booking.is_active, true),
+      ...liveBookingConds(),
       gte(booking_upsell.added_at, monthStart),
       lte(booking_upsell.added_at, monthEnd),
     ];
     if (orgId) conditions.push(eq(clientTable.orgId, orgId));
 
+    // transaction is always joined: the live-booking condition reads transaction.is_test.
     const base = db
       .select({ id: booking_upsell.id, commission: booking_upsell.commission })
       .from(booking_upsell)
-      .innerJoin(booking, eq(booking_upsell.booking_id, booking.id));
+      .innerJoin(booking, eq(booking_upsell.booking_id, booking.id))
+      .innerJoin(transaction, eq(booking.transaction_id, transaction.id));
 
     const scoped = orgId
-      ? base
-          .innerJoin(transaction, eq(booking.transaction_id, transaction.id))
-          .innerJoin(clientTable, eq(transaction.client_id, clientTable.id))
+      ? base.innerJoin(clientTable, eq(transaction.client_id, clientTable.id))
       : base;
 
     const rows = await scoped.where(and(...conditions));
@@ -70,11 +71,10 @@ export const revenueRepository = {
   }> {
     const window = forwardsWindow(year, month);
 
-    const conditions: any[] = [
+    const conditions: SQL[] = [
       gte(booking.travel_date, window.start),
       lte(booking.travel_date, window.end),
-      eq(booking.is_active, true),
-      eq(transaction.is_active, true),
+      ...liveBookingConds(),
       isNotNull(booking.package_commission),
     ];
     if (orgId) conditions.push(eq(clientTable.orgId, orgId));
@@ -111,11 +111,10 @@ export const revenueRepository = {
   }> {
     const window = forwardsWindow(year, month);
 
-    const conditions: any[] = [
+    const conditions: SQL[] = [
       gte(booking.travel_date, window.start),
       lte(booking.travel_date, window.end),
-      eq(booking.is_active, true),
-      eq(transaction.is_active, true),
+      ...liveBookingConds(),
       isNotNull(booking.package_commission),
     ];
     if (orgId) conditions.push(eq(clientTable.orgId, orgId));
@@ -199,11 +198,10 @@ export const revenueRepository = {
   async getBookingsForMonth(year: number, month: number, orgId: string | null) {
     const window = forwardsWindow(year, month);
 
-    const conditions: any[] = [
+    const conditions: SQL[] = [
       gte(booking.travel_date, window.start),
       lte(booking.travel_date, window.end),
-      eq(booking.is_active, true),
-      eq(transaction.is_active, true),
+      ...liveBookingConds(),
       isNotNull(booking.package_commission),
     ];
     if (orgId) conditions.push(eq(clientTable.orgId, orgId));
@@ -248,9 +246,9 @@ export const revenueRepository = {
     const monthStart = new Date(year, month - 1, 1);
     const monthEnd = new Date(year, month, 0, 23, 59, 59, 999);
 
-    const conditions: any[] = [
+    const conditions: SQL[] = [
       eq(booking_upsell.is_active, true),
-      eq(booking.is_active, true),
+      ...liveBookingConds(),
       gte(booking_upsell.added_at, monthStart),
       lte(booking_upsell.added_at, monthEnd),
     ];
@@ -300,9 +298,8 @@ export const revenueRepository = {
     const oneYearFromNow = new Date(now);
     oneYearFromNow.setFullYear(oneYearFromNow.getFullYear() + 1);
 
-    const conditions: any[] = [
-      eq(booking.is_active, true),
-      eq(transaction.is_active, true),
+    const conditions: SQL[] = [
+      ...liveBookingConds(),
       isNotNull(booking.package_commission),
       gte(booking.travel_date, now.toISOString().split('T')[0]),
       lte(booking.travel_date, oneYearFromNow.toISOString().split('T')[0]),
@@ -353,9 +350,8 @@ export const revenueRepository = {
     const oneYearFromNow = new Date(now);
     oneYearFromNow.setFullYear(oneYearFromNow.getFullYear() + 1);
 
-    const conditions: any[] = [
-      eq(booking.is_active, true),
-      eq(transaction.is_active, true),
+    const conditions: SQL[] = [
+      ...liveBookingConds(),
       isNotNull(booking.package_commission),
       gte(booking.travel_date, now.toISOString().split('T')[0]),
       lte(booking.travel_date, oneYearFromNow.toISOString().split('T')[0]),

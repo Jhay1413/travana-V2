@@ -5,7 +5,7 @@ import { AppError } from "../../utils/error-handler";
 import { getRequestActor } from "../../utils/request-actor";
 import { asyncHandler } from "../../utils/async-handler";
 import { successResponse } from "../../utils/response";
-import type { ShopTargetInput, AgentTargetInput, MonthsInput, OverrideInput, AllocationInput } from "./targets.types";
+import type { ShopTargetInput, AgentTargetInput, MonthsInput, OverrideInput, AllocationInput, GridRowInput, ClearHandSetInput } from "./targets.types";
 
 function branchOverrideFrom(req: Request): string | undefined {
   const fromQuery = (req.query.branchId as string);
@@ -162,4 +162,29 @@ export const revertHomeworkerOverride = asyncHandler(async (req: Request, res: R
 export const saveAllocation = asyncHandler(async (req: Request, res: Response) => {
   const data = await targetsService.saveAllocation(getScope(req), getRequestActor(req), req.body as AllocationInput);
   successResponse(res, data, "Targets saved");
+});
+
+export const getGrid = asyncHandler(async (req: Request, res: Response) => {
+  const data = await targetsService.getTargetsGrid(getScope(req), Number(req.query.year));
+  successResponse(res, data);
+});
+
+export const saveGridRow = asyncHandler(async (req: Request, res: Response) => {
+  const data = await targetsService.saveGridRow(getScope(req), getRequestActor(req), req.body as GridRowInput);
+  successResponse(res, data, "Targets saved");
+});
+
+export const clearHandSet = asyncHandler(async (req: Request, res: Response) => {
+  const q = req.query as unknown as ClearHandSetInput;
+  const data = await targetsService.clearHandSet(getScope(req), getRequestActor(req), userIdParam(req), { year: Number(q.year), branchId: String(q.branchId) });
+  successResponse(res, data, "Back to automatic");
+});
+
+const DEFAULT_HISTORY_LIMIT = 6;
+
+export const getHistory = asyncHandler(async (req: Request, res: Response) => {
+  const raw = req.query.limit;
+  const limit = raw === undefined ? DEFAULT_HISTORY_LIMIT : Number(raw);
+  const data = await targetsService.getTargetsHistory(getScope(req), limit);
+  successResponse(res, data);
 });

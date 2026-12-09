@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { AppError } from "../../utils/error-handler";
 
 // Request shapes for the quote child routes (flights, accommodations, transfers, passengers). The
 // field lists mirror the table columns a user may legitimately set. `id`, `quote_id` and `booking_id`
@@ -23,6 +24,10 @@ function noReparenting<T extends z.ZodTypeAny>(shape: T) {
     }
   });
 }
+
+// Hotel star rating: a whole number 1..5, or null to clear it.
+export const starRatingSchema = z.number().int().min(1).max(5).nullable().optional();
+const starRating = starRatingSchema;
 
 const flightFields = {
   flight_number: text,
@@ -51,6 +56,7 @@ const accommodationFields = {
   cost: money,
   commission: money,
   accomodation_id: uuidOrNull,
+  star_rating: starRating,
 };
 
 const transferFields = {
@@ -98,4 +104,13 @@ export function withoutProtectedKeys<T extends object>(data: T): T {
   const copy = { ...data } as Record<string, unknown>;
   for (const key of PROTECTED_CHILD_KEYS) delete copy[key];
   return copy as unknown as T;
+}
+
+/** Guards the primary-accommodation payloads that bypass the zod child validators (the quote create/update
+ *  body and the booking update body are free-form). Absent / null primaryAccommodation is fine. */
+export function assertValidStarRating(accommodation: { star_rating?: unknown } | null | undefined): void {
+  if (!accommodation || accommodation.star_rating === undefined) return;
+  if (!starRatingSchema.safeParse(accommodation.star_rating).success) {
+    throw new AppError("star_rating must be a whole number from 1 to 5", 400);
+  }
 }

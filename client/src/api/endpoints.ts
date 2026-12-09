@@ -21,8 +21,25 @@ export const ORGANIZATION_OVERVIEW_ENDPOINTS = {
   stats: `${API_V2}/organization-overview/stats`,
   agentsPerformance: `${API_V2}/organization-overview/agents-performance`,
   branchesPerformance: `${API_V2}/organization-overview/branches-performance`,
-  compare: `${API_V2}/organization-overview/compare`,
-  profitSources: `${API_V2}/organization-overview/profit-sources`,
+  headline: `${API_V2}/organization-overview/headline`,
+  teamSales: `${API_V2}/organization-overview/team-sales`,
+  teamSalesExport: `${API_V2}/organization-overview/team-sales/export`,
+  profitTrend: `${API_V2}/organization-overview/profit-trend`,
+  teamActivity: `${API_V2}/organization-overview/team-activity`,
+} as const;
+
+/** Teams & Roles: who was active, who is off today, shop cover and the change log. */
+export const TEAM_ENDPOINTS = {
+  overview: `${API_V2}/organizations/me/team-overview`,
+  history: `${API_V2}/organizations/me/team-history`,
+} as const;
+
+/** Forwards: commission paid by tour operators 8 weeks before each departure. */
+export const FORWARDS_ENDPOINTS = {
+  overview: `${API_V2}/forwards/overview`,
+  upcoming: `${API_V2}/forwards/upcoming`,
+  monthBookings: (month: string) => `${API_V2}/forwards/months/${encodeURIComponent(month)}/bookings`,
+  export: `${API_V2}/forwards/export`,
 } as const;
 
 export const DEPARTURES_ENDPOINTS = {
@@ -68,9 +85,12 @@ export const ONBOARDING_ENDPOINTS = {
 
 export const TARGETS_ENDPOINTS = {
   year: `${API_V2}/targets/year`,
-  business: `${API_V2}/targets/business`,
   mine: `${API_V2}/targets/mine`,
   allocation: `${API_V2}/targets/allocation`,
+  grid: `${API_V2}/targets/grid`,
+  gridRow: `${API_V2}/targets/grid/row`,
+  history: `${API_V2}/targets/history`,
+  clearHandSet: (userId: string) => `${API_V2}/targets/agents/${encodeURIComponent(userId)}/hand-set`,
   homeworkerOverride: (userId: string) => `${API_V2}/targets/homeworkers/${encodeURIComponent(userId)}/override`,
 } as const;
 
@@ -79,11 +99,23 @@ export const NEON_CLIENT_ENDPOINTS = {
   passengers: (clientId: string) => `${API_V2}/neon-clients/${clientId}/passengers`,
   passengerLead: (clientId: string) => `${API_V2}/neon-clients/${clientId}/passengers/lead`,
   passenger: (clientId: string, passengerId: string) => `${API_V2}/neon-clients/${clientId}/passengers/${passengerId}`,
+  /** Staff scan: a passport photo (multipart, field "photo") is read and answered; nothing is saved. */
+  passengerPassportRead: (clientId: string) => `${API_V2}/neon-clients/${clientId}/passengers/passport-read`,
+  /** The client page "Bookings" tab: one card per live booking. */
+  bookingChecklists: (clientId: string) => `${API_V2}/neon-clients/${clientId}/booking-checklists`,
+} as const;
+
+/** Per-booking checklist writes: who is travelling, and the step buttons. */
+export const BOOKING_CHECKLIST_ENDPOINTS = {
+  passengers: (bookingId: string) => `${API_V2}/booking-checklists/${encodeURIComponent(bookingId)}/passengers`,
+  steps: (bookingId: string) => `${API_V2}/booking-checklists/${encodeURIComponent(bookingId)}/steps`,
 } as const;
 
 export const CLIENT_FILE_ENDPOINTS = {
   byClient: (clientId: string) => `${API_V2}/client-files/client/${clientId}`,
   byId: (id: string) => `${API_V2}/client-files/${id}`,
+  /** Booking paperwork upload: multipart `files` (up to 10) + `section`. */
+  bookingUpload: (clientId: string, bookingId: string) => `${API_V2}/client-files/client/${clientId}/booking/${encodeURIComponent(bookingId)}`,
   download: (id: string) => `${API_V2}/client-files/${id}/download`,
   preview: (id: string) => `${API_V2}/client-files/${id}/download?inline=1`,
 } as const;

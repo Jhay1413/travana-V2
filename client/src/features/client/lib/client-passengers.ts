@@ -10,10 +10,11 @@ import {
 import { londonDayKey } from "@/lib/london-day";
 import type { ClientPassenger, PassengerSex } from "@/features/client/api/client-passenger.api";
 
-export type RightCardTab = "details" | "portal" | "referrals";
+export type RightCardTab = "details" | "bookings" | "portal" | "referrals";
 
 export const RIGHT_CARD_TABS: ReadonlyArray<{ value: RightCardTab; label: string }> = [
   { value: "details", label: "Client details" },
+  { value: "bookings", label: "Bookings" },
   { value: "portal", label: "Portal access" },
   { value: "referrals", label: "Referral network" },
 ];

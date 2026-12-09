@@ -1,7 +1,8 @@
 import { useMutation, useQuery, useQueryClient, type MutationOptions, type QueryClient } from "@tanstack/react-query";
 import type { PortalPassenger, PortalPassportInput, PortalPassportReadResult } from "@shared/portal-passengers";
 import { clearPortalToken, getPortalToken, portalFetch, PortalApiError } from "@/hooks/use-portal-api";
-import { downscalePassportPhoto } from "../lib/passport-image";
+import { downscalePassportPhoto } from "@/lib/passport-image";
+import { portalBookingChecklistKeys } from "./use-portal-booking-checklist";
 import { PORTAL_ENDPOINTS } from "./portal-endpoints";
 
 export const portalPassengerKeys = {
@@ -67,7 +68,8 @@ export function savePassportMutationOptions(queryClient: QueryClient): MutationO
   return {
     mutationFn: ({ id, input }) => portalFetch(PORTAL_ENDPOINTS.passengerPassport(id), { method: "PUT", body: JSON.stringify(input) }),
     gcTime: 0,
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: portalPassengerKeys.list }),
+    // A saved passport can tick "Passport details" on the booking checklist, so refresh it too.
+    onSuccess: () => Promise.all([queryClient.invalidateQueries({ queryKey: portalPassengerKeys.list }), queryClient.invalidateQueries({ queryKey: portalBookingChecklistKeys.all })]),
   };
 }
 
@@ -75,7 +77,8 @@ export function createPassengerMutationOptions(queryClient: QueryClient): Mutati
   return {
     mutationFn: (input) => portalFetch(PORTAL_ENDPOINTS.passengers, { method: "POST", body: JSON.stringify(input) }),
     gcTime: 0,
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: portalPassengerKeys.list }),
+    // A saved passport can tick "Passport details" on the booking checklist, so refresh it too.
+    onSuccess: () => Promise.all([queryClient.invalidateQueries({ queryKey: portalPassengerKeys.list }), queryClient.invalidateQueries({ queryKey: portalBookingChecklistKeys.all })]),
   };
 }
 

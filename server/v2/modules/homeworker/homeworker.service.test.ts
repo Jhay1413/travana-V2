@@ -394,3 +394,78 @@ describe("homeworkerService.invite - link origin", () => {
     expect(sendInviteEmail).toHaveBeenCalledWith("h@x.com", "Org", "tok", "http://localhost:5000");
   });
 });
+
+describe("homeworkerService audit of share change and archive", () => {
+  const ACTOR = { userId: "admin1", ipAddress: null, userAgent: null, impersonating: false };
+
+  beforeEach(() => vi.mocked(organizationAuditService.record).mockClear());
+
+  it("records homeworker.share.change with from/to and the owner when the share really changes", async () => {
+    vi.mocked(homeworkerRepository.findHomeworkerBranch).mockResolvedValue({ id: "b1", ownerUserId: "hw1", profitSharePercent: "40.00" } as never);
+    vi.mocked(homeworkerRepository.update).mockResolvedValue({ id: "b1" } as never);
+
+    await homeworkerService.update("b1", "o1", { profitSharePercent: 45 }, ACTOR);
+
+    expect(organizationAuditService.record).toHaveBeenCalledOnce();
+    expect(organizationAuditService.record).toHaveBeenCalledWith({
+      actor: ACTOR,
+      action: "homeworker.share.change",
+      orgId: "o1",
+      targetUserId: "hw1",
+      metadata: { branchId: "b1", userId: "hw1", fromSharePercent: 40, toSharePercent: 45 },
+    });
+  });
+
+  it("records a first-time share (from null)", async () => {
+    vi.mocked(homeworkerRepository.findHomeworkerBranch).mockResolvedValue({ id: "b1", ownerUserId: "hw1", profitSharePercent: null } as never);
+    vi.mocked(homeworkerRepository.update).mockResolvedValue({ id: "b1" } as never);
+
+    await homeworkerService.update("b1", "o1", { profitSharePercent: 30 }, ACTOR);
+
+    expect(organizationAuditService.record).toHaveBeenCalledWith(
+      expect.objectContaining({ metadata: expect.objectContaining({ fromSharePercent: null, toSharePercent: 30 }) }),
+    );
+  });
+
+  it("does not audit when the share is unchanged (40 vs \"40.00\") or only the name changes", async () => {
+    vi.mocked(homeworkerRepository.findHomeworkerBranch).mockResolvedValue({ id: "b1", ownerUserId: "hw1", profitSharePercent: "40.00" } as never);
+    vi.mocked(homeworkerRepository.update).mockResolvedValue({ id: "b1" } as never);
+
+    await homeworkerService.update("b1", "o1", { profitSharePercent: 40 }, ACTOR);
+    await homeworkerService.update("b1", "o1", { name: "Renamed" }, ACTOR);
+
+    expect(organizationAuditService.record).not.toHaveBeenCalled();
+  });
+
+  it("does not audit when no actor is passed, or when the update finds nothing", async () => {
+    vi.mocked(homeworkerRepository.findHomeworkerBranch).mockResolvedValue({ id: "b1", ownerUserId: "hw1", profitSharePercent: "40.00" } as never);
+    vi.mocked(homeworkerRepository.update).mockResolvedValueOnce({ id: "b1" } as never);
+    await homeworkerService.update("b1", "o1", { profitSharePercent: 50 });
+    expect(organizationAuditService.record).not.toHaveBeenCalled();
+
+    vi.mocked(homeworkerRepository.update).mockResolvedValueOnce(null as never);
+    await expect(homeworkerService.update("b1", "o1", { profitSharePercent: 50 }, ACTOR)).rejects.toMatchObject({ statusCode: 404 });
+    expect(organizationAuditService.record).not.toHaveBeenCalled();
+  });
+
+  it("records homeworker.archive after a successful archive, and not when it is refused", async () => {
+    vi.mocked(homeworkerRepository.findHomeworkerBranch).mockResolvedValue({ id: "b1", isActive: true, ownerUserId: "hw1" } as never);
+    vi.mocked(homeworkerRepository.hasPendingInvite).mockResolvedValue(false);
+    vi.mocked(homeworkerRepository.archiveAtomic).mockResolvedValue({ id: "b1", isActive: false, ownerUserId: "hw1" } as never);
+
+    await homeworkerService.archive("b1", "o1", ACTOR);
+
+    expect(organizationAuditService.record).toHaveBeenCalledWith({
+      actor: ACTOR,
+      action: "homeworker.archive",
+      orgId: "o1",
+      targetUserId: "hw1",
+      metadata: { branchId: "b1", userId: "hw1" },
+    });
+
+    vi.mocked(organizationAuditService.record).mockClear();
+    vi.mocked(homeworkerRepository.findHomeworkerBranch).mockResolvedValue({ id: "b1", isActive: false } as never);
+    await expect(homeworkerService.archive("b1", "o1", ACTOR)).rejects.toMatchObject({ statusCode: 409 });
+    expect(organizationAuditService.record).not.toHaveBeenCalled();
+  });
+});

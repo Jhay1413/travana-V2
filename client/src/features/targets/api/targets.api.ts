@@ -1,6 +1,6 @@
 import axiosClient from "@/api/client/axios-client";
 import { TARGETS_ENDPOINTS } from "@/api/endpoints";
-import type { AllocationInput, MonthsInput, OverrideInput, TargetsYear } from "../types";
+import type { AllocationInput, GridRow, MonthsInput, SaveGridRowInput, TargetsGrid, TargetsHistory, TargetsYear } from "../types";
 
 /** The response interceptor unwraps the `{ data }` envelope, so these return the payload directly. */
 export const targetsYearApi = {
@@ -9,28 +9,38 @@ export const targetsYearApi = {
     return data;
   },
 
-  saveBusiness: async (input: MonthsInput): Promise<unknown> => {
-    const { data } = await axiosClient.put<unknown>(TARGETS_ENDPOINTS.business, input);
-    return data;
-  },
-
   saveMine: async (input: MonthsInput): Promise<unknown> => {
     const { data } = await axiosClient.put<unknown>(TARGETS_ENDPOINTS.mine, input);
     return data;
   },
 
-  saveOverride: async (userId: string, input: OverrideInput): Promise<unknown> => {
-    const { data } = await axiosClient.put<unknown>(TARGETS_ENDPOINTS.homeworkerOverride(userId), input);
+  saveAllocation: async (input: AllocationInput): Promise<TargetsYear> => {
+    const { data } = await axiosClient.post<TargetsYear>(TARGETS_ENDPOINTS.allocation, input);
     return data;
   },
 
-  revertOverride: async (userId: string, year: number): Promise<unknown> => {
+  getGrid: async (year: number): Promise<TargetsGrid> => {
+    const { data } = await axiosClient.get<TargetsGrid>(TARGETS_ENDPOINTS.grid, { params: { year } });
+    return data;
+  },
+
+  saveGridRow: async (input: SaveGridRowInput): Promise<GridRow> => {
+    const { data } = await axiosClient.put<GridRow>(TARGETS_ENDPOINTS.gridRow, input);
+    return data;
+  },
+
+  revertHomeworkerOverride: async (userId: string, year: number): Promise<unknown> => {
     const { data } = await axiosClient.delete<unknown>(TARGETS_ENDPOINTS.homeworkerOverride(userId), { params: { year } });
     return data;
   },
 
-  saveAllocation: async (input: AllocationInput): Promise<TargetsYear> => {
-    const { data } = await axiosClient.post<TargetsYear>(TARGETS_ENDPOINTS.allocation, input);
+  clearHandSet: async (userId: string, branchId: string, year: number): Promise<GridRow> => {
+    const { data } = await axiosClient.delete<GridRow>(TARGETS_ENDPOINTS.clearHandSet(userId), { params: { year, branchId } });
+    return data;
+  },
+
+  getHistory: async (limit: number): Promise<TargetsHistory> => {
+    const { data } = await axiosClient.get<TargetsHistory>(TARGETS_ENDPOINTS.history, { params: { limit } });
     return data;
   },
 };
