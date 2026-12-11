@@ -35,7 +35,7 @@ test.describe("outbound block", () => {
   });
 
   test("no SendSeven, WhatsApp or mailbox settings exist anywhere in the test database", { tag: "@smoke" }, async () => {
-    expect(await countMessagingConfigRows()).toEqual({ sendseven_integrations: 0, org_whatsapp_settings: 0, email_accounts: 0, facebook_pages: 0 });
+    expect(await countMessagingConfigRows()).toEqual({ sendseven_integrations: 0, org_whatsapp_settings: 0, email_accounts: 0, facebook_pages: 0, org_message_settings: 0, auto_message_rules: 0, whatsapp_template_drafts: 0 });
   });
 
   test("a booking conversion's SMS trigger runs in the server, is NOT delivered, and makes no outbound connection", { tag: "@smoke" }, async ({ page }) => {

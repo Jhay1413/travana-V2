@@ -27,3 +27,13 @@ export function isUndefinedColumn(err: unknown): boolean {
   if (code === UNDEFINED_COLUMN) return true;
   return cause !== undefined && cause !== err && isUndefinedColumn(cause);
 }
+
+const UNDEFINED_TABLE = '42P01';
+
+/** True for a Postgres undefined-table error (a table the schema names but the database does not have yet). */
+export function isUndefinedTableError(err: unknown): boolean {
+  if (typeof err !== 'object' || err === null) return false;
+  const { code, cause } = err as { code?: unknown; cause?: unknown };
+  if (code === UNDEFINED_TABLE) return true;
+  return cause !== undefined && cause !== err && isUndefinedTableError(cause);
+}

@@ -253,19 +253,48 @@ export function buildPublicQuoteUrl(token: string): string {
   return portalUrl(`/view-quote/${token}`);
 }
 
-/** Renders the public-link quote message for one client + quote token. */
+/** Extra details a custom quote message body may use. A missing value merges to nothing. */
+export interface QuoteMessageDetails {
+  destination?: string | null;
+  /** Already formatted for the customer, e.g. "21 December 2026". */
+  validUntil?: string | null;
+  shopPhone?: string | null;
+  /** First name of the agent sending; also what {{agent_name}} resolves to. */
+  agentName?: string | null;
+}
+
+/**
+ * Renders the public-link quote message for one client + quote token.
+ * With no `body` this is exactly the built-in message. A custom `body` (stored form, {{quote_link}} etc.) gets the
+ * same agency ending appended. `signOffName` puts the agent before the agency: "- James, Agency name".
+ */
 export function buildPublicQuoteMessage(opts: {
   firstName: string | null | undefined;
   token: string;
   /** The customer's own agency, from data. Absent = no signature: a fixed agency name is never sent to a customer. */
   companyName?: string | null;
+  /** The agency's own wording. Absent = the built-in message. */
+  body?: string | null;
+  /** Agent name to sign off with, in front of the agency name. Absent = agency name only. */
+  signOffName?: string | null;
+  details?: QuoteMessageDetails;
 }): { text: string; quoteUrl: string } {
   const quoteUrl = buildPublicQuoteUrl(opts.token);
   const name = opts.companyName?.trim();
-  const text = mergeTemplate(PUBLIC_QUOTE_MESSAGE_BODY, {
+  const agent = opts.signOffName?.trim();
+  const ending = agent ? (name ? `${agent}, ${name}` : agent) : name;
+  const custom = typeof opts.body === 'string' && opts.body.trim() !== '';
+  const template = custom ? `${opts.body}{{signature}}` : PUBLIC_QUOTE_MESSAGE_BODY;
+  const d = opts.details ?? {};
+  const text = mergeTemplate(template, {
     first_name: opts.firstName ?? '',
     quote_url: quoteUrl,
-    signature: name ? ` - ${name}` : '',
+    quote_link: quoteUrl,
+    signature: ending ? ` - ${ending}` : '',
+    destination: d.destination ?? '',
+    quote_valid_until: d.validUntil ?? '',
+    shop_phone: d.shopPhone ?? '',
+    agent_name: d.agentName ?? agent ?? '',
   });
   return { text, quoteUrl };
 }

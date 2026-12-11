@@ -5,6 +5,9 @@ import routes from "./routes/index";
 import { setupAuth, registerAuthRoutes } from "./middlewares/auth";
 import { errorHandler } from "./middlewares/error.middleware";
 import { startDepartureSweepScheduler } from "./modules/sms/sms.cron";
+import { startScheduledMessageScheduler } from "./modules/auto-messages/scheduled/scheduled-messages.cron";
+import { startQuietHoursReleaseScheduler } from "./modules/auto-messages/quiet-hours/quiet-hours.cron";
+import "./modules/auto-messages/out-of-hours/out-of-hours.register";
 import quotePublicRoutes from "./modules/quote/quote-public.routes";
 import websitePublicRoutes from "./modules/website-public/website-public.routes";
 import portalRoutes from "./modules/portal/portal.routes";
@@ -118,6 +121,8 @@ app.use((req, res, next) => {
 
       // Same gated 09:00 UK sweep as server/index.ts (off unless SMS_DEPARTURE_SWEEP_ENABLED=true).
       startDepartureSweepScheduler(process.env, log);
+      startQuietHoursReleaseScheduler(log);
+      startScheduledMessageScheduler(process.env, log);
     },
   );
 })();

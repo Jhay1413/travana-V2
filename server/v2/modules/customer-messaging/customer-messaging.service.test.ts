@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { autoMessagesGate } from "../auto-messages/auto-messages-gate.service";
 
 vi.mock("./customer-messaging.repository", () => {
   class LogUnavailableError extends Error {}
@@ -22,6 +23,9 @@ vi.mock("./customer-messaging-whatsapp.service", () => ({
   isSwitchedOn: vi.fn(),
   dedupeKeyFor: (i: { purpose: string; context: { bookingId?: string } }) => (i.context.bookingId ? `${i.purpose}:${i.context.bookingId}` : i.purpose),
 }));
+vi.mock("../auto-messages/auto-messages-gate.service", () => ({ autoMessagesGate: { syncRulesFromSmsRows: vi.fn() } }));
+// Quiet hours has its own tests; here it is a stub so no test depends on the time of day or reads the settings table.
+vi.mock("../auto-messages/quiet-hours/quiet-hours.service", () => ({ quietHoursService: { holdIfQuiet: vi.fn() } }));
 vi.mock("../sms/sms.service", async () => {
   const purposes = await import("./customer-messaging.purposes");
   return {
@@ -37,6 +41,7 @@ import { customerMessagingRepository as repo, LogUnavailableError } from "./cust
 import { organizationRepository as orgRepo } from "../organization/organization.repository";
 import { isSwitchedOn, sendAutoWhatsapp } from "./customer-messaging-whatsapp.service";
 import { isSmsConfigured, sendAutoSmsTemplates, sendTrackedSms } from "../sms/sms.service";
+import { quietHoursService } from "../auto-messages/quiet-hours/quiet-hours.service";
 import type { DispatchInput, SkipReason } from "./customer-messaging.types";
 
 const wa = vi.mocked(sendAutoWhatsapp);
@@ -55,6 +60,7 @@ beforeEach(() => {
   vi.mocked(repo.finalizeLog).mockResolvedValue(undefined);
   vi.mocked(repo.reserveSend).mockResolvedValue({ id: "res-sms" });
   vi.mocked(isSwitchedOn).mockResolvedValue(true);
+  vi.mocked(quietHoursService.holdIfQuiet).mockResolvedValue({ kind: "pass" });
   orgWith({});
   wa.mockResolvedValue({ status: "sent", templateName: "tpl", providerMessageId: "m1" });
   sms.mockResolvedValue({ sent: 1, skipped: 0, failed: 0, templateName: "T", providerMessageId: "s1" });
@@ -393,9 +399,64 @@ describe("the on/off switch of a message type", () => {
     expect(repo.setSwitchActive).toHaveBeenCalledWith("o1", ["bal"], true);
   });
 
+  it("keeps an existing Messages-page rule in step (so an off here also stops WhatsApp)", async () => {
+    const bal = row({ id: "bal", autoTrigger: "days_before_departure", category: "balance_due" });
+    vi.mocked(repo.listSwitchRows).mockResolvedValue([bal]);
+    vi.mocked(repo.setSwitchActive).mockResolvedValue(1);
+    await customerMessagingService.setSwitch("o1", "balance_reminder", false, "u1");
+    expect(autoMessagesGate.syncRulesFromSmsRows).toHaveBeenCalledWith({ orgId: "o1", userId: "u1", touched: [bal], activeChanged: true });
+  });
+
   it("a type with no text message yet cannot be switched on: a clear 409, nothing written", async () => {
     vi.mocked(repo.listSwitchRows).mockResolvedValue([row({})]);
     await expect(customerMessagingService.setSwitch("o1", "portal_ready", true)).rejects.toMatchObject({ statusCode: 409 });
     expect(repo.setSwitchActive).not.toHaveBeenCalled();
+  });
+});
+
+describe('quiet hours (the check at the top of dispatchCustomerMessage)', () => {
+  const hold = vi.mocked(quietHoursService.holdIfQuiet);
+
+  it('passes the input and the switch check, and sends as before when not held', async () => {
+    const r = await customerMessagingService.dispatchCustomerMessage(input());
+    expect(r.status).toBe('sent');
+    expect(hold).toHaveBeenCalledTimes(1);
+    expect(hold.mock.calls[0]?.[0]).toEqual(input());
+    await hold.mock.calls[0]?.[1]();
+    expect(isSwitchedOn).toHaveBeenCalledWith(input());
+  });
+
+  it('held: nothing is sent on either channel, the log says held_quiet_hours, the result is a skip', async () => {
+    hold.mockResolvedValue({ kind: 'held', releaseAt: new Date('2026-06-11T07:00:00Z'), alreadyHeld: false });
+    const r = await customerMessagingService.dispatchCustomerMessage(input());
+    expect(r).toMatchObject({ status: 'skipped', channel: 'whatsapp', reason: 'held_quiet_hours', counts: { sent: 0, skipped: 1, failed: 0 } });
+    expect(wa).not.toHaveBeenCalled();
+    expect(sms).not.toHaveBeenCalled();
+    expect(repo.reserveSend).not.toHaveBeenCalled();
+    expect(repo.insertLog).toHaveBeenCalledWith(expect.objectContaining({ status: 'skipped', reason: 'held_quiet_hours', purpose: 'booking_confirmation', clientId: 'c1', orgId: 'o1' }));
+  });
+
+  it('held with an explicit channel does not read the agency setting', async () => {
+    hold.mockResolvedValue({ kind: 'held', releaseAt: new Date(), alreadyHeld: false });
+    const r = await customerMessagingService.dispatchCustomerMessage(input({ channel: 'sms' }));
+    expect(r.channel).toBe('sms');
+    expect(orgRepo.findById).not.toHaveBeenCalled();
+  });
+
+  it('could not be held (quiet hours on): nothing is sent and it is logged as send_failed', async () => {
+    hold.mockResolvedValue({ kind: 'failed' });
+    const r = await customerMessagingService.dispatchCustomerMessage(input());
+    expect(r).toMatchObject({ status: 'skipped', reason: 'send_failed', counts: { sent: 0, skipped: 0, failed: 1 } });
+    expect(wa).not.toHaveBeenCalled();
+    expect(repo.insertLog).toHaveBeenCalledWith(expect.objectContaining({ reason: 'send_failed' }));
+  });
+
+  it('the channel setting being unreadable while held still sends nothing', async () => {
+    hold.mockResolvedValue({ kind: 'held', releaseAt: new Date(), alreadyHeld: false });
+    vi.mocked(orgRepo.findById).mockRejectedValue(new Error('db'));
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const r = await customerMessagingService.dispatchCustomerMessage(input());
+    expect(r).toMatchObject({ status: 'skipped', channel: 'unknown', reason: 'held_quiet_hours' });
+    expect(wa).not.toHaveBeenCalled();
   });
 });

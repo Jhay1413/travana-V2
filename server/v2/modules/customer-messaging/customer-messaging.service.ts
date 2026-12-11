@@ -3,6 +3,8 @@ import { AppError } from "../../utils/error-handler";
 import { organizationRepository } from "../organization/organization.repository";
 import { buildSignInText } from "../portal/portal-pin-reset-text";
 import { isSmsConfigured, sendAutoSmsTemplates, sendTrackedSms, purposesFor, type AutoSmsResult, type AutoTrigger } from "../sms/sms.service";
+import { autoMessagesGate } from "../auto-messages/auto-messages-gate.service";
+import { quietHoursService } from "../auto-messages/quiet-hours/quiet-hours.service";
 import { customerMessagingRepository, LogUnavailableError } from "./customer-messaging.repository";
 import { sendAutoWhatsapp, dedupeKeyFor, isSwitchedOn, type BranchOutcome } from "./customer-messaging-whatsapp.service";
 import { smsRowMatchesPurpose, triggerForPurpose } from "./customer-messaging.purposes";
@@ -188,12 +190,30 @@ function fromBranch(outcome: BranchOutcome): BranchDone {
   };
 }
 
+/** The outcome of an automatic message that quiet hours held (or could not hold): nothing was sent, and the log says why. */
+async function heldResult(input: DispatchInput, kind: "held" | "failed"): Promise<DispatchResult> {
+  let channel: ResultChannel = input.channel ?? "unknown";
+  if (!input.channel) {
+    try {
+      channel = await getAutoChannel(input.orgId);
+    } catch {
+      channel = "unknown";
+    }
+  }
+  const reason: SkipReason = kind === "held" ? "held_quiet_hours" : "send_failed";
+  await recordOutcome({ orgId: input.orgId, clientId: input.clientId, purpose: input.purpose, channel, triggerSource: input.triggerSource, actorId: input.actorId, dedupeKey: dedupeKeyFor(input), outcome: { status: "skipped", reason } });
+  return { status: "skipped", channel, reason, counts: kind === "held" ? { sent: 0, skipped: 1, failed: 0 } : { sent: 0, skipped: 0, failed: 1 } };
+}
+
 /**
  * Sends one automatic customer message by the agency's channel (or the explicit one). Never falls back to the
  * other channel, never throws, and logs every outcome (sent or skipped) to customer_message_log. If the channel
  * setting cannot be read nothing is sent and the skip is logged as settings_unavailable.
  */
 async function dispatchCustomerMessage(input: DispatchInput): Promise<DispatchResult> {
+  // Quiet hours (off unless the agency switched them on): at night an automatic send is held for 08:00, not sent.
+  const hold = await quietHoursService.holdIfQuiet(input, () => isSwitchedOn(input));
+  if (hold.kind !== "pass") return heldResult(input, hold.kind);
   let channel: ResultChannel;
   try {
     channel = input.channel ?? (await getAutoChannel(input.orgId));
@@ -334,12 +354,14 @@ async function sendSignInLinkBySms(input: {
  * Turns a message type on or off: the active flag of the agency's SMS template rows for that type (the one switch
  * for both channels). A type with no text template yet cannot be switched on here: the agency creates one first.
  */
-async function setSwitch(orgId: string, purpose: AutoMessagePurpose, active: boolean): Promise<{ purpose: AutoMessagePurpose; active: boolean; rows: number }> {
+async function setSwitch(orgId: string, purpose: AutoMessagePurpose, active: boolean, userId: string | null = null): Promise<{ purpose: AutoMessagePurpose; active: boolean; rows: number }> {
   const rows = (await customerMessagingRepository.listSwitchRows(orgId)).filter((r) => smsRowMatchesPurpose(r, purpose));
   if (rows.length === 0) {
     throw new AppError("There is no text message for this type yet. Add one in SMS templates first, then switch it on here.", 409);
   }
   const changed = await customerMessagingRepository.setSwitchActive(orgId, rows.map((r) => r.id), active);
+  // An existing Messages-page rule must follow, or an "off" here would not stop WhatsApp.
+  await autoMessagesGate.syncRulesFromSmsRows({ orgId, userId, touched: rows, activeChanged: true });
   return { purpose, active, rows: changed };
 }
 

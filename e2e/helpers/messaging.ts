@@ -20,15 +20,35 @@ const connectedOrgs = new Set<string>();
 export type PurposeKey = "booking_confirmation" | "portal_ready" | "balance_reminder" | "departure_reminder";
 
 /** Gives the agency a SendSeven workspace whose address is the loopback fake (so its WhatsApp channel and templates exist). */
-export async function connectFakeWhatsapp(orgId: string): Promise<void> {
+export async function connectFakeWhatsapp(orgId: string, opts: { token?: string; webhookSecret?: string } = {}): Promise<void> {
   await queryRows(
-    `insert into sendseven_integrations (id, org_id, encrypted_token, base_url, is_active)
-     values ($1, $2, $3, $4, true)
-     on conflict (org_id) do update set encrypted_token = excluded.encrypted_token, base_url = excluded.base_url, is_active = true`,
-    [randomUUID(), orgId, encrypt(FAKE_SENDSEVEN_TOKEN), `${FAKE_PROVIDERS_URL}/sendseven`],
+    `insert into sendseven_integrations (id, org_id, encrypted_token, base_url, is_active, webhook_secret)
+     values ($1, $2, $3, $4, true, $5)
+     on conflict (org_id) do update set encrypted_token = excluded.encrypted_token, base_url = excluded.base_url, is_active = true,
+       webhook_secret = excluded.webhook_secret`,
+    [randomUUID(), orgId, encrypt(opts.token ?? FAKE_SENDSEVEN_TOKEN), `${FAKE_PROVIDERS_URL}/sendseven`, opts.webhookSecret ? encrypt(opts.webhookSecret) : null],
   );
   connectedOrgs.add(orgId);
 }
+
+/** Swaps the agency's SendSeven token (for example to FAKE_RECONNECT_TOKEN, so the fake says "needs reconnecting"). */
+export async function setSendsevenToken(orgId: string, token: string): Promise<void> {
+  await queryRows(`update sendseven_integrations set encrypted_token = $2 where org_id = $1`, [orgId, encrypt(token)]);
+}
+
+/** The Messages page writes these tables; a spec that seeds an agency for it registers the agency here so afterAll empties them. */
+export function trackMessagesOrg(orgId: string): void {
+  connectedOrgs.add(orgId);
+}
+
+const MESSAGES_TABLES = [
+  "auto_message_sends",
+  "deferred_customer_messages",
+  "auto_message_rules",
+  "message_quick_replies",
+  "whatsapp_template_drafts",
+  "org_message_settings",
+] as const;
 
 /** Saves one message type's WhatsApp template straight into the settings row. */
 export async function saveAutoTemplate(
@@ -96,6 +116,7 @@ export async function disconnectAll(): Promise<void> {
   if (ids.length === 0) return;
   await queryRows(`delete from sendseven_integrations where org_id = any($1::uuid[])`, [ids]);
   await queryRows(`delete from org_whatsapp_settings where org_id = any($1::uuid[])`, [ids]);
+  for (const table of MESSAGES_TABLES) await queryRows(`delete from ${table} where org_id = any($1::uuid[])`, [ids]);
 }
 
 /** Saves the agency's quote-link WhatsApp template (used when the 24 hour window is closed / the client has no chat). */

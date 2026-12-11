@@ -2,7 +2,7 @@
 import type { PortalBranding } from "@/features/portal";
 import { formatRange, paxLabel, uniqueNames } from "@/features/portal/lib/quote-format";
 import { buildJourney, type JourneyItem, type JourneySource } from "@/features/portal/lib/quote-journey";
-import type { AgencyContact, PublicQuoteData } from "@/features/quote/api/use-quote-public-queries";
+import type { AgencyContact, PublicQuoteBlockCode, PublicQuoteData } from "@/features/quote/api/use-quote-public-queries";
 
 /** The agency the page is for, in the shape the portal's header, footer and mark take. Never a fixed brand. */
 export function agencyToBranding(agency: AgencyContact): PortalBranding {
@@ -32,6 +32,18 @@ export function interestConfirmation(agencyName: string | null, agentFirst: stri
 export const INTEREST_NOTE = "Pressing this lets your travel agent know straight away. No sign-in needed.";
 export const INTEREST_ERROR = "Sorry, that did not go through. Please try again.";
 export const INTEREST_PREVIEW_HINT = "Preview — not recorded";
+
+/** Which closed-quote screen a block code shows. */
+export type BlockedVariant = "booked" | "ended" | "unavailable";
+
+export function blockedVariant(code: PublicQuoteBlockCode): BlockedVariant {
+  if (code === "BOOKED") return "booked";
+  if (code === "ENDED") return "ended";
+  return "unavailable";
+}
+
+export const ENDED_TITLE = "This link has ended";
+export const ENDED_MESSAGE = "Please contact us for an up-to-date quote.";
 
 /** `tel:` link for a phone number as an agency typed it ("0191 594 7999"). */
 export function telHref(phone: string): string {

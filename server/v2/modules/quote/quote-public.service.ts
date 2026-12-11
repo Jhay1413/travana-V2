@@ -51,16 +51,24 @@ function agencyContact(row: Pick<QuoteAccessRow, "agencyName" | "agencyLogoUrl" 
   return { name: b.name, phone: b.phone, logoUrl: b.logoUrl, iconUrl: b.iconUrl, email: b.email, address: b.address };
 }
 
+/** A link ends only when an end date was stored and it has passed; no date (quotes sent before go-live) never ends. */
+export function linkHasEnded(validUntil: Date | string | null | undefined, now: Date): boolean {
+  if (!validUntil) return false;
+  const end = new Date(validUntil);
+  return !Number.isNaN(end.getTime()) && end.getTime() <= now.getTime();
+}
+
 /**
  * Why the public link must not open this quote, or null when it may. The visibility rule is the portal's
  * (customerVisibleQuoteWhere); a booked deal and a soft-deleted client are the other two reasons. Booked is only
  * ever said of a quote that would otherwise be visible: nothing else is revealed.
  */
-export function blockFor(state: QuoteAccessRow | null): QuoteBlock | null {
+export function blockFor(state: QuoteAccessRow | null, now: Date = new Date()): QuoteBlock | null {
   if (!state) return { code: "UNAVAILABLE", agency: noAgency() };
   const agency = agencyContact(state);
   if (!state.visible || state.clientDeleted) return { code: "UNAVAILABLE", agency };
   if (state.isBooked) return { code: "BOOKED", agency };
+  if (linkHasEnded(state.linkValidUntil, now)) return { code: "ENDED", agency };
   return null;
 }
 

@@ -222,6 +222,7 @@ function AuthenticatedRouter() {
         <RoleRoute path="/agency/departures/balances" allow={MANAGER_ROLES} component={AgencyPage} />
         <RoleRoute path="/agency/departures" allow={MANAGER_ROLES} component={AgencyPage} />
         <RoleRoute path="/agency/integrations" allow={MANAGER_ROLES} component={AgencyPage} />
+        <RoleRoute path="/agency/messages" allow={MANAGER_ROLES} component={AgencyPage} />
         <RoleRoute path="/agency/team/invite" allow={MANAGER_ROLES} component={AgencyPage} />
         <RoleRoute path="/agency/team" allow={MANAGER_ROLES} component={AgencyPage} />
         {/* Staff read the list; writes are enforced by the server. Above '/agency/*'. */}

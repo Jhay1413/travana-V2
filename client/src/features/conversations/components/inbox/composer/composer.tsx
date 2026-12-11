@@ -3,15 +3,17 @@ import { Loader2, Paperclip, Send, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
+import type { RenderedReply } from "@shared/messages/message-centre.contract";
 import { useAiSuggestReply } from "../../../api/use-conversations-mutations";
 import type { AiReplyTone } from "../../../api/conversations.api";
 import type { WhatsappWindow } from "../../../api/whatsapp-updates.api";
 import type { Conversation } from "../../../types";
-import { UPDATE_MAX_CHARS, conversationFeatures, type ComposerMode } from "../lib";
+import { UPDATE_MAX_CHARS, appendReply, conversationFeatures, fillInNote, quickReplyChannel, type ComposerMode } from "../lib";
 import { CHANNEL_META, Segmented } from "../shared";
 import { AttachmentChips } from "./attachment-chips";
 import { EmojiPopover } from "./emoji-popover";
 import { LunaPopover } from "./luna-popover";
+import { QuickReplyPopover } from "./quick-reply-popover";
 import { useAttachments, type PendingAttachment } from "./use-attachments";
 import { useTypingPing } from "./use-typing-ping";
 import { WindowNote } from "./window-note";
@@ -74,6 +76,8 @@ export function Composer({
   const redraft = useAiSuggestReply();
   // True while the reply text is a Luna insert the agent hasn't touched yet.
   const [lunaDrafted, setLunaDrafted] = useState(false);
+  // "Fill in: First name" after a ready-made reply left details it could not resolve.
+  const [fillIn, setFillIn] = useState<string | null>(null);
 
   // A portal chat is plain text only: no notes tab, attachments, WhatsApp window, Luna or enquiry button.
   const features = conversationFeatures(conversation);
@@ -124,6 +128,8 @@ export function Composer({
   const updateMode = mode === "reply" && replyMode === "update";
   const blockedMode = mode === "reply" && replyMode === "blocked";
   const canAttach = features.attachments && mode === "reply" && !updateMode && !blockedMode;
+  // Ready-made replies exist for WhatsApp, Messenger, Instagram and the portal; email and SMS have none.
+  const replyChannel = quickReplyChannel(conversation.channel);
   const channelLabel = CHANNEL_META[conversation.channel].label;
 
   const setText = (value: string) => {
@@ -181,6 +187,13 @@ export function Composer({
     requestAnimationFrame(() => textareaRef.current?.focus());
   };
 
+  // A ready-made reply goes in after whatever is already typed. It is never sent from here.
+  const insertQuickReply = (rendered: RenderedReply) => {
+    setReplyText(appendReply(localRef.current.reply, rendered.text));
+    setFillIn(fillInNote(rendered.unresolved));
+    requestAnimationFrame(() => textareaRef.current?.focus());
+  };
+
   const redo = (tone?: AiReplyTone) => {
     if (redraft.isPending) return;
     redraft.mutate(
@@ -229,7 +242,10 @@ export function Composer({
     flush();
     if (mode === "reply") {
       clearAttachments();
-      if (!remaining) setLunaDrafted(false);
+      if (!remaining) {
+        setLunaDrafted(false);
+        setFillIn(null);
+      }
     }
   };
 
@@ -280,6 +296,7 @@ export function Composer({
         onChange={(e) => {
           setText(e.target.value);
           if (mode === "reply" && lunaDrafted && !e.target.value) setLunaDrafted(false);
+          if (!e.target.value.trim()) setFillIn(null);
           // Clearing the box is as much a "stopped" as pausing is.
           if (e.target.value.trim()) pingTyping();
           else sendTypingStop();
@@ -335,6 +352,16 @@ export function Composer({
         <span>Ctrl+Enter to send</span>
       </div>
 
+      {mode === "reply" && fillIn && text.trim() && (
+        <p
+          className="mt-1 rounded-[10px] bg-amber-50 px-3 py-1.5 text-[12px] font-medium text-amber-800 dark:bg-amber-400/10 dark:text-amber-300"
+          role="status"
+          data-testid="composer-quick-reply-fill-in"
+        >
+          {fillIn}
+        </p>
+      )}
+
       {attachments.length > 0 && (
         <div className="mt-2">
           {updateMode && (
@@ -364,6 +391,14 @@ export function Composer({
       <div className="mt-2.5 flex items-center justify-between gap-3">
         <div className="flex items-center gap-1">
           <EmojiPopover onPick={insertEmoji} />
+          {replyChannel && (
+            <QuickReplyPopover
+              conversationId={conversation.id}
+              channel={replyChannel}
+              disabled={mode === "note" || isSending || blockedMode}
+              onInsert={insertQuickReply}
+            />
+          )}
           {features.attachments && (
             <button
               type="button"

@@ -23,6 +23,12 @@ export const SERIAL_SPECS: readonly string[] = [
   "deals/quote-room-type.spec.ts",
   // Compares the shared outbound log and the one fake provider before and after a whole Bookings flow.
   "clients/bookings-tab-safety.spec.ts",
+  // The Messages page: these reset and arm the one fake SMS / WhatsApp provider and count its calls.
+  "messages/quote-message.spec.ts",
+  "messages/quick-replies.spec.ts",
+  "messages/auto-messages.spec.ts",
+  "messages/new-auto-messages.spec.ts",
+  "messages/safety.spec.ts",
 ];
 
 export const SERIAL_GLOBS: string[] = SERIAL_SPECS.map((f) => `**/${f}`);

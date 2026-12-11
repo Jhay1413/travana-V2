@@ -76,3 +76,9 @@ describe("portal sign-in link templates", () => {
     expect(renderPreview("Hi {{1}} {{2}}", { "1": { source: "client_first_name" }, "2": { source: "sign_in_link" } })).toContain("/portal/login");
   });
 });
+
+describe("quote_valid_until source", () => {
+  it("the preview shows an example date", () => {
+    expect(renderPreview("Valid until {{1}}", { "1": { source: "quote_valid_until" } })).toBe("Valid until 21 December 2026");
+  });
+});

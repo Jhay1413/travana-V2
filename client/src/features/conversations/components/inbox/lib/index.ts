@@ -9,3 +9,4 @@ export * from "./portal-list";
 export * from "./conversation-features";
 export * from "./whatsapp-window";
 export * from "./update-errors";
+export * from "./quick-reply";

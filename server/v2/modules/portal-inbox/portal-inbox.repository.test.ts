@@ -173,6 +173,12 @@ describe("list: filters", () => {
     expect(text).toContain(`"portal_messages"."sender" = 'client' and ("portal_conversation_state"."staff_last_read_at" is null or coalesce("portal_messages"."created_at", 'epoch'::timestamptz) > "portal_conversation_state"."staff_last_read_at")`);
   });
 
+  it("an automatic reply (agent row, no user, the automatic sender name) is not staff answering: left out of last_agent_at", async () => {
+    const { text, values } = await where({});
+    expect(text).toContain(`filter (where "portal_messages"."sender" = 'agent' and not ("portal_messages"."agent_id" is null and "portal_messages"."agent_name" = $`);
+    expect(values).toContain("Your Travel Agent");
+  });
+
   it("clientId narrows the aggregate itself (not just the outer query)", async () => {
     const { text, values } = await where({ clientId: "c1" });
     expect(text).toContain(`"portal_messages"."client_id" = $`);

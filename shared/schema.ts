@@ -2336,7 +2336,9 @@ export const insertOrgSocialSettingsSchema = createInsertSchema(orgSocialSetting
 export type WhatsappTemplateVariableSource =
   | "client_first_name" | "agent_name" | "agency_name" | "quote_link" | "sign_in_link" | "message" | "custom"
   // Automatic customer messages (booking confirmation, portal ready, reminders). No money amount on purpose.
-  | "destination" | "booking_reference" | "departure_date" | "portal_link" | "balance_due_date";
+  | "destination" | "booking_reference" | "departure_date" | "portal_link" | "balance_due_date"
+  // Messages page (type only; resolved by later packages).
+  | "quote_valid_until" | "days_to_go";
 export type WhatsappTemplateVariable = { source: WhatsappTemplateVariableSource; text?: string };
 /** The automatic customer messages that carry their own WhatsApp template (portal sign-in link keeps pin_reset_*, quote link keeps quote_*). */
 export type AutoMessagePurpose = "booking_confirmation" | "portal_ready" | "balance_reminder" | "departure_reminder";
@@ -2374,6 +2376,158 @@ export const orgWhatsappSettings = pgTable("org_whatsapp_settings", {
 
 export type OrgWhatsappSettings = typeof orgWhatsappSettings.$inferSelect;
 export type InsertOrgWhatsappSettings = typeof orgWhatsappSettings.$inferInsert;
+
+// ---------------------------------------------------------------------------
+// Messages page (message centre). Every new table is org-scoped with org cascade.
+// ---------------------------------------------------------------------------
+
+export type WhatsappTemplateDraftState = "draft" | "submitted" | "rejected" | "live" | "superseded" | "promotion_blocked";
+
+// Template versions authored in Travana before / while Meta reviews them. `details` is ordered: index i = {{i+1}}.
+export const whatsappTemplateDrafts = pgTable("whatsapp_template_drafts", {
+  id: uuid("id").primaryKey().default(sql`gen_random_uuid()`),
+  orgId: uuid("org_id").notNull().references(() => organization.id, { onDelete: "cascade" }),
+  channelId: text("channel_id").notNull(),
+  name: text("name").notNull(),
+  baseName: text("base_name").notNull(),
+  version: integer("version").notNull().default(1),
+  category: text("category").notNull().default("UTILITY"),
+  language: text("language").notNull().default("en_GB"),
+  headerText: text("header_text"),
+  bodyText: text("body_text").notNull(),
+  footerText: text("footer_text"),
+  buttonText: text("button_text"),
+  details: jsonb("details").$type<string[]>().notNull().default([]),
+  replacesTemplateName: text("replaces_template_name"),
+  state: text("state").$type<WhatsappTemplateDraftState>().notNull().default("draft"),
+  submittedTemplateId: text("submitted_template_id"),
+  rejectionReason: text("rejection_reason"),
+  createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
+  updatedBy: text("updated_by").references(() => user.id, { onDelete: "set null" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow(),
+}, (t) => [
+  index("idx_whatsapp_template_drafts_org").on(t.orgId),
+  uniqueIndex("uq_whatsapp_template_drafts_name").on(t.orgId, t.channelId, sql`lower(${t.name})`).where(sql`${t.state} <> 'superseded'`),
+  check("whatsapp_template_drafts_state_check", sql`${t.state} IN ('draft', 'submitted', 'rejected', 'live', 'superseded', 'promotion_blocked')`),
+]);
+
+export type WhatsappTemplateDraft = typeof whatsappTemplateDrafts.$inferSelect;
+export type InsertWhatsappTemplateDraft = typeof whatsappTemplateDrafts.$inferInsert;
+
+// Ready-made replies agents insert into the Inbox composer.
+export const messageQuickReplies = pgTable("message_quick_replies", {
+  id: uuid("id").primaryKey().default(sql`gen_random_uuid()`),
+  orgId: uuid("org_id").notNull().references(() => organization.id, { onDelete: "cascade" }),
+  title: varchar("title", { length: 80 }).notNull(),
+  body: varchar("body", { length: 700 }).notNull(),
+  channels: jsonb("channels").$type<string[]>().notNull().default([]),
+  visibility: text("visibility").$type<"team" | "me">().notNull().default("team"),
+  ownerUserId: text("owner_user_id").references(() => user.id, { onDelete: "cascade" }),
+  useCount: integer("use_count").notNull().default(0),
+  lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+  createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
+  updatedBy: text("updated_by").references(() => user.id, { onDelete: "set null" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow(),
+}, (t) => [
+  index("idx_message_quick_replies_org").on(t.orgId),
+  index("idx_message_quick_replies_org_owner").on(t.orgId, t.ownerUserId),
+  check("message_quick_replies_visibility_check", sql`${t.visibility} IN ('team', 'me')`),
+]);
+
+export type MessageQuickReply = typeof messageQuickReplies.$inferSelect;
+export type InsertMessageQuickReply = typeof messageQuickReplies.$inferInsert;
+
+// One row per org. Absent row = built-in defaults (null quote body = built-in text).
+export const orgMessageSettings = pgTable("org_message_settings", {
+  orgId: uuid("org_id").primaryKey().references(() => organization.id, { onDelete: "cascade" }),
+  quoteMessageBody: text("quote_message_body"),
+  quoteSignOffAgent: boolean("quote_sign_off_agent").notNull().default(false),
+  quoteLinkDays: integer("quote_link_days").notNull().default(7),
+  quietHoursEnabled: boolean("quiet_hours_enabled").notNull().default(false),
+  updatedBy: text("updated_by").references(() => user.id, { onDelete: "set null" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow(),
+}, (t) => [
+  check("org_message_settings_link_days_check", sql`${t.quoteLinkDays} BETWEEN 1 AND 90`),
+]);
+
+export type OrgMessageSettings = typeof orgMessageSettings.$inferSelect;
+export type InsertOrgMessageSettings = typeof orgMessageSettings.$inferInsert;
+
+// Hard end of a shared quote link. Kept in its own table (not a column on quote) so deploying before the database
+// update cannot break whole-row quote reads. No row = the link never ends.
+export const quoteLinkExpiry = pgTable("quote_link_expiry", {
+  quoteId: uuid("quote_id").primaryKey().references(() => quote.id, { onDelete: "cascade" }),
+  orgId: uuid("org_id").notNull().references(() => organization.id, { onDelete: "cascade" }),
+  validUntil: timestamp("valid_until", { withTimezone: true }).notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow(),
+});
+
+export type QuoteLinkExpiry = typeof quoteLinkExpiry.$inferSelect;
+export type InsertQuoteLinkExpiry = typeof quoteLinkExpiry.$inferInsert;
+
+// Per-org automatic message rule. Absent row = legacy behaviour (SMS row active flag). Off by default.
+export const autoMessageRules = pgTable("auto_message_rules", {
+  id: uuid("id").primaryKey().default(sql`gen_random_uuid()`),
+  orgId: uuid("org_id").notNull().references(() => organization.id, { onDelete: "cascade" }),
+  purpose: varchar("purpose", { length: 40 }).notNull(),
+  enabled: boolean("enabled").notNull().default(false),
+  daysOffset: integer("days_offset"),
+  sendAs: text("send_as").$type<"shop" | "agent">().notNull().default("shop"),
+  smsBody: text("sms_body"),
+  templateName: text("template_name"),
+  templateChannelId: text("template_channel_id"),
+  templateLanguage: text("template_language"),
+  updatedBy: text("updated_by").references(() => user.id, { onDelete: "set null" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow(),
+}, (t) => [
+  // One rule per (agency, message type). days_offset is nullable and Postgres treats nulls as distinct, so it is not part of the key.
+  unique("uq_auto_message_rules_purpose").on(t.orgId, t.purpose),
+  index("idx_auto_message_rules_org").on(t.orgId),
+  check("auto_message_rules_send_as_check", sql`${t.sendAs} IN ('shop', 'agent')`),
+]);
+
+export type AutoMessageRule = typeof autoMessageRules.$inferSelect;
+export type InsertAutoMessageRule = typeof autoMessageRules.$inferInsert;
+
+// Automatic sends held by quiet hours (21:00-08:00 UK), released by a cron at 08:00.
+export const deferredCustomerMessages = pgTable("deferred_customer_messages", {
+  id: uuid("id").primaryKey().default(sql`gen_random_uuid()`),
+  orgId: uuid("org_id").notNull().references(() => organization.id, { onDelete: "cascade" }),
+  clientId: uuid("client_id").references(() => clientTable.id, { onDelete: "cascade" }),
+  purpose: varchar("purpose", { length: 40 }).notNull(),
+  payload: jsonb("payload").$type<Record<string, unknown>>().notNull().default({}),
+  releaseAt: timestamp("release_at", { withTimezone: true }).notNull(),
+  status: text("status").$type<"held" | "released" | "cancelled">().notNull().default("held"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  index("idx_deferred_customer_messages_due").on(t.status, t.releaseAt),
+  index("idx_deferred_customer_messages_org").on(t.orgId),
+  check("deferred_customer_messages_status_check", sql`${t.status} IN ('held', 'released', 'cancelled')`),
+]);
+
+export type DeferredCustomerMessage = typeof deferredCustomerMessages.$inferSelect;
+export type InsertDeferredCustomerMessage = typeof deferredCustomerMessages.$inferInsert;
+
+// Dedupe ledger for the new automatic purposes (follow-up, welcome home, birthday, out of hours).
+export const autoMessageSends = pgTable("auto_message_sends", {
+  id: uuid("id").primaryKey().default(sql`gen_random_uuid()`),
+  orgId: uuid("org_id").notNull().references(() => organization.id, { onDelete: "cascade" }),
+  purpose: varchar("purpose", { length: 40 }).notNull(),
+  subjectType: text("subject_type").$type<"quote" | "booking" | "client" | "conversation">().notNull(),
+  subjectId: text("subject_id").notNull(),
+  periodKey: text("period_key").notNull().default(""),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  unique("uq_auto_message_sends_subject").on(t.orgId, t.purpose, t.subjectType, t.subjectId, t.periodKey),
+  check("auto_message_sends_subject_type_check", sql`${t.subjectType} IN ('quote', 'booking', 'client', 'conversation')`),
+]);
+
+export type AutoMessageSend = typeof autoMessageSends.$inferSelect;
+export type InsertAutoMessageSend = typeof autoMessageSends.$inferInsert;
 
 // Company knowledge the AI is grounded on (one row per entry). RAG-ready.
 export const orgKnowledgeBase = pgTable("org_knowledge_base", {

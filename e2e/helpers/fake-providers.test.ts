@@ -88,3 +88,39 @@ describe("the control surface", () => {
     expect(fake.state.calls()).toEqual([]);
   });
 });
+
+describe("the Messages page additions", () => {
+  const withBody = (method: string, path: string, body: unknown, token = "t") =>
+    fetch(`${fake.url}${path}`, { method, headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` }, body: body === undefined ? undefined : JSON.stringify(body) });
+  const templateNames = async () => ((await (await get("/sendseven/whatsapp-templates")).json()) as { templates: { name: string; status: string }[] }).templates;
+
+  it("creates a template as waiting, lets a spec set its status, and deletes it", async () => {
+    const made = await (await post("/sendseven/whatsapp-templates", { channel_id: "fake-wa-channel", name: "my_tpl", category: "UTILITY", language: "en", components: [{ type: "BODY", text: "Hi {{1}}" }] })).json();
+    expect(made).toMatchObject({ success: true, id: "tpl-my_tpl", status: "PENDING" });
+    expect((await templateNames()).find((t) => t.name === "my_tpl")?.status).toBe("PENDING");
+    // The same name again is refused the way Meta does.
+    expect(await (await post("/sendseven/whatsapp-templates", { channel_id: "fake-wa-channel", name: "my_tpl", components: [{ type: "BODY", text: "x" }] })).json()).toMatchObject({ success: false });
+
+    await post("/__control/template-status", { name: "my_tpl", status: "REJECTED", reason: "bad example" });
+    const rejected = ((await (await get("/sendseven/whatsapp-templates")).json()) as { templates: { name: string; status: string; rejected_reason?: string }[] }).templates.find((t) => t.name === "my_tpl");
+    expect(rejected).toMatchObject({ status: "REJECTED", rejected_reason: "bad example" });
+    expect((await post("/__control/template-status", { name: "missing", status: "APPROVED" })).status).toBe(404);
+
+    expect((await withBody("DELETE", "/sendseven/whatsapp-templates/tpl-my_tpl", undefined)).status).toBe(200);
+    expect((await templateNames()).some((t) => t.name === "my_tpl")).toBe(false);
+  });
+
+  it("an invalidated login reports 'needs reconnecting' in channel health and is refused every send, and the answer is recorded", async () => {
+    const health = (await (await fetch(`${fake.url}/sendseven/channels/health`, { headers: { Authorization: "Bearer e2e-fake-sendseven-token-needs-reconnect" } })).json()) as { integrations: { connection_status: string; last_error: string }[] };
+    expect(health.integrations[0]).toMatchObject({ connection_status: "disconnected", last_error: "token_invalidated" });
+    expect((await post("/sendseven/whatsapp-templates/x/send", {}, "e2e-fake-sendseven-token-needs-reconnect")).status).toBe(401);
+    expect(fake.state.calls().at(-1)).toMatchObject({ path: "/whatsapp-templates/x/send", status: 401 });
+    // An ordinary login is unaffected.
+    expect((await post("/sendseven/whatsapp-templates/x/send", {})).status).toBe(200);
+  });
+
+  it("a contact whose id starts e2e-open- has the 24 hour window open, and conversations are answered by id", async () => {
+    expect(await (await post("/sendseven/conversations/check-existing", { contact_id: "e2e-open-1" })).json()).toMatchObject({ has_existing_open: true, requires_template: false });
+    expect(await (await get("/sendseven/conversations/conv-1")).json()).toMatchObject({ id: "conv-1", channel_type: "whatsapp" });
+  });
+});

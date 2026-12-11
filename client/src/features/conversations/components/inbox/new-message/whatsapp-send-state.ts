@@ -18,7 +18,7 @@ export type WhatsappSendState =
 export const NO_CONTACT_MESSAGE = "This client has no messaging contact yet. Link or message them from a channel first.";
 export const NO_PHONE_MESSAGE = "This client has no phone number to message on WhatsApp.";
 export const NO_TEMPLATE_MESSAGE =
-  "This client hasn't messaged you on WhatsApp yet, so the first message has to go out as a General update template. A manager needs to choose one in Integrations.";
+  "This client hasn't messaged you on WhatsApp yet, so the first message has to go out as a General update template. A manager needs to choose one on the Messages page.";
 
 /** What the New message dialog says about a client who has no messaging contact yet. */
 export function whatsappSendState(input: WhatsappSendStateInput): WhatsappSendState {

@@ -15,6 +15,10 @@ import portalRoutes from "./routes/portal.routes";
 import { warmPool } from "./v2/config/database";
 import { startImageUpscaleWorker } from "./v2/modules/image-upscale/image-upscale.worker";
 import { startDepartureSweepScheduler } from "./v2/modules/sms/sms.cron";
+import { startQuietHoursReleaseScheduler } from "./v2/modules/auto-messages/quiet-hours/quiet-hours.cron";
+import { startScheduledMessageScheduler } from "./v2/modules/auto-messages/scheduled/scheduled-messages.cron";
+// Registers the out-of-hours automatic message at boot (the inbound hooks import it too; this makes it explicit).
+import "./v2/modules/auto-messages/out-of-hours/out-of-hours.register";
 
 const app = express();
 const httpServer = createServer(app);
@@ -117,6 +121,11 @@ app.use(createRequestLogger((line) => log(line)));
 
       // 09:00 UK departure reminder texts. OFF unless SMS_DEPARTURE_SWEEP_ENABLED=true (it texts real clients).
       startDepartureSweepScheduler(process.env, log);
+
+      // 08:00 UK release of messages held overnight by quiet hours (nothing is ever held unless an agency switched them on).
+      startQuietHoursReleaseScheduler(log);
+      // 09:00 UK quote follow-up / welcome home / birthday messages. Scheduled in production only; each agency's switches on the Messages page decide what is sent.
+      startScheduledMessageScheduler(process.env, log);
     },
   );
 })();

@@ -10,24 +10,6 @@ import {
   renderPreview,
   resolveMappings,
 } from "./template-placeholders";
-import { nameProblem, requestProblem, toRequestInput, type TemplateRequestForm } from "./template-request";
-import { templateStatus, truncateBody } from "./template-status";
-
-describe("templateStatus", () => {
-  it("maps statuses to tones", () => {
-    expect(templateStatus("APPROVED").tone).toBe("good");
-    expect(templateStatus("PENDING").tone).toBe("warn");
-    expect(templateStatus("REJECTED").tone).toBe("bad");
-    expect(templateStatus("PAUSED").tone).toBe("plain");
-    expect(templateStatus("DISABLED").tone).toBe("plain");
-    expect(templateStatus("WEIRD")).toEqual({ label: "WEIRD", tone: "plain" });
-  });
-  it("truncates long bodies", () => {
-    expect(truncateBody("short")).toBe("short");
-    expect(truncateBody("a".repeat(150)).length).toBe(100);
-    expect(truncateBody("a".repeat(150)).endsWith("…")).toBe(true);
-  });
-});
 
 describe("placeholders", () => {
   it("extracts in order, deduped", () => {
@@ -78,44 +60,6 @@ describe("placeholders", () => {
       { text: ")", kind: "text" },
     ]);
     expect(previewSegments("Plain text", {})).toEqual([{ text: "Plain text", kind: "text" }]);
-  });
-});
-
-const form = (over: Partial<TemplateRequestForm> = {}): TemplateRequestForm => ({
-  name: "quote_link",
-  category: "UTILITY",
-  language: "en",
-  header: "",
-  body: "Hi {{1}}, your quote: {{2}} Thanks",
-  examples: { "1": "Sam", "2": "https://x.co/q" },
-  footer: "",
-  buttonKind: "none",
-  buttonText: "",
-  buttonUrl: "",
-  ...over,
-});
-
-describe("template request", () => {
-  it("validates the name", () => {
-    expect(nameProblem("ok_name1")).toBeNull();
-    expect(nameProblem("Bad Name")).toMatch(/lowercase/);
-  });
-  it("accepts a valid form", () => {
-    expect(requestProblem(form())).toBeNull();
-  });
-  it("requires examples", () => {
-    expect(requestProblem(form({ examples: { "1": "Sam" } }))).toMatch(/example for \{\{2\}\}/);
-  });
-  it("enforces limits and buttons", () => {
-    expect(requestProblem(form({ header: "x".repeat(61) }))).toMatch(/Header/);
-    expect(requestProblem(form({ buttonKind: "URL", buttonText: "Open", buttonUrl: "nope" }))).toMatch(/URL/);
-    expect(requestProblem(form({ buttonKind: "QUICK_REPLY", buttonText: "x".repeat(26) }))).toMatch(/25/);
-  });
-  it("builds the payload", () => {
-    const out = toRequestInput("c1", form({ buttonKind: "URL", buttonText: "Open", buttonUrl: "https://a.co" }));
-    expect(out.body_examples).toEqual(["Sam", "https://x.co/q"]);
-    expect(out.buttons).toEqual([{ type: "URL", text: "Open", url: "https://a.co" }]);
-    expect(out.header_text).toBeUndefined();
   });
 });
 

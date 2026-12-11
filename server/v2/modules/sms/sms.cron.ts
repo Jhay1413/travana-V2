@@ -1,6 +1,7 @@
 import cron from "node-cron";
 import { smsRepository } from "./sms.repository";
 import { fireAutoTriggerForClient } from "./sms.service";
+import { autoMessagesGate } from "../auto-messages/auto-messages-gate.service";
 import {
   DEPARTURE_SWEEP_CRON,
   DEPARTURE_SWEEP_ENV_VAR,
@@ -39,9 +40,12 @@ export async function runDaysBeforeDepartureSweep(now: Date = new Date()): Promi
     const outcome = await smsRepository.runWithAdvisoryLock(DEPARTURE_SWEEP_LOCK_KEY, async (lock) => {
       const templates = await smsRepository.findAllActiveTemplatesByTrigger("days_before_departure");
       summary.templatesChecked = templates.length;
-      if (templates.length === 0) return;
+      // Days a manager switched on from the Messages page are ADDED to the SMS rows' days (never replace them); each
+      // send is still checked against its own rule or row, so this can only reach messages that are on.
+      const ruleDays = await autoMessagesGate.listRuleTargetDays();
+      if (templates.length === 0 && ruleDays.length === 0) return;
 
-      const plan = planDepartureSweep(now, templates.map((t) => t.triggerDaysBefore));
+      const plan = planDepartureSweep(now, [...templates.map((t) => t.triggerDaysBefore), ...ruleDays]);
       for (const { daysBefore, travelDate } of plan.targets) {
         const bookings = await smsRepository.findActiveBookingsByTravelDate(travelDate);
         summary.bookingsMatched += bookings.length;
@@ -66,6 +70,8 @@ export async function runDaysBeforeDepartureSweep(now: Date = new Date()): Promi
           summary.sent += result.sent;
           summary.skipped += result.skipped;
           summary.failed += result.failed;
+          // Rule-driven reminders are remembered per booking so changing the days never reminds a booking twice.
+          if (result.sent > 0 && ruleDays.includes(daysBefore)) await autoMessagesGate.recordReminderSends(row.bookingId, plan.dedupeSince);
         }
       }
     });

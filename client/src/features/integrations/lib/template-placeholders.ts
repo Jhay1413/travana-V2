@@ -53,6 +53,7 @@ const SOURCE_EXAMPLE: Record<Exclude<TemplateVariableSource, "custom">, string> 
   departure_date: "14 Jun 2027",
   portal_link: "https://…/portal/login",
   balance_due_date: "31 May 2027",
+  quote_valid_until: "21 December 2026",
 };
 
 /**

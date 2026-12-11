@@ -27,7 +27,7 @@ describe("whatsappSendState", () => {
   it("errors without a template", () => {
     const s = whatsappSendState({ ...base, templateConfigured: false });
     expect(s.kind).toBe("error");
-    expect(s.kind === "error" && s.message).toContain("A manager needs to choose one in Integrations");
+    expect(s.kind === "error" && s.message).toContain("A manager needs to choose one on the Messages page");
   });
   it("keeps the old dead end for email and SMS", () => {
     expect(whatsappSendState({ ...base, channelType: "email" })).toMatchObject({ kind: "error" });

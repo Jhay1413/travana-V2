@@ -11,6 +11,7 @@ import { MAGIC_LINK_TTL_MS, STAFF_LINK_TTL_HOURS } from "../portal/portal-auth";
 import { portalLoginTokenRepository } from "../portal/portal-login-token.repository";
 import { sendPinResetWhatsapp, type PinResetSkipReason } from "../portal/portal-pin-reset-sender";
 import { buildStaffSignInText } from "../portal/portal-pin-reset-text";
+import { quoteMessageService } from "../quote-message/quote-message.service";
 import { quoteShareService } from "../quote-share/quote-share.service";
 import type { QuoteWhatsappFallbackReason } from "../quote-share/quote-share.types";
 import { quoteWhatsappService } from "../quote-share/quote-whatsapp.service";
@@ -212,8 +213,17 @@ async function quoteBySms(ctx: Ctx, quoteId: string): Promise<StaffSendResult> {
   const guardKey = `${ctx.orgId}:${quoteId}:${ctx.client.id}:sms`;
   quoteSmsGuard.assert(guardKey, QUOTE_SMS_DUPLICATE);
   // Signed with the customer's own agency (from data), never a fixed name.
-  const org = await organizationRepository.findById(ctx.orgId);
-  const { text } = buildPublicQuoteMessage({ firstName: ctx.client.firstName, token: quote.token, companyName: org?.name ?? null });
+  // The quote's own agency, so a platform admin sending another agency's quote uses that agency's name and wording.
+  const quoteOrgId = (await quoteMessageService.orgIdForQuote(quoteId, ctx.orgId)) ?? ctx.orgId;
+  const org = await organizationRepository.findById(quoteOrgId);
+  // The agency's own wording, sign-off and link end date. null (no saved settings) = the built-in message, as before.
+  const options = await quoteMessageService.getSendOptions(quoteOrgId, ctx.userId, quoteId);
+  const { text } = buildPublicQuoteMessage({
+    firstName: ctx.client.firstName,
+    token: quote.token,
+    companyName: org?.name ?? null,
+    ...(options ? { body: options.body, signOffName: options.signOffName, details: options.details } : {}),
+  });
   const outcome = await sendTrackedSms({
     orgId: ctx.orgId,
     templateId: null,

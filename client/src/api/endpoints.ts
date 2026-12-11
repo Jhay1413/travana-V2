@@ -175,3 +175,41 @@ export const PORTAL_CONVERSATION_ENDPOINTS = {
   reopen: (id: string) => `${PORTAL_CONVERSATIONS_BASE}/${encodeURIComponent(id)}/reopen`,
   type: (id: string) => `${PORTAL_CONVERSATIONS_BASE}/${encodeURIComponent(id)}/type`,
 } as const;
+
+/** Messages page (message centre): templates, quote message, ready-made updates, automatic messages. */
+const MESSAGE_CENTRE_BASE = `${API_V2}/message-centre`;
+const MESSAGE_TEMPLATES_BASE = `${API_V2}/message-templates`;
+const QUICK_REPLIES_BASE = `${API_V2}/quick-replies`;
+const QUOTE_MESSAGE_BASE = `${API_V2}/quote-message`;
+const AUTO_MESSAGES_BASE = `${API_V2}/auto-messages`;
+export const MESSAGE_CENTRE_ENDPOINTS = {
+  overview: `${MESSAGE_CENTRE_BASE}/overview`,
+  templates: {
+    list: MESSAGE_TEMPLATES_BASE,
+    drafts: `${MESSAGE_TEMPLATES_BASE}/drafts`,
+    draft: (draftId: string) => `${MESSAGE_TEMPLATES_BASE}/drafts/${encodeURIComponent(draftId)}`,
+    submit: (draftId: string) => `${MESSAGE_TEMPLATES_BASE}/drafts/${encodeURIComponent(draftId)}/submit`,
+    sync: `${MESSAGE_TEMPLATES_BASE}/sync`,
+    liveDetails: (templateId: string) => `${MESSAGE_TEMPLATES_BASE}/live/${encodeURIComponent(templateId)}/details`,
+    live: (templateId: string) => `${MESSAGE_TEMPLATES_BASE}/live/${encodeURIComponent(templateId)}`,
+  },
+  quickReplies: {
+    list: QUICK_REPLIES_BASE,
+    available: `${QUICK_REPLIES_BASE}/available`,
+    byId: (id: string) => `${QUICK_REPLIES_BASE}/${encodeURIComponent(id)}`,
+    render: (id: string) => `${QUICK_REPLIES_BASE}/${encodeURIComponent(id)}/render`,
+  },
+  quoteMessage: {
+    settings: QUOTE_MESSAGE_BASE,
+    test: `${QUOTE_MESSAGE_BASE}/test`,
+    render: `${QUOTE_MESSAGE_BASE}/render`,
+  },
+  autoMessages: {
+    list: AUTO_MESSAGES_BASE,
+    byKey: (key: string) => `${AUTO_MESSAGES_BASE}/${encodeURIComponent(key)}`,
+    switch: (key: string) => `${AUTO_MESSAGES_BASE}/${encodeURIComponent(key)}/switch`,
+    quietHours: `${AUTO_MESSAGES_BASE}/quiet-hours`,
+    upcoming: (key: string) => `${AUTO_MESSAGES_BASE}/${encodeURIComponent(key)}/upcoming`,
+    test: (key: string) => `${AUTO_MESSAGES_BASE}/${encodeURIComponent(key)}/test`,
+  },
+} as const;
