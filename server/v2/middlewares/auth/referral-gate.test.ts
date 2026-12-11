@@ -18,7 +18,7 @@ describe("restrictReferralAgent", () => {
   });
 
   it("refuses a referral agent on deal, client, note, task, ticket, search, AI and report mounts (403)", () => {
-    for (const mount of ["transactions", "quotes", "bookings", "upsells", "enquiries", "clients", "neon-clients", "notes", "note-attachments", "client-files", "tasks", "tickets", "attachments", "replies", "search", "ai", "ai-enquiry", "opportunities", "dashboard", "favorites", "sms", "image-upscale", "conversations", "messages", "reports", "revenue", "wallet", "departures", "referrals", "referral-payouts", "a-mount-added-later"]) {
+    for (const mount of ["transactions", "quotes", "bookings", "upsells", "enquiries", "clients", "neon-clients", "notes", "note-attachments", "client-files", "tasks", "tickets", "attachments", "replies", "search", "ai", "ai-enquiry", "opportunities", "trip-explorer", "dashboard", "favorites", "sms", "image-upscale", "conversations", "messages", "reports", "revenue", "wallet", "departures", "referrals", "referral-payouts", "a-mount-added-later"]) {
       const { res, next } = run(`/api/v2/${mount}`, ["referral_agent"]);
       expect(res.status, mount).toHaveBeenCalledWith(403);
       expect(next, mount).not.toHaveBeenCalled();

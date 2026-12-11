@@ -1,5 +1,4 @@
 import type { Transaction } from "@/features/quote/types";
-import type { SortBy } from "@/features/opportunities";
 import { resolveDealTarget, type DealTarget, type DealTargetType } from "@/features/transaction";
 import { clientlessDealPath } from "@/lib/deal-links";
 import type { LiveTab } from "./live-value";
@@ -12,8 +11,11 @@ export const LIVE_TABS: Array<{ value: LiveTab; label: string }> = [
   { value: "bookings", label: "Bookings" },
 ];
 
-// How the panel's list is ordered/filtered. "newest"/"oldest" reuse the same
-// sort VALUES (and semantics) as the Opportunities list's sortByOptions, with
+// The sort values the old Opportunities list offered; this panel still uses two of them.
+type SortBy = "newest" | "oldest" | "price-high" | "price-low";
+
+// How the panel's list is ordered/filtered. "newest"/"oldest" keep the same
+// sort VALUES (and semantics) as that list, with
 // shorter labels to fit this panel's compact header — "price-high"/"price-low"
 // are excluded because this panel only ever shows a small top-N slice per
 // stage, so a true price sort isn't available without fetching (and pricing)

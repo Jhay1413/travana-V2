@@ -31,7 +31,6 @@ export { chatApi } from "@/features/chat/api/chat.api";
 export { socialPostApi } from "@/features/social/api/social-post.api";
 export { clientFileApi } from "@/features/client/api/client-file.api";
 export { userProfileApi } from "@/features/user-profile/api/user-profile.api";
-export { opportunitiesApi } from "@/features/opportunities/api/opportunities.api";
 export { searchApi } from "@/features/search/api/search.api";
 export { announcementApi } from "@/features/announcement/api/announcement.api";
 export { emailApi } from "@/features/email/api/email.api";

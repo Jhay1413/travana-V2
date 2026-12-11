@@ -34,6 +34,19 @@ export const TEAM_ENDPOINTS = {
   history: `${API_V2}/organizations/me/team-history`,
 } as const;
 
+/** Trip Explorer: every enquiry, quote and booking at its current stage (replaced Opportunities). */
+export const TRIP_EXPLORER_ENDPOINTS = {
+  items: `${API_V2}/trip-explorer/items`,
+  summary: `${API_V2}/trip-explorer/summary`,
+  board: `${API_V2}/trip-explorer/board`,
+  calendar: `${API_V2}/trip-explorer/calendar`,
+  options: `${API_V2}/trip-explorer/options`,
+  export: `${API_V2}/trip-explorer/export`,
+  views: `${API_V2}/trip-explorer/views`,
+  view: (id: string) => `${API_V2}/trip-explorer/views/${encodeURIComponent(id)}`,
+  reassign: `${API_V2}/trip-explorer/reassign`,
+} as const;
+
 /** Forwards: commission paid by tour operators 8 weeks before each departure. */
 export const FORWARDS_ENDPOINTS = {
   overview: `${API_V2}/forwards/overview`,

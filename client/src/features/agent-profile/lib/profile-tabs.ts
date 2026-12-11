@@ -36,10 +36,10 @@ export interface Breadcrumb {
   parentHref: string;
 }
 
-/** Admins arrive from the Admin Dashboard's team table; branch managers from their branch overview. */
+/** Admins arrive from the Home page's team table; branch managers from their branch overview. */
 export function breadcrumbFor(isAdmin: boolean): Breadcrumb {
   return isAdmin
-    ? { rootLabel: "Admin Dashboard", rootHref: "/agency/overview", parentLabel: "Team performance", parentHref: "/agency/overview" }
+    ? { rootLabel: "Home", rootHref: "/agency/overview", parentLabel: "Team performance", parentHref: "/agency/overview" }
     : { rootLabel: "Dashboard", rootHref: "/branch-overview", parentLabel: "Agents", parentHref: "/branch-overview" };
 }
 

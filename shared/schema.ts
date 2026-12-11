@@ -3603,3 +3603,19 @@ export const inboxNoteAuthors = pgTable("inbox_note_authors", {
 
 export type InboxNoteAuthor = typeof inboxNoteAuthors.$inferSelect;
 export type InsertInboxNoteAuthor = typeof inboxNoteAuthors.$inferInsert;
+
+// Trip Explorer saved views: the filters a user saved under a name. Private to the user (and their organisation).
+export const tripExplorerViews = pgTable("trip_explorer_views", {
+  id: uuid("id").default(sql`gen_random_uuid()`).primaryKey(),
+  orgId: uuid("org_id").notNull().references(() => organization.id, { onDelete: "cascade" }),
+  userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+  name: varchar("name", { length: 40 }).notNull(),
+  // The contract's TripFilters object (shared/trip-explorer/trip-explorer.contract.ts), validated before it is stored.
+  filters: jsonb("filters").$type<Record<string, unknown>>().notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  index("idx_trip_explorer_views_org_user").on(table.orgId, table.userId),
+]);
+
+export type TripExplorerViewRow = typeof tripExplorerViews.$inferSelect;
+export type InsertTripExplorerViewRow = typeof tripExplorerViews.$inferInsert;

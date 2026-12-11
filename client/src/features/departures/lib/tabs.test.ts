@@ -22,7 +22,7 @@ describe("departure tabs", () => {
   });
 
   it("uses the manager breadcrumb root for branch managers", () => {
-    expect(breadcrumbRoot(true)).toEqual({ label: "Admin Dashboard", href: "/agency/overview" });
+    expect(breadcrumbRoot(true)).toEqual({ label: "Home", href: "/agency/overview" });
     expect(breadcrumbRoot(false)).toEqual({ label: "Dashboard", href: "/branch-overview" });
   });
 });

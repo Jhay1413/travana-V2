@@ -8,6 +8,8 @@ import {
   Building2,
   CircleDollarSign,
   ClipboardList,
+  Compass,
+  Contact,
   CopyCheck,
   Database,
   FileText,
@@ -79,8 +81,7 @@ export function isNavItem(entry: NavItem | NavSection): entry is NavItem {
   return "path" in entry;
 }
 
-// Icon choices follow Icons.txt at the repo root. ("Summary" listed there for
-// Opportunities is not a lucide icon, so Target stays.)
+// Icon choices follow Icons.txt at the repo root.
 const AGENT_NAV: NavConfig = [
   {
     id: "main",
@@ -91,7 +92,7 @@ const AGENT_NAV: NavConfig = [
       { path: "/conversations", label: "Inbox", icon: Mail, badge: "conversations" },
       { path: "/tickets", label: "Tickets", icon: Tag, badge: "tickets" },
       { path: "/chat", label: "Live Chat", icon: MessageCircleMore },
-      { path: "/opportunities", label: "Opportunities", icon: Target },
+      { path: "/trip-explorer", label: "Trip Explorer", icon: Compass },
       { path: "/destination-guru", label: "Destination Guru", icon: TreePalm },
       { path: "/agency/tour-operators", label: "Tour Operators", icon: Handshake },
       { path: "/tools", label: "Tools", icon: Wrench },
@@ -110,7 +111,7 @@ const BRANCH_MANAGER_NAV: NavConfig = [
       { path: "/chat", label: "Live Chat", icon: MessageSquare },
       { path: "/sms-center", label: "Text", icon: MessageCircle },
       { path: "/destination-guru", label: "Destination Guru", icon: TreePalm },
-      { path: "/opportunities", label: "Opportunities", icon: Target },
+      { path: "/trip-explorer", label: "Trip Explorer", icon: Compass },
       { path: "/branch/targets", label: "Targets", icon: Target },
       { path: "/agency/tour-operators", label: "Tour Operators", icon: Handshake },
       { path: "/agency/departures", label: "Departures", icon: Plane },
@@ -201,47 +202,17 @@ const DATA_MANAGEMENT_SECTION: NavSection = {
   items: PLATFORM_DATA_MANAGEMENT_SECTION.items.flatMap((entry) => withoutPath(entry, "/settings/tour-operators")),
 };
 
+// The six everyday pages sit on top; every other admin page is grouped under "Settings".
 const ORG_ADMIN_NAV: NavConfig = [
   {
     id: "overview",
     items: [
-      { path: "/agency/overview", label: "Admin Dashboard", icon: LayoutGrid },
-      { path: "/tools", label: "Tools", icon: Wrench },
-    ],
-  },
-  {
-    id: "organisation",
-    label: "Organisation",
-    icon: Building2,
-    items: [
-      { path: "/agency/profile", label: "Profile & Branding", icon: Sparkles },
-      { path: "/agency/team", label: "Teams & Roles", icon: Users },
-      { path: "/agency/branches", label: "Branches", icon: Building2 },
-      { path: "/agency/homeworkers", label: "Homeworkers", icon: Briefcase },
-      { path: "/agency/integrations", label: "Integrations", icon: Plug },
-      { path: "/agency/messages", label: "Messages", icon: MessagesSquare },
-      { path: "/hr", label: "HR", icon: HeartHandshake },
-    ],
-  },
-  {
-    id: "sales",
-    label: "Sales",
-    icon: TrendingUp,
-    items: [
-      { path: "/agency/targets", label: "Targets", icon: Target },
-      { path: "/agency/tour-operators", label: "Tour Operators", icon: Handshake },
+      { path: "/agency/overview", label: "Home", icon: LayoutGrid },
+      { path: "/pipeline", label: "Pipeline", icon: Kanban },
+      { path: "/trip-explorer", label: "Trip Explorer", icon: Compass },
+      { path: "/clients", label: "Clients", icon: Contact },
       { path: "/agency/departures", label: "Departures", icon: Plane },
-      { path: "/agency/forwards", label: "Forwards", icon: Forward },
-      { path: "/agency/leaderboard", label: "Leader Board", icon: Trophy },
-    ],
-  },
-  {
-    id: "account-info",
-    label: "Account Info",
-    icon: CircleDollarSign,
-    items: [
-      { path: "/agency/billing", label: "Billing", icon: CircleDollarSign },
-      { path: "/agency/usage", label: "AI + Usage", icon: Gauge },
+      { path: "/agency/messages", label: "Messages", icon: MessagesSquare },
     ],
   },
   {
@@ -249,23 +220,64 @@ const ORG_ADMIN_NAV: NavConfig = [
     label: "Settings",
     icon: Settings2,
     items: [
-      { path: "/agency/templates", label: "Templates", icon: FileText },
-      { path: "/agency/texts", label: "Texts", icon: Type },
-      { path: "/agency/supplier-scrapers", label: "Supplier Scrapers", icon: Link2 },
-      { path: "/settings/client-duplicates", label: "Duplicate Clients", icon: CopyCheck },
-      { path: "/agency/audit", label: "Audit Log", icon: Activity },
+      {
+        id: "organisation",
+        label: "Organisation",
+        icon: Building2,
+        items: [
+          { path: "/agency/profile", label: "Profile & Branding", icon: Sparkles },
+          { path: "/agency/team", label: "Teams & Roles", icon: Users },
+          { path: "/agency/branches", label: "Branches", icon: Building2 },
+          { path: "/agency/homeworkers", label: "Homeworkers", icon: Briefcase },
+          { path: "/agency/integrations", label: "Integrations", icon: Plug },
+          { path: "/hr", label: "HR", icon: HeartHandshake },
+        ],
+      },
+      {
+        id: "sales",
+        label: "Sales",
+        icon: TrendingUp,
+        items: [
+          { path: "/agency/targets", label: "Targets", icon: Target },
+          { path: "/agency/tour-operators", label: "Tour Operators", icon: Handshake },
+          { path: "/agency/forwards", label: "Forwards", icon: Forward },
+          { path: "/agency/leaderboard", label: "Leader Board", icon: Trophy },
+        ],
+      },
+      {
+        id: "account-info",
+        label: "Account Info",
+        icon: CircleDollarSign,
+        items: [
+          { path: "/agency/billing", label: "Billing", icon: CircleDollarSign },
+          { path: "/agency/usage", label: "AI + Usage", icon: Gauge },
+        ],
+      },
+      {
+        id: "general",
+        label: "General",
+        icon: Settings2,
+        items: [
+          { path: "/agency/templates", label: "Templates", icon: FileText },
+          { path: "/agency/texts", label: "Texts", icon: Type },
+          { path: "/agency/supplier-scrapers", label: "Supplier Scrapers", icon: Link2 },
+          { path: "/settings/client-duplicates", label: "Duplicate Clients", icon: CopyCheck },
+          { path: "/agency/audit", label: "Audit Log", icon: Activity },
+        ],
+      },
+      {
+        id: "ai-assistant",
+        label: "AI Assistant",
+        icon: Bot,
+        items: [
+          { path: "/settings/bot", label: "Bot Settings", icon: Bot },
+          { path: "/settings/knowledge-base", label: "Knowledge Base", icon: BookOpen },
+        ],
+      },
+      DATA_MANAGEMENT_SECTION,
+      { path: "/tools", label: "Tools", icon: Wrench },
     ],
   },
-  {
-    id: "ai-assistant",
-    label: "AI Assistant",
-    icon: Bot,
-    items: [
-      { path: "/settings/bot", label: "Bot Settings", icon: Bot },
-      { path: "/settings/knowledge-base", label: "Knowledge Base", icon: BookOpen },
-    ],
-  },
-  DATA_MANAGEMENT_SECTION,
 ];
 
 const PLATFORM_ADMIN_NAV: NavConfig = [

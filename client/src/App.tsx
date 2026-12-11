@@ -79,7 +79,7 @@ const SmsCenterPage = lazy(() => import("@/pages/sms-center"));
 const HrPage = lazy(() => import("@/pages/hr"));
 const HrV2Page = lazy(() => import("@/pages/hr-v2"));
 const BranchTargetsPage = lazy(() => import("@/pages/branch-targets"));
-const OpportunitiesPage = lazy(() => import("@/pages/opportunities"));
+const TripExplorerPage = lazy(() => import("@/pages/trip-explorer"));
 const MyProfilePage = lazy(() => import("@/pages/my-profile"));
 const FeedbackPage = lazy(() => import("@/pages/feedback"));
 const ForgotPasswordPage = lazy(() => import("@/pages/forgot-password"));
@@ -260,7 +260,9 @@ function AuthenticatedRouter() {
         <RoleRoute path="/clients/:clientId/enquiries/:enquiryId" allow={CLIENT_VIEW_ROLES} component={LegacyEnquiryRoute} />
         <RoleRoute path="/enquiries/:enquiryId" allow={CLIENT_VIEW_ROLES} component={LegacyEnquiryRoute} />
         <RoleRoute path="/pipeline" allow={STAFF_ROLES} component={PipelinePage} />
-        <RoleRoute path="/opportunities" allow={STAFF_ROLES} component={OpportunitiesPage} />
+        <RoleRoute path="/trip-explorer" allow={STAFF_ROLES} component={TripExplorerPage} />
+        {/* Trip Explorer replaced the Opportunities page; old bookmarks land on it. */}
+        <Route path="/opportunities">{() => <Redirect to="/trip-explorer" />}</Route>
         <RoleRoute path="/my-profile" allow={STAFF_ROLES} component={MyProfilePage} />
         <RoleRoute path="/chat" allow={STAFF_ROLES} component={ChatPage} />
         <RoleRoute path="/my-statement" allow={["homeworker"]} component={MyStatementPage} />

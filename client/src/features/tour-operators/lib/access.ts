@@ -10,7 +10,7 @@ export function operatorAccess(orgRole: OrgRole | null | undefined): { canWrite:
 
 /** The breadcrumb root for each role. */
 export function breadcrumbFor(orgRole: OrgRole | null | undefined): { label: string; href: string } {
-  if (orgRole === "org_admin" || orgRole === "platform_admin") return { label: "Admin Dashboard", href: "/agency/overview" };
+  if (orgRole === "org_admin" || orgRole === "platform_admin") return { label: "Home", href: "/agency/overview" };
   if (orgRole === "branch_manager") return { label: "Dashboard", href: "/branch-overview" };
   return { label: "Home", href: "/agent-overview" };
 }
