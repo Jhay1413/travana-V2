@@ -159,10 +159,10 @@ export function BotSettingsPage() {
                   </div>
                   {/* The connection itself is org-level config, not an AI setting. */}
                   <a
-                    href="/agency/messaging"
+                    href="/agency/integrations"
                     className="mt-1 inline-block text-xs text-black/45 underline-offset-2 hover:underline dark:text-white/45"
                   >
-                    Real-time messaging: {autoReply.webhookConnected ? "on" : "off"} — manage in Organisation → Messaging
+                    Real-time messaging: {autoReply.webhookConnected ? "on" : "off"} — manage in Organisation → Integrations
                   </a>
                 </div>
                 <Switch

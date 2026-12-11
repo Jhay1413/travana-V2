@@ -44,7 +44,6 @@ export { useBranches, useBranch, branchKeys } from "@/features/organization/api/
 export { usePlans, planKeys } from "@/features/organization/api/use-plan-queries";
 export { usePendingInvites, useInviteByToken, inviteKeys } from "@/features/invite/api/use-invite-queries";
 export { useHrEmployees, useHrEmployee, useHrReminders, useMyHrRecord, hrKeys } from "@/features/hr/api/use-hr-queries";
-export { useOpportunityEnquiries, useOpportunityQuotes, useOpportunityBookings, useOpportunityAgents, opportunitiesKeys } from "@/features/opportunities/api/use-opportunities-queries";
 export { useSmsTemplates, smsKeys } from "@/features/sms/api/use-sms-queries";
 export {
   useAdminOrgs,

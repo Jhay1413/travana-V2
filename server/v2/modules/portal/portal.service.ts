@@ -9,6 +9,7 @@ import { quotePublicRepository } from '../quote/quote-public.repository';
 import { quotePublicService } from '../quote/quote-public.service';
 import { bridgePortalMessageToChat } from '../../../services/portal-chat-bridge';
 import { portalInboxService } from '../portal-inbox/portal-inbox.service';
+import { onPortalInbound } from '../auto-messages/out-of-hours/out-of-hours.hook';
 import { portalRepository } from './portal.repository';
 import { buildInterestMessages, stripDealInterestMarker } from './portal-interest-text';
 import { portalQuotesService } from './portal-quotes.service';
@@ -43,6 +44,8 @@ async function afterCustomerMessageSaved(
   } catch (err) {
     console.error(`[portal] message from client ${clientId} was saved but not copied to Live Chat:`, err);
   }
+  // Out-of-hours reply (off unless a manager switched it on). Guarded: it never throws into this flow.
+  await onPortalInbound(clientId);
 }
 
 /** Identical taps running at this moment (a double tap): the second takes the first's answer. */

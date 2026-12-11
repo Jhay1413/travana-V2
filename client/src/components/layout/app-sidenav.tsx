@@ -12,6 +12,7 @@ import { cn } from "@/lib/utils";
 import { useRole, useRoles } from "@/hooks/use-role";
 import { useCurrentUser, useUnreadNotifications } from "@/hooks/queries";
 import { getNavForRoles, NAV_BY_ROLE, isNavItem, type NavBadgeKey, type NavItem, type NavSection } from "@/config/nav";
+import { ancestorChain, buildSectionParentMap, collectLeafItems, findActiveSectionId, isActive } from "@/components/layout/nav-active-section";
 import { ADMIN_MENU_ROLES, useMenuMode } from "@/components/layout/menu-mode-context";
 import { useTicketsByUser, countMyActiveTickets } from "@/features/tickets";
 // Imported from the module rather than the feature barrel on purpose: the
@@ -51,22 +52,6 @@ function useSidebarCollapsed() {
     });
   }, []);
   return [collapsed, toggle] as const;
-}
-
-function isActive(currentPath: string, currentSearch: string, itemPath: string): boolean {
-  const [path, query] = itemPath.split("?");
-  if (query) {
-    const itemParams = new URLSearchParams(query);
-    const currentParams = new URLSearchParams(currentSearch);
-    let match = true;
-    itemParams.forEach((v, k) => {
-      if (currentParams.get(k) !== v) match = false;
-    });
-    if (!match) return false;
-    return currentPath === (path || "/");
-  }
-  if (itemPath === "/") return currentPath === "/" && !currentSearch;
-  return currentPath === itemPath || currentPath.startsWith(itemPath + "/");
 }
 
 function ItemRow({ item, active, collapsed, count = 0 }: { item: NavItem; active: boolean; collapsed: boolean; count?: number }) {
@@ -161,18 +146,6 @@ function railItems(sections: NavSection[]): NavItem[] {
   return sections[0] ? collectUnlabelledLeaves(sections[0].items) : [];
 }
 
-function collectLeafItems(entries: Array<NavItem | NavSection>): NavItem[] {
-  const leaves: NavItem[] = [];
-  for (const entry of entries) {
-    if (isNavItem(entry)) {
-      leaves.push(entry);
-    } else {
-      leaves.push(...collectLeafItems(entry.items));
-    }
-  }
-  return leaves;
-}
-
 function collectLabelledSectionIds(entries: Array<NavItem | NavSection>): string[] {
   const ids: string[] = [];
   for (const entry of entries) {
@@ -181,54 +154,6 @@ function collectLabelledSectionIds(entries: Array<NavItem | NavSection>): string
     ids.push(...collectLabelledSectionIds(entry.items));
   }
   return ids;
-}
-
-// The labelled section whose items contain the current route (for accordion default).
-function findActiveSectionId(
-  entries: Array<NavItem | NavSection>,
-  currentPath: string,
-  currentSearch: string,
-): string | null {
-  for (const entry of entries) {
-    if (isNavItem(entry)) continue;
-    if (entry.label) {
-      const leaves = collectLeafItems(entry.items);
-      if (leaves.some((it) => isActive(currentPath, currentSearch, it.path))) return entry.id;
-    }
-    const nested = findActiveSectionId(entry.items, currentPath, currentSearch);
-    if (nested) return nested;
-  }
-  return null;
-}
-
-// Map each labelled section id -> its nearest labelled-section ancestor (or null
-// for top level). Used so the accordion only collapses same-level siblings,
-// never a parent. Unlabelled sections are transparent (don't change parentage).
-function buildSectionParentMap(
-  entries: Array<NavItem | NavSection>,
-  parent: string | null = null,
-  map: Map<string, string | null> = new Map(),
-): Map<string, string | null> {
-  for (const entry of entries) {
-    if (isNavItem(entry)) continue;
-    if (entry.label) {
-      map.set(entry.id, parent);
-      buildSectionParentMap(entry.items, entry.id, map);
-    } else {
-      buildSectionParentMap(entry.items, parent, map);
-    }
-  }
-  return map;
-}
-
-function ancestorChain(id: string, parentMap: Map<string, string | null>): string[] {
-  const chain: string[] = [];
-  let cur: string | null = id;
-  while (cur) {
-    chain.push(cur);
-    cur = parentMap.get(cur) ?? null;
-  }
-  return chain;
 }
 
 function badgeCountFor(item: NavItem, badgeCounts: Partial<Record<NavBadgeKey, number>>): number {

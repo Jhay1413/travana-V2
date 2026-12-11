@@ -48,7 +48,7 @@ describe("referral agents are default-denied on every authenticated mount", () =
     expect(source).toMatch(/const auth = \[isAuthenticated, orgBranchScope, restrictReferralAgent\]/);
   });
 
-  for (const path of ["/transactions", "/quotes", "/bookings", "/upsells", "/enquiries", "/clients", "/neon-clients", "/notes", "/tasks", "/tickets", "/search", "/ai", "/opportunities", "/dashboard", "/favorites", "/sms", "/image-upscale", "/client-files", "/note-attachments"]) {
+  for (const path of ["/transactions", "/quotes", "/bookings", "/upsells", "/enquiries", "/clients", "/neon-clients", "/notes", "/tasks", "/tickets", "/search", "/ai", "/opportunities", "/trip-explorer", "/dashboard", "/favorites", "/sms", "/image-upscale", "/client-files", "/note-attachments"]) {
     it(`${path} sits behind the auth stack (and so the referral gate)`, () => {
       expect(mountLine(path)).toContain("...auth");
     });

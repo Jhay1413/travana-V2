@@ -15,6 +15,8 @@ vi.mock("./customer-messaging.repository", () => {
     },
   };
 });
+// No Messages-page rule: the SMS rows decide, exactly as before the page existed (precedence has its own test).
+vi.mock("../auto-messages/auto-messages-gate.service", () => ({ autoMessagesGate: { ruleVerdict: async () => "legacy" } }));
 vi.mock("../sms/sms.repository", () => ({ smsRepository: { isBookingFullyPaid: vi.fn() } }));
 vi.mock("../sms/sms.service", () => ({
   normalisePhone: (raw: string | null | undefined) => {
@@ -31,7 +33,7 @@ vi.mock("../sms/sms.service", () => ({
 }));
 vi.mock("../whatsapp-templates/whatsapp-settings.service", () => ({ whatsappSettingsService: { getPurposeTemplates: vi.fn() } }));
 vi.mock("../conversation-integration/conversation-integration.service", () => ({ conversationIntegrationService: { resolveConfig: vi.fn() } }));
-vi.mock("../channels/channels.service", () => ({ channelsService: { listChannels: vi.fn() } }));
+vi.mock("../channels/channels.service", () => ({ channelsService: { listChannels: vi.fn(), channelHealth: vi.fn() } }));
 vi.mock("../usage/usage.service", () => ({ usageService: { recordSendsevenSend: vi.fn() } }));
 vi.mock("../whatsapp-templates/whatsapp-templates.repository", () => ({ whatsappTemplatesRepository: { send: vi.fn() } }));
 vi.mock("../organization/organization.repository", () => ({ organizationRepository: { findById: vi.fn() } }));
@@ -240,6 +242,33 @@ describe("sendAutoWhatsapp: every reason it sends nothing", () => {
     vi.mocked(channelsService.listChannels).mockResolvedValue([{ id: "ig", channel_type: "instagram", is_active: true, is_verified: true }]);
     expect(await sendAutoWhatsapp(input())).toMatchObject({ status: "skipped", reason: "no_channel" });
     expectNothingSent();
+  });
+
+  it("needs_reconnect: the chosen number was disconnected, so no provider call is made", async () => {
+    vi.mocked(channelsService.channelHealth).mockResolvedValue({
+      has_errors: true,
+      error_count: 1,
+      integrations: [{ id: "ch1", name: "Main", channel_type: "whatsapp", integration_type: null, connection_status: "disconnected", last_error: "token_invalidated", last_error_at: null, email_address: null }],
+    });
+    expect(await sendAutoWhatsapp(input())).toMatchObject({ status: "skipped", reason: "needs_reconnect", templateName: "booking_ok" });
+    expect(repo.reserveSend).not.toHaveBeenCalled();
+    expectNothingSent();
+  });
+
+  it("a healthy number sends as normal", async () => {
+    vi.mocked(channelsService.channelHealth).mockResolvedValue({
+      has_errors: false,
+      error_count: 0,
+      integrations: [{ id: "ch1", name: "Main", channel_type: "whatsapp", integration_type: null, connection_status: "connected", last_error: null, last_error_at: null, email_address: null }],
+    });
+    expect(await sendAutoWhatsapp(input())).toMatchObject({ status: "sent" });
+    expect(sendTpl).toHaveBeenCalledTimes(1);
+  });
+
+  it("a health report that cannot be read does not stop the message: it is attempted as before", async () => {
+    vi.mocked(channelsService.channelHealth).mockRejectedValue(new AppError("down", 502));
+    expect(await sendAutoWhatsapp(input())).toMatchObject({ status: "sent" });
+    expect(sendTpl).toHaveBeenCalledTimes(1);
   });
 
   it("send_failed: the provider rejects the template", async () => {

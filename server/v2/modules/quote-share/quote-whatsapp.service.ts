@@ -9,6 +9,7 @@ import type { SsMessage } from "../messages/messages.types";
 import { neonClientService } from "../neon-client/neon-client.service";
 import { organizationRepository } from "../organization/organization.repository";
 import { buildPublicQuoteMessage, normalisePhone, resolveQuoteToken } from "../sms/sms.service";
+import { quoteMessageService } from "../quote-message/quote-message.service";
 import { quoteShareService } from "./quote-share.service";
 import { createRecentSendGuard } from "../../utils/recent-send-guard";
 import {
@@ -54,6 +55,8 @@ interface TemplateSendContext {
   clientFirstName: string | null | undefined;
   clientPhone: string | null | undefined;
   quoteUrl: string;
+  /** When the link stops opening, formatted; null when the agency has no saved settings (the link never ends). */
+  quoteValidUntil: string | null;
   /** Linked SendSeven contact; null when the client is unlinked and the send goes by phone number. */
   contactId: string | null;
   channelId: string;
@@ -76,6 +79,7 @@ async function sendViaTemplate(ctx: TemplateSendContext): Promise<SendQuoteWhats
     userId: ctx.userId,
     clientFirstName: ctx.clientFirstName,
     quoteUrl: ctx.quoteUrl,
+    quoteValidUntil: ctx.quoteValidUntil,
   });
   let res: SendTemplateResponse;
   try {
@@ -117,8 +121,17 @@ export const quoteWhatsappService = {
     const quote = (await resolveQuoteToken(clientId, quoteId)) as { id: string; token: string };
 
     // The message is signed with the customer's own agency (from data), never a fixed name.
-    const companyName = scope.orgId ? (await organizationRepository.findById(scope.orgId))?.name ?? null : null;
-    const { text, quoteUrl } = buildPublicQuoteMessage({ firstName: client.firstName, token: quote.token, companyName });
+    // A platform admin sending another agency's quote uses the quote's own agency, not their own.
+    const quoteOrgId = await quoteMessageService.orgIdForQuote(quoteId, scope.orgId ?? null);
+    const companyName = quoteOrgId ? (await organizationRepository.findById(quoteOrgId))?.name ?? null : null;
+    // The agency's own wording, sign-off and link end date. null (no saved settings) = the built-in message, as before.
+    const options = quoteOrgId ? await quoteMessageService.getSendOptions(quoteOrgId, userId, quoteId) : null;
+    const { text, quoteUrl } = buildPublicQuoteMessage({
+      firstName: client.firstName,
+      token: quote.token,
+      companyName,
+      ...(options ? { body: options.body, signOffName: options.signOffName, details: options.details } : {}),
+    });
     const fallback = (reason: QuoteWhatsappFallbackReason, detail?: string): SendQuoteWhatsappResult => ({
       status: "fallback",
       reason,
@@ -147,6 +160,7 @@ export const quoteWhatsappService = {
       clientFirstName: client.firstName,
       clientPhone: client.phoneNumber,
       quoteUrl,
+      quoteValidUntil: options?.details.validUntil ?? null,
       contactId: link.contactId,
       channelId: channel.id,
       conversationId,

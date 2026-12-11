@@ -10,7 +10,7 @@ import {
   transaction, resorts, destination, country, room_type,
   lodges, park, user, clientTable,
   quoteViewsTable, quoteCustomerActionsTable, destinationGuruTable,
-  notifications, organization,
+  notifications, organization, quoteLinkExpiry,
 } from "@shared/schema";
 import type { QuoteView, InsertQuoteView, QuoteCustomerAction, InsertQuoteCustomerAction } from "@shared/schema";
 
@@ -28,7 +28,7 @@ import { eq, desc, sql, and, inArray, or, ilike } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { buildTransactionScopeConds, type ScopeOrTrusted } from "../../utils/scope-conditions";
 import { fetchExtrasTotalMaps } from "../transaction/extras-total.repository";
-import { isUndefinedColumn, isValueTooLong } from "../../utils/pg-errors";
+import { isUndefinedColumn, isUndefinedTableError, isValueTooLong } from "../../utils/pg-errors";
 import { LEGACY_QUOTE_TOKEN_LENGTH, mintQuoteToken } from "../../utils/quote-token";
 // The portal's visibility rule and live-booking rule, imported so the public link can never drift from them.
 import { customerVisibleQuoteWhere, dealIsBooked } from "../portal/portal-quotes.repository";
@@ -481,13 +481,45 @@ export const quotePublicRepository = {
     }
   },
 
-  async updateSentInfo(quoteId: string, sentVia: string) {
-    const [existing] = await db.select({ sentAt: quote.quote_sent_at }).from(quote).where(eq(quote.id, quoteId)).limit(1);
-    const updates: Record<string, any> = { quote_sent_via: sentVia };
+  /** When the link stops opening; null when never set. A database without the table yet answers null (never ends). */
+  async findLinkValidUntil(quoteId: string): Promise<Date | null> {
+    try {
+      const [row] = await db.select({ validUntil: quoteLinkExpiry.validUntil }).from(quoteLinkExpiry).where(eq(quoteLinkExpiry.quoteId, quoteId)).limit(1);
+      return row?.validUntil ?? null;
+    } catch (err) {
+      if (isUndefinedTableError(err)) return null;
+      throw err;
+    }
+  },
+
+  /**
+   * Stamps how the quote was sent. `linkValidUntil` is only passed once the agency has saved its quote-message
+   * settings. The end date is written only when this is the quote's FIRST send, or when the quote already has an end
+   * date (then it is renewed); a quote first sent earlier with no end date keeps a never-ending link on re-send, so an
+   * older message carrying the same link never starts to end. A missing table never affects the send.
+   */
+  async updateSentInfo(quoteId: string, sentVia: string, linkValidUntil?: Date) {
+    const [existing] = await db
+      .select({ sentAt: quote.quote_sent_at, orgId: transaction.org_id })
+      .from(quote)
+      .leftJoin(transaction, eq(quote.transaction_id, transaction.id))
+      .where(eq(quote.id, quoteId))
+      .limit(1);
+    const updates: { quote_sent_via: string; quote_sent_at?: Date } = { quote_sent_via: sentVia };
     if (!existing?.sentAt) {
       updates.quote_sent_at = new Date();
     }
     await db.update(quote).set(updates).where(eq(quote.id, quoteId));
+    if (!linkValidUntil || !existing?.orgId) return;
+    try {
+      if (existing.sentAt && !(await this.findLinkValidUntil(quoteId))) return;
+      await db
+        .insert(quoteLinkExpiry)
+        .values({ quoteId, orgId: existing.orgId, validUntil: linkValidUntil, updatedAt: new Date() })
+        .onConflictDoUpdate({ target: quoteLinkExpiry.quoteId, set: { validUntil: linkValidUntil, updatedAt: new Date() } });
+    } catch (err) {
+      if (!isUndefinedTableError(err)) throw err;
+    }
   },
 
   /**
@@ -540,7 +572,8 @@ export const quotePublicRepository = {
       .leftJoin(organization, eq(transaction.org_id, organization.id))
       .where(eq(quote.id, quoteId))
       .limit(1);
-    return row ?? null;
+    if (!row) return null;
+    return { ...row, linkValidUntil: await this.findLinkValidUntil(quoteId) };
   },
 
   /**

@@ -5,7 +5,7 @@ import type { WhatsappTemplateVariableSource } from "@shared/schema";
 // Each kind says which placeholder sources it allows; the update kind also
 // requires exactly one placeholder to carry the agent's message.
 
-export const QUOTE_TEMPLATE_SOURCES = ["client_first_name", "agent_name", "agency_name", "quote_link", "custom"] as const satisfies readonly WhatsappTemplateVariableSource[];
+export const QUOTE_TEMPLATE_SOURCES = ["client_first_name", "agent_name", "agency_name", "quote_link", "quote_valid_until", "custom"] as const satisfies readonly WhatsappTemplateVariableSource[];
 export const UPDATE_TEMPLATE_SOURCES = ["client_first_name", "agent_name", "agency_name", "message", "custom"] as const satisfies readonly WhatsappTemplateVariableSource[];
 
 interface TemplateSettingsOptions {

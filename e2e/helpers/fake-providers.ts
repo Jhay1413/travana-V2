@@ -6,6 +6,9 @@
  *  - SendSeven (WhatsApp, the workspace API):
  *      GET  /sendseven/channels, /channels/types, /channels/health
  *      GET  /sendseven/whatsapp-templates
+ *      POST /sendseven/whatsapp-templates                   (create: the template starts PENDING, like Meta's review)
+ *      POST /sendseven/whatsapp-templates/sync              (a no-op that answers the counts)
+ *      DELETE /sendseven/whatsapp-templates/:id
  *      POST /sendseven/whatsapp-templates/:name/send        (a template send)
  *      POST /sendseven/conversations/check-existing         (is there an open chat / is the 24h window open)
  *      POST /sendseven/messages                             (a plain text message)
@@ -26,6 +29,13 @@ import { FAKE_CONNEXA_EMAIL, FAKE_CONNEXA_PASSWORD } from "./safety-guard";
 export { FAKE_CONNEXA_EMAIL, FAKE_CONNEXA_PASSWORD, FAKE_PROVIDERS_PORT, FAKE_PROVIDERS_URL };
 /** The SendSeven token written (encrypted) into a spec's integration row. */
 export const FAKE_SENDSEVEN_TOKEN = "e2e-fake-sendseven-token";
+/**
+ * A second token the fake treats as "WhatsApp needs reconnecting": channel health flags the number as disconnected
+ * (token_invalidated). It is decided per token, so one agency can look dropped without touching any other spec's agency.
+ */
+export const FAKE_RECONNECT_TOKEN = "e2e-fake-sendseven-token-needs-reconnect";
+/** A SendSeven contact id with this prefix has an open 24 hour window on the fake (see the check-existing answer). */
+export const FAKE_OPEN_WINDOW_CONTACT_PREFIX = "e2e-open-";
 
 export interface RecordedCall {
   seq: number;
@@ -37,6 +47,8 @@ export interface RecordedCall {
   body: unknown;
   /** The Bearer token the caller presented. */
   token: string | null;
+  /** The HTTP status the fake answered with (set once it has answered). */
+  status?: number;
 }
 
 export interface FakeChannel {
@@ -59,6 +71,8 @@ export interface FakeTemplate {
   footer_text: string | null;
   buttons: null;
   status: string;
+  /** What Meta said when it rejected the template (the server reads rejected_reason). */
+  rejected_reason?: string | null;
   quality_score: null;
   parameter_format: "positional";
   last_synced_at: null;
@@ -139,6 +153,10 @@ export function createFakeProvidersState() {
       calls.push({ ...call, seq });
       return seq;
     },
+    setStatus(n: number, status: number): void {
+      const c = calls.find((x) => x.seq === n);
+      if (c) c.status = status;
+    },
   };
 }
 export type FakeProvidersState = ReturnType<typeof createFakeProvidersState>;
@@ -146,10 +164,20 @@ export type FakeProvidersState = ReturnType<typeof createFakeProvidersState>;
 type Reply = { status: number; body: unknown };
 const ok = (body: unknown): Reply => ({ status: 200, body });
 
-/** Answers one request. Exported for the unit test. */
+/** Answers one request and notes the answer on the recorded call. Exported for the unit test. */
 export function answer(state: FakeProvidersState, call: Omit<RecordedCall, "seq">): Reply {
-  const cfg = state.config();
   const n = state.record(call);
+  const reply = route(state, call, n);
+  state.setStatus(n, reply.status);
+  return reply;
+}
+
+function route(state: FakeProvidersState, call: Omit<RecordedCall, "seq">, n: number): Reply {
+  const cfg = state.config();
+  // A SendSeven workspace whose WhatsApp login was invalidated refuses every send, like the real one does.
+  if (call.provider === "sendseven" && call.token === FAKE_RECONNECT_TOKEN && call.method === "POST") {
+    return { status: 401, body: { detail: "token_invalidated" } };
+  }
 
   if (call.provider === "connexa") {
     if (!cfg.connexaArmed) return { status: 401, body: { error: "fake provider is not armed" } };
@@ -164,7 +192,58 @@ export function answer(state: FakeProvidersState, call: Omit<RecordedCall, "seq"
   if (call.method === "GET" && call.path === "/channels/types") {
     return ok({ available: ["whatsapp"], coming_soon: [], all_types: [{ value: "whatsapp", display_name: "WhatsApp", is_available: true }] });
   }
-  if (call.method === "GET" && call.path === "/channels/health") return ok({ has_errors: false, error_count: 0, integrations: [] });
+  if (call.method === "GET" && call.path === "/channels/health") {
+    if (call.token === FAKE_RECONNECT_TOKEN) {
+      const integrations = cfg.channels.map((c) => ({
+        id: c.id,
+        name: c.name ?? c.id,
+        channel_type: c.channel_type,
+        integration_type: null,
+        connection_status: "disconnected",
+        last_error: "token_invalidated",
+        last_error_at: null,
+        email_address: null,
+      }));
+      return ok({ has_errors: true, error_count: integrations.length, integrations });
+    }
+    return ok({ has_errors: false, error_count: 0, integrations: [] });
+  }
+  if (call.method === "POST" && call.path === "/whatsapp-templates") {
+    const b = (call.body ?? {}) as {
+      channel_id?: string;
+      name?: string;
+      category?: string;
+      language?: string;
+      components?: { type: string; text?: string }[];
+    };
+    if (!b.name) return { status: 422, body: { detail: "name is required" } };
+    const parts = b.components ?? [];
+    const header = parts.find((c) => c.type === "HEADER");
+    const body = parts.find((c) => c.type === "BODY");
+    const footer = parts.find((c) => c.type === "FOOTER");
+    const channelId = b.channel_id ?? FAKE_WHATSAPP_CHANNEL.id;
+    if (cfg.templates.some((t) => t.name === b.name && t.channel_id === channelId)) {
+      return ok({ success: false, error: "A template with this name already exists", error_code: 2388024 });
+    }
+    const created = fakeTemplate(b.name, body?.text ?? "", {
+      channel_id: channelId,
+      language: b.language ?? "en",
+      category: b.category ?? "UTILITY",
+      header_type: header ? "TEXT" : null,
+      header_text: header?.text ?? null,
+      footer_text: footer?.text ?? null,
+      status: "PENDING",
+    });
+    state.configure({ templates: [...cfg.templates, created] });
+    return ok({ success: true, id: created.id, template_id: `meta-${created.id}`, status: "PENDING", error: null });
+  }
+  if (call.method === "POST" && call.path === "/whatsapp-templates/sync") return ok({ synced: cfg.templates.length, added: 0, updated: 0, removed: 0, errors: [] });
+  const del = /^\/whatsapp-templates\/([^/]+)$/.exec(call.path);
+  if (call.method === "DELETE" && del) {
+    const id = decodeURIComponent(del[1]);
+    state.configure({ templates: cfg.templates.filter((t) => t.id !== id) });
+    return ok({ success: true });
+  }
   if (call.method === "GET" && call.path === "/whatsapp-templates") {
     const channelId = call.query.channel_id;
     const templates = cfg.templates.filter((t) => !channelId || t.channel_id === channelId);
@@ -178,7 +257,37 @@ export function answer(state: FakeProvidersState, call: Omit<RecordedCall, "seq"
     }
     return ok({ success: true, message_id: `fake-wa-${n}`, external_id: `wamid.fake${n}`, conversation_id: `fake-conv-${n}`, error: null, error_code: null, error_details: null });
   }
-  if (call.method === "POST" && call.path === "/conversations/check-existing") return ok({ has_existing_open: false, existing_open_conversation_id: null, requires_template: true });
+  if (call.method === "POST" && call.path === "/conversations/check-existing") {
+    // A contact whose id starts with "e2e-open-" has the 24 hour window open (a plain text goes out, not a template).
+    const contactId = (call.body as { contact_id?: string } | null)?.contact_id ?? "";
+    if (contactId.startsWith(FAKE_OPEN_WINDOW_CONTACT_PREFIX)) {
+      return ok({ has_existing_open: true, existing_open_conversation_id: `fake-open-conv-${contactId}`, requires_template: false, window_status: { in_window: true, requires_template: false } });
+    }
+    return ok({ has_existing_open: false, existing_open_conversation_id: null, requires_template: true });
+  }
+  const conv = /^\/conversations\/([^/]+)$/.exec(call.path);
+  if (call.method === "GET" && conv) {
+    const id = decodeURIComponent(conv[1]);
+    return ok({
+      id,
+      tenant_id: "fake-tenant",
+      channel_id: FAKE_WHATSAPP_CHANNEL.id,
+      channel_type: "whatsapp",
+      status: "open",
+      contact_id: `contact-of-${id}`,
+      created_at: "2026-01-01T00:00:00Z",
+      updated_at: "2026-01-01T00:00:00Z",
+    });
+  }
+  if (call.method === "GET" && call.path === "/messages") {
+    // Outbound messages the fake already took for this conversation (so "someone already answered" can be read back).
+    const conversationId = call.query.conversation_id;
+    const items = state
+      .calls()
+      .filter((c) => c.provider === "sendseven" && c.method === "POST" && c.path === "/messages" && (c.body as { conversation_id?: string } | null)?.conversation_id === conversationId)
+      .map((c) => ({ id: `fake-msg-${c.seq}`, conversation_id: conversationId, direction: "outbound", created_at: new Date().toISOString(), meta: (c.body as { meta?: unknown }).meta ?? null }));
+    return ok({ items, pagination: { total: items.length, page: 1, page_size: 50, total_pages: 1, has_next: false, has_prev: false } });
+  }
   if (call.method === "POST" && call.path === "/messages") return ok({ id: `fake-msg-${n}`, status: "sent", error_message: null });
   return { status: 404, body: { detail: `unknown fake sendseven path ${call.method} ${call.path}` } };
 }
@@ -221,6 +330,22 @@ export async function startFakeProviders(port: number = FAKE_PROVIDERS_PORT): Pr
     if (url.pathname === "/__control/calls" && req.method === "GET") return send(res, ok(state.calls()));
     if (url.pathname === "/__control/reset" && req.method === "POST") {
       state.reset();
+      return send(res, ok({ ok: true }));
+    }
+    if (url.pathname === "/__control/template-status" && req.method === "POST") {
+      const b = (body ?? {}) as { name?: string; status?: string; reason?: string | null };
+      const cfg = state.config();
+      if (!cfg.templates.some((t) => t.name === b.name)) return send(res, { status: 404, body: { error: `no fake template called ${String(b.name)}` } });
+      state.configure({
+        templates: cfg.templates.map((t) => (t.name === b.name ? { ...t, status: b.status ?? t.status, rejected_reason: b.reason ?? null, updated_at: new Date().toISOString() } : t)),
+      });
+      return send(res, ok({ ok: true }));
+    }
+    if (url.pathname === "/__control/add-template" && req.method === "POST") {
+      const b = (body ?? {}) as { name?: string; bodyText?: string; status?: string };
+      if (!b.name) return send(res, { status: 400, body: { error: "name is required" } });
+      const cfg = state.config();
+      state.configure({ templates: [...cfg.templates.filter((t) => t.name !== b.name), fakeTemplate(b.name, b.bodyText ?? "Hello {{1}}", { status: b.status ?? "APPROVED" })] });
       return send(res, ok({ ok: true }));
     }
     if (url.pathname === "/__control/config" && req.method === "POST") {
@@ -273,6 +398,16 @@ export const fakeProviders = {
   reset: () => control<{ ok: true }>("/reset", { method: "POST" }),
   configure: (patch: Partial<FakeConfig>) =>
     control<FakeConfig>("/config", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(patch) }),
+  /** Sets one template's status as Meta would (APPROVED, REJECTED with a reason, PAUSED, DISABLED, PENDING). Found by name. */
+  setTemplateStatus: (name: string, status: "APPROVED" | "REJECTED" | "PAUSED" | "DISABLED" | "PENDING", reason: string | null = null) =>
+    control<{ ok: true }>("/template-status", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, status, reason }) }),
+  /** Adds a template the way an older template written outside Travana would exist at Meta (default APPROVED). */
+  addTemplate: (name: string, bodyText: string, status: string = "APPROVED") =>
+    control<{ ok: true }>("/add-template", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, bodyText, status }) }),
+  /** The templates the fake holds right now (every agency shares them, so use unique names). */
+  async templates(): Promise<FakeTemplate[]> {
+    return (await fakeProviders.configure({})).templates;
+  },
   /** Connexa accepts logins and messages (an SMS can now be "sent" to the fake). */
   armConnexa: () => fakeProviders.configure({ connexaArmed: true }),
   calls: () => control<RecordedCall[]>("/calls"),
@@ -290,6 +425,13 @@ export const fakeProviders = {
     return (await fakeProviders.calls())
       .map((c) => ({ c, m: /^\/whatsapp-templates\/([^/]+)\/send$/.exec(c.path) }))
       .filter((x) => x.c.provider === "sendseven" && x.c.method === "POST" && x.m)
+      .map((x) => ({ templateName: decodeURIComponent((x.m as RegExpExecArray)[1]), body: x.c.body as TemplateSend["body"] }));
+  },
+  /** Template sends the fake ACCEPTED (an invalidated login is refused, see FAKE_RECONNECT_TOKEN). */
+  async deliveredTemplateSends(): Promise<TemplateSend[]> {
+    return (await fakeProviders.calls())
+      .map((c) => ({ c, m: /^\/whatsapp-templates\/([^/]+)\/send$/.exec(c.path) }))
+      .filter((x) => x.c.provider === "sendseven" && x.c.method === "POST" && x.m && x.c.status === 200)
       .map((x) => ({ templateName: decodeURIComponent((x.m as RegExpExecArray)[1]), body: x.c.body as TemplateSend["body"] }));
   },
   /** Every plain WhatsApp text message the fake received. */

@@ -19,6 +19,7 @@ import {
   buildQuoteUrl,
   buildMagicLoginQuoteUrl,
 } from './sms.service';
+import { autoMessagesGate } from '../auto-messages/auto-messages-gate.service';
 import { withAgencySignature } from '../customer-messaging/customer-messaging.seeds';
 import {
   platformAdminCreditsRepository,
@@ -274,6 +275,16 @@ export const smsController = {
     const { orgId: _ignored, ...patch } = req.body ?? {};
     const row = await smsRepository.updateTemplate(req.params.id as string, orgId, patch);
     if (!row) throw new AppError('Template not found', 404);
+    // Keep an existing Messages-page rule in step, so switching a text message off here also stops WhatsApp.
+    if (orgId && (isAutoTrigger(existing?.autoTrigger) || isAutoTrigger(row.autoTrigger)) && ('active' in patch || 'triggerDaysBefore' in patch)) {
+      await autoMessagesGate.syncRulesFromSmsRows({
+        orgId,
+        userId: getUserId(req) ?? null,
+        touched: [existing, row].filter((r): r is NonNullable<typeof r> => Boolean(r)),
+        activeChanged: 'active' in patch,
+        daysChangedOnRowId: 'triggerDaysBefore' in patch ? row.id : undefined,
+      });
+    }
     return successResponse(res, row, 'Template updated');
   }),
 

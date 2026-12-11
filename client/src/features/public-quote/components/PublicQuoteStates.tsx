@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { Eyebrow, PortalButton, PortalHero, PortalSection, SplitHeading, portalButtonClass, type PortalBranding } from "@/features/portal";
 import type { PublicQuoteBlock } from "@/features/quote/api/use-quote-public-queries";
-import { telHref } from "../lib/public-quote";
+import { ENDED_MESSAGE, ENDED_TITLE, blockedVariant, telHref } from "../lib/public-quote";
 import { PublicQuoteShell } from "./PublicQuoteShell";
 
 /** A plain navy hero, the agency's mark above it (from the shell) and the message in the middle of it. */
@@ -18,7 +18,37 @@ function MessageHero({ testId, children }: { testId: string; children: ReactNode
 /** A quote that cannot be opened by its link: says nothing about why, or about what the quote was. */
 export function PublicQuoteBlocked({ block, branding, staffPreview = false }: { block: PublicQuoteBlock; branding: PortalBranding; staffPreview?: boolean }) {
   const { agency } = block;
-  if (block.code === "BOOKED") {
+  const variant = blockedVariant(block.code);
+  if (variant === "ended") {
+    return (
+      <PublicQuoteShell branding={branding} staffPreview={staffPreview}>
+        <MessageHero testId="blocked-quote-ended">
+          <h1 className="portal-serif w-full text-[40px] font-light leading-[1.08] text-white [overflow-wrap:anywhere]" data-testid="text-blocked-title">
+            {ENDED_TITLE}
+          </h1>
+          <p className="text-[15px] leading-[1.7] text-white/[0.82]" data-testid="text-blocked-contact">
+            {ENDED_MESSAGE}
+          </p>
+          {agency.name && (
+            <p className="text-[15px] leading-[1.7] text-white/[0.82]" data-testid="text-blocked-agency">
+              {agency.name}
+            </p>
+          )}
+          {agency.phone && (
+            <a href={telHref(agency.phone)} className={portalButtonClass("light", "mt-1")} data-testid="link-blocked-phone">
+              {agency.phone}
+            </a>
+          )}
+          {agency.email && (
+            <a href={`mailto:${agency.email}`} className="text-[15px] leading-[1.7] text-white/[0.82] underline" data-testid="link-blocked-email">
+              {agency.email}
+            </a>
+          )}
+        </MessageHero>
+      </PublicQuoteShell>
+    );
+  }
+  if (variant === "booked") {
     return (
       <PublicQuoteShell branding={branding} staffPreview={staffPreview}>
         <MessageHero testId="blocked-quote-booked">

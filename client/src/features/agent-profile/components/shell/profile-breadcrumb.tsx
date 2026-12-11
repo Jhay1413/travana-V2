@@ -4,7 +4,7 @@ import { breadcrumbFor } from "../../lib/profile-tabs";
 
 const LINK = "font-medium text-social-navy hover:underline";
 
-/** "Admin Dashboard > Team performance > Tina" (branch managers: "Dashboard > Agents > Tina"). */
+/** "Home > Team performance > Tina" (branch managers: "Dashboard > Agents > Tina"). */
 export function ProfileBreadcrumb({ isAdmin, name }: { isAdmin: boolean; name: string }) {
   const b = breadcrumbFor(isAdmin);
   return (

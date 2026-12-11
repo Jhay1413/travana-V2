@@ -51,6 +51,10 @@ describe("quoteTemplateSettingsBody", () => {
   it("rejects the message source", () => {
     expect(parse({ ...base, variables: { "1": { source: "message" } } }).success).toBe(false);
   });
+
+  it("accepts quote_valid_until", () => {
+    expect(parse({ ...base, templateName: "quote_ready", variables: { "1": { source: "quote_valid_until" } } }).success).toBe(true);
+  });
 });
 
 describe("pinResetTemplateSettingsBody", () => {

@@ -29,9 +29,9 @@ export function tabCounts(rows: DepartureRow[]): TabCounts {
   };
 }
 
-/** Branch managers' dashboard is "Dashboard" at /branch-overview; admins' is "Admin Dashboard". */
+/** Branch managers' dashboard is "Dashboard" at /branch-overview; admins' is "Home". */
 export function breadcrumbRoot(isAdmin: boolean): { label: string; href: string } {
-  return isAdmin ? { label: "Admin Dashboard", href: "/agency/overview" } : { label: "Dashboard", href: "/branch-overview" };
+  return isAdmin ? { label: "Home", href: "/agency/overview" } : { label: "Dashboard", href: "/branch-overview" };
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

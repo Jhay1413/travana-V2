@@ -17,12 +17,14 @@ import {
   type PortalConversationRow,
   type PortalInboxListParams,
   type PortalMessageDto,
+  PORTAL_AUTOMATIC_SENDER,
   type PortalMessagesPageDto,
   type PortalStatePatch,
 } from "./portal-inbox.types";
 
 const NOT_FOUND = "Conversation not found";
 const DAY_MS = 24 * 60 * 60 * 1000;
+const AUTOMATIC_SENDER = PORTAL_AUTOMATIC_SENDER;
 
 // Staff-side service for customer portal chats shown in the Inbox. Every method takes the caller's org and reads/writes
 // only through the client's org (see the repository): another agency's "portal:<id>" is a 404, and a caller with no org
@@ -159,6 +161,29 @@ export const portalInboxService = {
       console.error("[portal-inbox] reply saved but the conversation state was not updated:", err);
     }
     return toMessageDto(saved, row.clientId, clientDisplayName(row));
+  },
+
+  /**
+   * An automatic reply (the out-of-hours message): the same portal_messages row and customer push as a staff reply, but
+   * written by no user, so there is no assignee, no Live Chat copy and no read/answered change: the conversation stays
+   * open and unread for staff, who still owe the customer an answer. Throws when the row cannot be saved.
+   */
+  async replyAutomatic(orgId: string, clientId: string, text: string): Promise<void> {
+    const body = text.trim();
+    if (!orgId || !body) throw new AppError("Message text required", 400);
+    const row = await repo.findOne(orgId, clientId);
+    if (!row) throw new AppError(NOT_FOUND, 404);
+    await repo.insertAgentMessage(clientId, null, AUTOMATIC_SENDER, body);
+    try {
+      await pushNotificationService.sendToClient(clientId, {
+        title: `Message from ${AUTOMATIC_SENDER}`,
+        body: body.length > 120 ? body.slice(0, 117) + "..." : body,
+        url: "/portal/messages",
+      });
+    } catch (err) {
+      console.error("[portal-inbox] customer push failed (automatic reply was saved):", err);
+    }
+    publish(orgId, "message.sent", clientId);
   },
 
   markRead(orgId: string, conversationId: string): Promise<PortalConversationDto> {

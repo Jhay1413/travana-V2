@@ -11,6 +11,65 @@ function allPaths(role: Parameters<typeof getNavForRole>[0]): string[] {
   return walk(getNavForRole(role).flatMap((s) => s.items));
 }
 
+const OLD_ADMIN_PATHS = [
+  "/agency/overview", "/tools",
+  "/agency/profile", "/agency/team", "/agency/branches", "/agency/homeworkers", "/agency/integrations", "/agency/messages", "/hr",
+  "/agency/targets", "/agency/tour-operators", "/agency/departures", "/agency/forwards", "/agency/leaderboard",
+  "/agency/billing", "/agency/usage",
+  "/agency/templates", "/agency/texts", "/agency/supplier-scrapers", "/settings/client-duplicates", "/agency/audit",
+  "/settings/bot", "/settings/knowledge-base",
+  // Data Management (the global tour operator catalogue, /settings/tour-operators, is platform-admin only).
+  "/settings/countries", "/settings/destinations", "/settings/resorts", "/settings/airports",
+  "/settings/accommodation-list", "/settings/accommodation-types", "/settings/board-basis", "/settings/room-types", "/settings/package-types",
+  "/settings/parks", "/settings/lodges", "/settings/cottages",
+  "/settings/cruise-lines", "/settings/cruise-ships", "/settings/cruise-itineraries", "/settings/cruise-voyages", "/settings/cruise-extras",
+  "/settings/tags", "/settings/deletion-codes",
+];
+
+describe("admin menu (Trip Explorer layout)", () => {
+  const admin = getNavForRole("org_admin");
+  const topLevel = admin[0]?.items.filter(isNavItem).map((i) => i.path);
+
+  it("puts the six everyday pages on top, in order", () => {
+    expect(admin[0]?.label).toBeUndefined();
+    expect(topLevel).toEqual(["/agency/overview", "/pipeline", "/trip-explorer", "/clients", "/agency/departures", "/agency/messages"]);
+    expect(admin[0]?.items.filter(isNavItem)[0]?.label).toBe("Home");
+  });
+
+  it("keeps every old admin path exactly once and adds the three new ones", () => {
+    const all = allPaths("org_admin");
+    for (const path of [...OLD_ADMIN_PATHS, "/pipeline", "/trip-explorer", "/clients"]) {
+      expect(all.filter((p) => p === path), path).toHaveLength(1);
+    }
+    expect(all).not.toContain("/opportunities");
+  });
+
+  it("groups everything else under one labelled Settings section", () => {
+    expect(admin).toHaveLength(2);
+    expect(admin[1]?.label).toBe("Settings");
+    const settingsPaths = (admin[1]?.items ?? []).flatMap((e) => (isNavItem(e) ? [e.path] : []));
+    expect(settingsPaths).toEqual(["/tools"]);
+  });
+
+  it("has no duplicate section ids", () => {
+    const ids: string[] = [];
+    const walk = (entries: Array<NavItem | NavSection>) => entries.forEach((e) => { if (!isNavItem(e)) { ids.push(e.id); walk(e.items); } });
+    walk(admin);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+});
+
+describe("trip explorer nav", () => {
+  it.each(["agent", "homeworker", "branch_manager", "org_admin"] as const)("is offered to %s instead of Opportunities", (role) => {
+    expect(allPaths(role)).toContain("/trip-explorer");
+    expect(allPaths(role)).not.toContain("/opportunities");
+  });
+
+  it.each(["referral_agent", "social_media_manager", "platform_admin"] as const)("is not offered to %s", (role) => {
+    expect(allPaths(role)).not.toContain("/trip-explorer");
+  });
+});
+
 describe("homeworkers admin nav", () => {
   it("is offered to org_admin", () => {
     expect(allPaths("org_admin")).toContain("/agency/homeworkers");

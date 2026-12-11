@@ -10,6 +10,10 @@ vi.mock("./sms.repository", () => ({
   },
 }));
 vi.mock("./sms.service", () => ({ fireAutoTriggerForClient: vi.fn() }));
+// No Messages-page rules: the sweep uses the SMS rows only (the rules have their own tests).
+vi.mock("../auto-messages/auto-messages-gate.service", () => ({
+  autoMessagesGate: { listRuleTargetDays: async () => [], recordReminderSends: async () => undefined, ruleVerdict: async () => "legacy" },
+}));
 
 import { runDaysBeforeDepartureSweep, startDepartureSweepScheduler, DEPARTURE_SWEEP_LOCK_KEY } from "./sms.cron";
 import { smsRepository as repo } from "./sms.repository";

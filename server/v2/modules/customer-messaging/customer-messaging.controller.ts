@@ -33,7 +33,7 @@ export const customerMessagingController = {
   setSwitch: asyncHandler(async (req: Request, res: Response) => {
     const purpose = req.params.purpose as AutoMessagePurpose;
     const { active } = req.body as { active: boolean };
-    return successResponse(res, await customerMessagingService.setSwitch(requireOrgId(req), purpose, active), "Message type updated");
+    return successResponse(res, await customerMessagingService.setSwitch(requireOrgId(req), purpose, active, getUserId(req)), "Message type updated");
   }),
 
   // GET /api/v2/customer-messaging/readiness

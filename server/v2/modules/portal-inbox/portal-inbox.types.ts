@@ -15,6 +15,12 @@ export type PortalListStatus = "open" | "snoozed" | "done";
 /** A snooze this far away (or further) is the Inbox's way of saying "Done" (see client row-status isDoneSnooze). */
 export const DONE_SNOOZE_DAYS = 300;
 
+/**
+ * The name on an automatic reply (the out-of-hours message). Such a row is an agent row written by no user (agent_id null)
+ * under this name; it counts as neither "staff answered" nor "Done" in the Inbox. The customer sees it like any reply.
+ */
+export const PORTAL_AUTOMATIC_SENDER = "Your Travel Agent";
+
 export const DEFAULT_PAGE_SIZE = 30;
 export const MAX_PAGE_SIZE = 100;
 export const DEFAULT_MESSAGE_PAGE_SIZE = 50;

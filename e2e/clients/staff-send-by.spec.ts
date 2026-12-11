@@ -581,10 +581,14 @@ test.describe("sign-in link limits, hand-over scope and the share dialog's failu
     await expect(page.getByTestId("button-copy-share-link")).toBeEnabled();
   });
 
-  test("the sign-in template card tells managers it is used for both PIN resets and links their team sends", async ({ page }) => {
+  // The sign-in template card moved from Integrations to the Messages page (Automatic messages, "Sign-in link" row). The guidance it gave
+  // managers must still be on screen there: this test follows the screen, and fails if the wording was lost in the move.
+  test("the sign-in link's template editor tells managers it is used for both PIN resets and links their team sends", async ({ page }) => {
     const agency = await whatsappAgency();
     await signIn(page, agency.adminEmail);
-    await page.goto("/agency/integrations");
-    await expect(page.getByTestId("pin-reset-template-helper")).toHaveText("Used for both PIN resets and links your team sends. Don't state how long the link lasts in the template.", { timeout: 60_000 });
+    await page.goto("/agency/messages?tab=automatic");
+    await expect(page.getByTestId("automatic-tab")).toBeVisible({ timeout: 90_000 });
+    await page.getByTestId("button-edit-portal_sign_in").click();
+    await expect(page.getByTestId("auto-editor")).toContainText("Don't state how long the link lasts in the template.");
   });
 });

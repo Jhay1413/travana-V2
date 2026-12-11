@@ -9,7 +9,11 @@ export const AUTO_CHANNELS = ["whatsapp", "sms"] as const satisfies readonly Aut
 export const AUTO_PURPOSES = ["booking_confirmation", "portal_ready", "balance_reminder", "departure_reminder"] as const satisfies readonly AutoMessagePurpose[];
 
 /** Every purpose that appears in the log: the four above, the sign-in link, and the quote link a staff member sends. */
-export type MessagePurpose = AutoMessagePurpose | "portal_sign_in" | "quote_link";
+export type MessagePurpose = AutoMessagePurpose | "portal_sign_in" | "quote_link" | ScheduledPurpose;
+
+/** The Messages-page messages sent by the daily scheduled sweep (auto-messages/scheduled). They carry their template on the agency's rule, not in purpose_templates. */
+export const SCHEDULED_PURPOSES = ["quote_follow_up", "welcome_home", "birthday"] as const;
+export type ScheduledPurpose = (typeof SCHEDULED_PURPOSES)[number];
 
 export type SkipReason =
   | "org_suspended"
@@ -39,7 +43,11 @@ export type SkipReason =
   // A staff-sent WhatsApp the system could not deliver: the agent was handed a wa.me button (we cannot know whether they pressed send).
   | "staff_fallback"
   // The site address is not configured, so a link cannot be built.
-  | "no_public_url";
+  | "no_public_url"
+  // Quiet hours (21:00-08:00 UK) are on: the automatic message was written to deferred_customer_messages to go at 08:00.
+  | "held_quiet_hours"
+  // The chosen WhatsApp number was disconnected by Meta and needs reconnecting: no send is attempted.
+  | "needs_reconnect";
 
 /** What the departure sweep / event handlers know about the message being sent. */
 export interface DispatchContext {
@@ -60,6 +68,8 @@ export interface DispatchInput {
   channel?: AutoChannel;
   triggerSource: string;
   actorId?: string | null;
+  /** Set ONLY by the quiet-hours release job when it re-dispatches a held message: skips the quiet-hours check and nothing else. */
+  bypassQuietHours?: boolean;
 }
 
 /** Message counts for callers that report them (the departure sweep). */

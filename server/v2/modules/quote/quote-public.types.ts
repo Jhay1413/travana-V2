@@ -7,7 +7,7 @@ export type PublicShareMethod = (typeof PUBLIC_SHARE_METHODS)[number];
 /** Dates reach the page exactly as stored: the page reads the date parts itself, so nothing is re-parsed here. */
 export type DateValue = string | Date | null;
 
-export type QuoteBlockCode = "BOOKED" | "UNAVAILABLE";
+export type QuoteBlockCode = "BOOKED" | "UNAVAILABLE" | "ENDED";
 
 /**
  * The agency as the public quote page shows it: allowlisted field by field from the same sources (and URL-safety checks)
@@ -31,6 +31,8 @@ export interface QuoteAccessRow {
   /** The deal's client is soft-deleted (false when the deal has no client). */
   clientDeleted: boolean;
   dateExpiry: Date | string | null;
+  /** When the link stops opening (quote_link_valid_until). Absent or null = the link never ends. */
+  linkValidUntil?: Date | string | null;
   agencyName: string | null;
   agencyLogoUrl: string | null;
   agencySettings: unknown;
@@ -51,6 +53,7 @@ export interface QuoteBlockBody {
 export const BLOCK_MESSAGES: Record<QuoteBlockCode, string> = {
   BOOKED: "This holiday has been booked.",
   UNAVAILABLE: "This quote is no longer available.",
+  ENDED: "This link has ended. Please contact the agency for an up-to-date quote.",
 };
 
 /** Thrown by the service for a quote the public link must not open; the controller answers 410 with `body`. */

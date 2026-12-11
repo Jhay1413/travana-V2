@@ -52,8 +52,8 @@ describe("profile tabs", () => {
     expect(tabPath("a b", "training")).toBe("/agents/a%20b/training");
   });
 
-  it("sends admins to the Admin Dashboard and managers to their branch overview", () => {
-    expect(breadcrumbFor(true)).toMatchObject({ rootLabel: "Admin Dashboard", parentLabel: "Team performance", rootHref: "/agency/overview" });
+  it("sends admins to Home and managers to their branch overview", () => {
+    expect(breadcrumbFor(true)).toMatchObject({ rootLabel: "Home", parentLabel: "Team performance", rootHref: "/agency/overview" });
     expect(breadcrumbFor(false)).toMatchObject({ rootLabel: "Dashboard", parentLabel: "Agents", rootHref: "/branch-overview", parentHref: "/branch-overview" });
   });
 

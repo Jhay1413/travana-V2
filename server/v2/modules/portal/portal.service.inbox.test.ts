@@ -16,6 +16,7 @@ vi.mock("../quote/quote-public.repository", () => ({ quotePublicRepository: {} }
 vi.mock("../quote/quote-public.service", () => ({ quotePublicService: {} }));
 vi.mock("../../../services/portal-chat-bridge", () => ({ bridgePortalMessageToChat: vi.fn() }));
 vi.mock("../portal-inbox/portal-inbox.service", () => ({ portalInboxService: { recordCustomerMessage: vi.fn() } }));
+vi.mock("../auto-messages/out-of-hours/out-of-hours.hook", () => ({ onPortalInbound: vi.fn() }));
 vi.mock("../referral/referral.service", () => ({}));
 vi.mock("../referral/referral-payout.service", () => ({}));
 vi.mock("../referral/referral-withdrawal.service", () => ({}));
@@ -27,6 +28,7 @@ import { portalService } from "./portal.service";
 import { portalRepository } from "./portal.repository";
 import { bridgePortalMessageToChat } from "../../../services/portal-chat-bridge";
 import { portalInboxService } from "../portal-inbox/portal-inbox.service";
+import { onPortalInbound } from "../auto-messages/out-of-hours/out-of-hours.hook";
 
 const repo = vi.mocked(portalRepository);
 const inbox = vi.mocked(portalInboxService);
@@ -112,5 +114,23 @@ describe("a failing step never loses or blocks the message, and is logged as an 
     await expect(portalService.sendMessage("c1", "Hello")).rejects.toThrow("save failed");
     expect(inbox.recordCustomerMessage).not.toHaveBeenCalled();
     expect(bridge).not.toHaveBeenCalled();
+  });
+});
+
+describe('out-of-hours hook', () => {
+  it('is called once, with the client, AFTER the message is saved and shown in the Inbox', async () => {
+    const order: string[] = [];
+    repo.insertClientPortalMessage.mockImplementation(async () => void order.push('saved'));
+    inbox.recordCustomerMessage.mockImplementation(async () => void order.push('inbox'));
+    vi.mocked(onPortalInbound).mockImplementation(async () => void order.push('hook'));
+    await portalService.sendMessage('c1', 'hello');
+    expect(order).toEqual(['saved', 'inbox', 'hook']);
+    expect(onPortalInbound).toHaveBeenCalledWith('c1');
+  });
+
+  it('a failing Inbox step does not stop the hook', async () => {
+    inbox.recordCustomerMessage.mockRejectedValue(new Error('x'));
+    await portalService.sendMessage('c1', 'hello');
+    expect(onPortalInbound).toHaveBeenCalledTimes(1);
   });
 });

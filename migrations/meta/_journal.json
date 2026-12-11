@@ -540,6 +540,13 @@
       "when": 1796798642023,
       "tag": "0076_soft_malcolm_colcord",
       "breakpoints": true
+    },
+    {
+      "idx": 77,
+      "version": "7",
+      "when": 1796890731679,
+      "tag": "0077_military_fenris",
+      "breakpoints": true
     }
   ]
 }

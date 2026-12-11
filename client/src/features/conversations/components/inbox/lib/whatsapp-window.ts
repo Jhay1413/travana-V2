@@ -90,7 +90,7 @@ export function updateModeNote(w: WhatsappWindow | undefined, now: Date): string
 }
 
 export function blockedModeNote(firstName: string): string {
-  return `WhatsApp's 24-hour window has closed. A manager needs to choose a General update template in Integrations before you can message ${firstName}.`;
+  return `WhatsApp's 24-hour window has closed. A manager needs to choose a General update template on the Messages page before you can message ${firstName}.`;
 }
 
 export const UPDATE_MAX_CHARS = 700;

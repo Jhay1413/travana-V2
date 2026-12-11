@@ -177,7 +177,12 @@ test.describe("page layout", () => {
     });
     await page.goto("/agency/overview");
     const link = page.getByTestId("nav-forwards");
-    if (!(await link.isVisible())) await page.getByTestId("nav-section-sales").click();
+    // Sales sits inside the Settings group of the admin menu: open Settings first, then Sales.
+    if (!(await link.isVisible())) {
+      const sales = page.getByTestId("nav-section-sales");
+      if (!(await sales.isVisible())) await page.getByTestId("nav-section-settings").click();
+      await sales.click();
+    }
     await expect(link).toBeVisible();
     await expect(link).toHaveAttribute("href", "/agency/forwards");
     await link.click();

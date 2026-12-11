@@ -9,6 +9,7 @@ import { realtimeService } from "../../realtime/realtime.service";
 import { neonClientService } from "../neon-client/neon-client.service";
 import { conversationStateRepository } from "./conversation-state.repository";
 import { systemScope } from "./identity.service";
+import { onSendSevenInbound } from "../auto-messages/out-of-hours/out-of-hours.hook";
 import { scheduleInboundReply } from "./reply-debounce.service";
 import { replyWorker } from "./reply-worker.service";
 import { sendsevenWebhookRepository } from "./sendseven-webhook.repository";
@@ -267,7 +268,8 @@ export const sendsevenWebhookService = {
 
     // A human agent replied (outbound and NOT one of ours) → they own it now.
     if (event.type === "message.sent" && m?.direction === "outbound") {
-      const metaOurs = (m.meta as { source?: string } | null | undefined)?.source === "travana-ai";
+      const metaSource = (m.meta as { source?: string } | null | undefined)?.source;
+      const metaOurs = metaSource === "travana-ai" || metaSource === "travana-auto";
       const ours = metaOurs || (m.id ? await sendsevenWebhookRepository.isOurMessage(m.id) : false);
       if (!ours && conversationId) {
         publishRealtime(orgId, { type: "message.sent", conversationId });
@@ -329,6 +331,8 @@ export const sendsevenWebhookService = {
           await replyWorker.handleInbound(orgId, event);
         }
       }
+      // Out-of-hours reply (off unless a manager switched it on). Guarded: it never throws into the webhook flow.
+      await onSendSevenInbound(orgId, event);
     }
   },
 

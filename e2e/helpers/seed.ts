@@ -535,7 +535,16 @@ export async function seedLegacyBooking(input: {
 }
 
 /** Tables that would hold a per-agency messaging login or token. The suite must never put a row in any of them. */
-export const MESSAGING_CONFIG_TABLES = ["sendseven_integrations", "org_whatsapp_settings", "email_accounts", "facebook_pages"] as const;
+export const MESSAGING_CONFIG_TABLES = [
+  "sendseven_integrations",
+  "org_whatsapp_settings",
+  "email_accounts",
+  "facebook_pages",
+  // The Messages page (a spec that writes these empties them in afterAll through disconnectAll).
+  "org_message_settings",
+  "auto_message_rules",
+  "whatsapp_template_drafts",
+] as const;
 
 export async function countMessagingConfigRows(): Promise<Record<string, number>> {
   const out: Record<string, number> = {};

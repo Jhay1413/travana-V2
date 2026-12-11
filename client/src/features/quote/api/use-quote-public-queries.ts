@@ -101,7 +101,7 @@ export interface AgencyContact {
   address: string | null;
 }
 
-export type PublicQuoteBlockCode = "BOOKED" | "UNAVAILABLE";
+export type PublicQuoteBlockCode = "BOOKED" | "UNAVAILABLE" | "ENDED";
 
 /** The 410 the server answers for a quote the public link must not open: nothing about the quote itself. */
 export interface PublicQuoteBlock {
@@ -132,7 +132,7 @@ type PreviewResponse = PublicQuoteData & { previewBlock: PublicQuoteBlockCode | 
 function isBlockBody(value: unknown): value is PublicQuoteBlock {
   if (typeof value !== "object" || value === null) return false;
   const { code } = value as { code?: unknown };
-  return code === "BOOKED" || code === "UNAVAILABLE";
+  return code === "BOOKED" || code === "UNAVAILABLE" || code === "ENDED";
 }
 
 async function fetchPreview(token: string): Promise<PublicQuoteResult | null> {

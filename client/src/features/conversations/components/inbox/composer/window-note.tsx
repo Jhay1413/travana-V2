@@ -50,8 +50,8 @@ export function WindowNote({ mode, window, firstName }: WindowNoteProps) {
           {hasAnyRole(MANAGER_ROLES) && (
             <>
               {" "}
-              <Link href="/agency/integrations" className="font-semibold underline">
-                Open Integrations
+              <Link href="/agency/messages?tab=updates" className="font-semibold underline">
+                Open Messages
               </Link>
             </>
           )}

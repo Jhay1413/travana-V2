@@ -113,7 +113,7 @@ describe("access", () => {
   });
 
   it("picks the breadcrumb root per role", () => {
-    expect(breadcrumbFor("org_admin")).toEqual({ label: "Admin Dashboard", href: "/agency/overview" });
+    expect(breadcrumbFor("org_admin")).toEqual({ label: "Home", href: "/agency/overview" });
     expect(breadcrumbFor("branch_manager")).toEqual({ label: "Dashboard", href: "/branch-overview" });
     expect(breadcrumbFor("agent")).toEqual({ label: "Home", href: "/agent-overview" });
   });

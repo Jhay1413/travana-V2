@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { PublicQuoteData } from "@/features/quote/api/use-quote-public-queries";
-import { agencyToBranding, buildPublicJourney, formatTotal, interestConfirmation, interestedHref, placeLine, publicDetails, publicPhotos, quoteTitle, returnDay, starLine, telHref } from "./public-quote";
+import { ENDED_MESSAGE, ENDED_TITLE, blockedVariant, agencyToBranding, buildPublicJourney, formatTotal, interestConfirmation, interestedHref, placeLine, publicDetails, publicPhotos, quoteTitle, returnDay, starLine, telHref } from "./public-quote";
 
 const quote = (over: Partial<PublicQuoteData> = {}): PublicQuoteData => ({
   title: "Hotel Playa Azul Majorca",
@@ -130,5 +130,18 @@ describe("public quote helpers", () => {
     expect(new Set(photos.map((p) => p.id)).size).toBe(2);
     expect(lead).toBe("https://img.example/b.jpg");
     expect(publicPhotos([]).lead).toBeUndefined();
+  });
+});
+
+describe("blockedVariant", () => {
+  it("maps each block code to its screen", () => {
+    expect(blockedVariant("BOOKED")).toBe("booked");
+    expect(blockedVariant("ENDED")).toBe("ended");
+    expect(blockedVariant("UNAVAILABLE")).toBe("unavailable");
+  });
+
+  it("has the ended wording", () => {
+    expect(ENDED_TITLE).toBe("This link has ended");
+    expect(ENDED_MESSAGE).toBe("Please contact us for an up-to-date quote.");
   });
 });

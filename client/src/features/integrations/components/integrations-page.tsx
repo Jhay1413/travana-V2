@@ -6,20 +6,19 @@ import { useRoles } from "@/hooks/use-role";
 import { useToast } from "@/hooks/use-toast";
 import { useChannelHealth, useChannelWorkspaceStatus } from "../api/use-channels-extra";
 import { connectableTypes } from "../lib/channel-status";
-import { connectedWhatsappChannels } from "../lib/whatsapp-channels";
 import { useRefreshOnReturn } from "../state/use-refresh-on-return";
 import { useConnectFlow } from "../state/use-connect-flow";
-import { AutoMessagesSection } from "./auto-messages-section";
 import { ChannelsSection } from "./channels-section";
 import { CARD } from "./classes";
 import { DelegateDialog } from "./delegate-dialog";
 import { HealthBanner } from "./health-banner";
 import { IntegrationsHead } from "./integrations-head";
-import { WhatsappSection } from "./whatsapp-section";
+import { MessagesMovedCard } from "./messages-moved-card";
+import { RealtimeCard } from "./realtime-card";
 
 const WRITE_ROLES: OrgRole[] = ["org_admin", "branch_manager", "platform_admin"];
 
-/** /agency/integrations: connect, review and disconnect the org's messaging channels; manage WhatsApp templates. */
+/** /agency/integrations: connect, review and disconnect the org's messaging channels and the real-time switch. */
 export function IntegrationsPage() {
   const { hasAnyRole } = useRoles();
   const { toast } = useToast();
@@ -36,7 +35,6 @@ export function IntegrationsPage() {
 
   const [delegateType, setDelegateType] = useState<string | null>(null);
   const [removingId, setRemovingId] = useState<string | null>(null);
-  const waChannels = useMemo(() => connectedWhatsappChannels(channels.data, health.data), [channels.data, health.data]);
   const connectable = useMemo(() => connectableTypes(types.data), [types.data]);
 
   const disconnect = async (channel: SsChannel) => {
@@ -82,8 +80,8 @@ export function IntegrationsPage() {
             onDisconnect={(c) => void disconnect(c)}
             onClearLink={flow.clearLink}
           />
-          {waChannels.length > 0 && <WhatsappSection channels={waChannels} canWrite={canWrite} />}
-          {canWrite && <AutoMessagesSection channels={waChannels} />}
+          {canWrite && <MessagesMovedCard />}
+          <RealtimeCard />
           <DelegateDialog channelType={delegateType} onClose={() => setDelegateType(null)} />
         </>
       )}

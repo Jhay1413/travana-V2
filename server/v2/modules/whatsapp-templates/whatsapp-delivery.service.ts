@@ -91,6 +91,8 @@ export interface VariableContext {
   userId?: string | null;
   clientFirstName: string | null | undefined;
   quoteUrl?: string;
+  /** When the quote link stops opening, already formatted ("21 December 2026"). Absent when the link never ends. */
+  quoteValidUntil?: string | null;
   /** The customer's one-time portal sign-in link (portal PIN reset only). */
   signInLink?: string;
   message?: string;
@@ -141,6 +143,9 @@ export async function resolveVariableValues(
         // Validators keep sign_in_link out of every other template kind, so a missing link is a bug.
         if (!ctx.signInLink) throw new AppError("Sign-in link is not available for this send", 500);
         values[key] = ctx.signInLink;
+        break;
+      case "quote_valid_until":
+        values[key] = nonEmpty(ctx.quoteValidUntil, "the date on your quote");
         break;
       case "destination":
         values[key] = nonEmpty(ctx.destination, "your holiday");

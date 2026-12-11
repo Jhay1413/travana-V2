@@ -11,11 +11,13 @@ vi.mock("../platform-admin/platform-admin-credits.repository", () => ({ platform
 vi.mock("../portal/portal-auth", () => ({ DEFAULT_PORTAL_PIN: "0000", MAGIC_LINK_TTL_MS: 1 }));
 vi.mock("../portal/portal-login-token.repository", () => ({ portalLoginTokenRepository: {} }));
 vi.mock("../neon-client/neon-client.repository", () => ({ neonClientRepository: {} }));
+vi.mock("../auto-messages/auto-messages-gate.service", () => ({ autoMessagesGate: { syncRulesFromSmsRows: vi.fn() } }));
 vi.mock("../user/user.repository", () => ({ userRepository: { findById: vi.fn() } }));
 
 import { smsController as c } from "./sms.controller";
 import { smsRepository as repo } from "./sms.repository";
 import { userRepository } from "../user/user.repository";
+import { autoMessagesGate } from "../auto-messages/auto-messages-gate.service";
 
 type Roles = string[];
 function req(roles: Roles, over: { body?: unknown; params?: Record<string, string>; legacyRole?: string } = {}) {
@@ -128,5 +130,32 @@ describe("automatic-trigger templates are the on/off switch of customer messages
     vi.mocked(repo.findTemplate).mockResolvedValue(undefined as never);
     await run(c.updateTemplate, req(["org_admin"], { body: { active: true } }));
     expect(repo.findTemplate).toHaveBeenCalledWith("t1", "o1");
+  });
+});
+
+describe("an SMS template change keeps an existing Messages-page rule in step (off here must also stop WhatsApp)", () => {
+  const row = { id: "t1", autoTrigger: "days_before_departure", category: "balance_due", active: false, triggerDaysBefore: 7 };
+
+  it("switching an automatic row off or changing its days syncs the rule, with the row before and after", async () => {
+    vi.mocked(repo.findTemplate).mockResolvedValue({ ...row, active: true } as never);
+    vi.mocked(repo.updateTemplate).mockResolvedValue(row as never);
+    expect(await run(c.updateTemplate, req(["org_admin"], { body: { active: false, triggerDaysBefore: 7 } }))).toBeUndefined();
+    expect(autoMessagesGate.syncRulesFromSmsRows).toHaveBeenCalledWith({
+      orgId: "o1",
+      userId: "u1",
+      touched: [{ ...row, active: true }, row],
+      activeChanged: true,
+      daysChangedOnRowId: "t1",
+    });
+  });
+
+  it("an edit that touches neither the switch nor the days (or a manual template) does not sync", async () => {
+    vi.mocked(repo.findTemplate).mockResolvedValue(row as never);
+    vi.mocked(repo.updateTemplate).mockResolvedValue(row as never);
+    await run(c.updateTemplate, req(["org_admin"], { body: { body: "new text" } }));
+    vi.mocked(repo.findTemplate).mockResolvedValue({ id: "t2", autoTrigger: "manual", category: "x", active: true } as never);
+    vi.mocked(repo.updateTemplate).mockResolvedValue({ id: "t2", autoTrigger: "manual", category: "x", active: false } as never);
+    await run(c.updateTemplate, req(["org_admin"], { body: { active: false } }));
+    expect(autoMessagesGate.syncRulesFromSmsRows).not.toHaveBeenCalled();
   });
 });

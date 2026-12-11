@@ -38,6 +38,11 @@ import { sendSevenContext } from '../modules/conversation-integration/conversati
 import channelsRoutes from '../modules/channels/channels.routes';
 import whatsappTemplatesRoutes from '../modules/whatsapp-templates/whatsapp-templates.routes';
 import whatsappUpdatesRoutes from '../modules/whatsapp-updates/whatsapp-updates.routes';
+import messageCentreRoutes from '../modules/message-centre/message-centre.routes';
+import messageTemplatesRoutes from '../modules/message-templates/message-templates.routes';
+import quickRepliesRoutes from '../modules/quick-replies/quick-replies.routes';
+import quoteMessageRoutes from '../modules/quote-message/quote-message.routes';
+import autoMessagesRoutes from '../modules/auto-messages/auto-messages.routes';
 import customerMessagingRoutes from '../modules/customer-messaging/customer-messaging.routes';
 import customerMessagingStaffRoutes from '../modules/customer-messaging/customer-messaging-staff.routes';
 import commentsRoutes from '../modules/comments/comments.routes';
@@ -52,6 +57,7 @@ import imageUpscaleRoutes from '../modules/image-upscale/image-upscale.routes';
 import emailRoutes from '../modules/email/email.routes';
 import facebookRoutes from '../modules/facebook/facebook.routes';
 import opportunitiesRoutes from '../modules/opportunities/opportunities.routes';
+import tripExplorerRoutes from '../modules/trip-explorer/trip-explorer.routes';
 import revenueRoutes from '../modules/revenue/revenue.routes';
 import forwardsRoutes from '../modules/forwards/forwards.routes';
 import targetsRoutes from '../modules/targets/targets.routes';
@@ -142,6 +148,12 @@ router.use('/messages',           ...auth, noHomeworker, sendSevenContext, messa
 router.use('/channels',           ...auth, noHomeworker, sendSevenContext, channelsRoutes);
 router.use('/whatsapp-templates', ...auth, noHomeworker, sendSevenContext, whatsappTemplatesRoutes);
 router.use('/whatsapp-updates',   ...auth, noHomeworker, sendSevenContext, whatsappUpdatesRoutes);
+// Messages page (managers only; each router applies the page-role guard itself, quick-replies per route group).
+router.use('/message-centre',     ...auth, noHomeworker, sendSevenContext, messageCentreRoutes);
+router.use('/message-templates',  ...auth, noHomeworker, sendSevenContext, messageTemplatesRoutes);
+router.use('/quick-replies',      ...auth, noHomeworker, quickRepliesRoutes);
+router.use('/quote-message',      ...auth, noHomeworker, sendSevenContext, quoteMessageRoutes);
+router.use('/auto-messages',      ...auth, noHomeworker, sendSevenContext, autoMessagesRoutes);
 // Staff sends, "Send by" availability and the message history (any staff member, homeworkers included): declared
 // first on the same path; its three paths answer here, everything else falls through to the manager-only settings.
 router.use('/customer-messaging', customerMessagingStaffRoutes);
@@ -157,7 +169,8 @@ router.use('/image-upscale',      ...auth, imageUpscaleRoutes);
 router.use('/emails',             ...auth, emailRoutes);
 router.use('/facebook',           ...auth, facebookRoutes);
 router.use('/opportunities',      ...auth, opportunitiesRoutes);
-router.use('/revenue',            ...auth, revenueRoutes);
+router.use('/trip-explorer',      ...auth, tripExplorerRoutes);
+router.use('/revenue',           ...auth, revenueRoutes);
 router.use('/forwards',           ...auth, forwardsRoutes);
 router.use('/targets',            ...auth, targetsRoutes);
 router.use('/search',             ...auth, searchRoutes);

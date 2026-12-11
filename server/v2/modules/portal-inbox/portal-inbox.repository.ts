@@ -12,6 +12,7 @@ import { db } from "../../config/database";
 import { escapeLike } from "../../utils/escape-like";
 import { notSuspendedOrBanned } from "../../utils/user-conditions";
 import { chatRepository } from "../chat/chat.repository";
+import { PORTAL_AUTOMATIC_SENDER } from "./portal-inbox.types";
 import type {
   ConversationType,
   PortalBadgeRow,
@@ -58,7 +59,7 @@ function conversationAggregate(orgId: string, clientId?: string) {
       lastCustomerAt: sql<Date | null>`max(${messageTimeSql}) filter (where ${portalMessages.sender} = 'client')`
         .mapWith(portalMessages.createdAt)
         .as("last_customer_at"),
-      lastAgentAt: sql<Date | null>`max(${messageTimeSql}) filter (where ${portalMessages.sender} = 'agent')`
+      lastAgentAt: sql<Date | null>`max(${messageTimeSql}) filter (where ${portalMessages.sender} = 'agent' and not (${portalMessages.agentId} is null and ${portalMessages.agentName} = ${PORTAL_AUTOMATIC_SENDER}))`
         .mapWith(portalMessages.createdAt)
         .as("last_agent_at"),
       unreadCount: sql<number>`count(*) filter (where ${portalMessages.sender} = 'client' and (${state.staffLastReadAt} is null or ${messageTimeSql} > ${state.staffLastReadAt}))`
@@ -299,7 +300,7 @@ export const portalInboxRepository = {
   },
 
   /** The staff reply, as the customer reads it. The single portal_messages row for a reply. */
-  async insertAgentMessage(clientId: string, agentId: string, agentName: string, text: string): Promise<PortalMessageRecord> {
+  async insertAgentMessage(clientId: string, agentId: string | null, agentName: string, text: string): Promise<PortalMessageRecord> {
     const [row] = await db
       .insert(portalMessages)
       .values({ clientId, sender: "agent", agentId, agentName, text })

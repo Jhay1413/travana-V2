@@ -59,7 +59,7 @@ describe("customerMessagingController", () => {
     const res = mockRes();
     await c.setSwitch(req({ params: { purpose: "portal_ready" }, body: { active: false } }), res as never, vi.fn());
     await flush();
-    expect(svc.setSwitch).toHaveBeenCalledWith("o1", "portal_ready", false);
+    expect(svc.setSwitch).toHaveBeenCalledWith("o1", "portal_ready", false, expect.anything());
     expect(res.json).toHaveBeenCalledWith(envelope({ purpose: "portal_ready", active: false, rows: 1 }));
   });
 

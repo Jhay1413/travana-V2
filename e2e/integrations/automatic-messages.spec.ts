@@ -1,15 +1,16 @@
-import { chooseOption } from "../helpers/ui";
 import type { Page } from "@playwright/test";
 import { apiCreateClient, apiCreateQuoteDeal, dataOf, dbBookingFor, signIn, type ClientRow } from "../helpers/deals";
 import { expect, expectLoginOk, expectToast, test } from "../helpers/fixtures";
 import { fakeProviders } from "../helpers/fake-providers";
 import { connectFakeWhatsapp, disconnectAll, logRows, optOut, saveAutoTemplate, setStoredChannel, switchOn } from "../helpers/messaging";
+import { apiTemplate } from "../helpers/messages";
 import { seedPortalCustomer } from "../helpers/portal";
 import { queryRows, seedDealsAgency, seedHomeworker, seedMember, type DealsAgency } from "../helpers/seed";
 
 /**
  * Automatic customer messages: the agency chooses WhatsApp (the default) or SMS, and what cannot be delivered on that
- * channel is not sent at all. Both providers are the loopback fakes (helpers/fake-providers.ts): nothing leaves this
+ * channel is not sent at all. The screen for this moved from the Integrations page to the Messages page (Automatic messages tab); the
+ * sending rules below are unchanged and are still checked against the same fakes. Both providers are the loopback fakes (helpers/fake-providers.ts): nothing leaves this
  * machine, and every call they receive is recorded so a spec can say "exactly one template send, zero SMS".
  */
 
@@ -58,72 +59,82 @@ async function waitForLog(clientId: string, count = 1) {
   return logRows(clientId);
 }
 
-async function openIntegrations(page: Page, email: string): Promise<void> {
+/** The Automatic messages tab of the Messages page (the old Integrations section moved here). */
+async function openAutomatic(page: Page, email: string): Promise<void> {
   await signIn(page, email);
-  await page.goto("/agency/integrations");
+  await page.goto("/agency/messages?tab=automatic");
   // The first visit compiles the page in the dev server, which can take a while.
-  await expect(page.getByTestId("integrations-auto-messages")).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByTestId("automatic-tab")).toBeVisible({ timeout: 90_000 });
 }
 
-test.describe("Automatic messages on the Integrations page", () => {
-  test("a manager sees the section, switches the channel, picks a template and the status turns Ready", { tag: "@smoke" }, async ({ page }) => {
+const noteOf = (page: Page, purpose: string) => page.getByTestId(`auto-note-${purpose}`);
+const switchOf = (page: Page, purpose: string) => page.getByTestId(`auto-switch-${purpose}`).getByRole("switch");
+
+test.describe("Automatic messages on the Messages page", () => {
+  test("a manager sees the table, switches the channel, picks a template and the row turns to On", { tag: "@smoke" }, async ({ page, request }) => {
     const agency = await seedDealsAgency();
     await connectFakeWhatsapp(agency.orgId);
     await switchOn(agency.orgId, "on_booking_create", "booking_confirmation");
-    await openIntegrations(page, agency.adminEmail);
+    await openAutomatic(page, agency.adminEmail);
 
-    const status = page.getByTestId("auto-booking_confirmation-status");
-    // WhatsApp is the default, and no template has been chosen yet: red, in plain words.
-    await expect(page.getByTestId("select-auto-channel")).toContainText("Send by WhatsApp");
-    await expect(status).toHaveAttribute("data-state", "not-sent");
-    await expect(status).toContainText("Not being sent: no template chosen");
+    // WhatsApp is the default, and no template has been chosen yet: switched on, but not being sent, in plain words.
+    await expect(page.getByTestId("auto-channel-segmented").getByRole("button", { name: "WhatsApp" })).toHaveAttribute("aria-pressed", "true");
+    await expect(noteOf(page, "booking_confirmation")).toHaveText("Pick an approved template");
+    await expect(noteOf(page, "booking_confirmation")).toHaveAttribute("data-tone", "red");
     // A type nobody switched on is grey, not red; the sign-in link is always on.
-    await expect(page.getByTestId("auto-portal_ready-status")).toHaveAttribute("data-state", "off");
-    await expect(page.getByTestId("auto-portal_sign_in-status")).toHaveAttribute("data-state", "ready");
+    await expect(noteOf(page, "portal_ready")).toHaveAttribute("data-tone", "grey");
+    await expect(page.getByTestId("auto-always-on-portal_sign_in")).toHaveText("Always on");
 
-    const select = page.getByTestId("select-auto-booking_confirmation");
-    await expect(select).toBeEnabled();
-    await chooseOption(page, select, /booking_confirmed · en_GB/);
-    // {{1}} defaults to the client's name; {{2}} needs mapping.
-    await expect(page.getByTestId("button-save-auto-booking_confirmation")).toBeDisabled();
-    await chooseOption(page, page.getByRole("combobox", { name: "Source for placeholder 2" }), /Destination/);
-    await page.getByTestId("button-save-auto-booking_confirmation").click();
-    await expectToast(page, "Booking confirmations will use this template");
-    await expect(status).toHaveAttribute("data-state", "ready");
-    await expect(status).toHaveText(/Ready/);
+    // The old fake template was not written in Travana, so say what its two numbers stand for first (Templates tab), then choose it.
+    await expectLoginOk(request, agency.adminEmail);
+    const legacy = (await apiTemplate(request, "booking_confirmed"))!;
+    expect(legacy.details).toBeNull();
+    await page.getByRole("tab", { name: /^WhatsApp templates/ }).click();
+    await page.getByTestId(`template-row-${legacy.key}`).click();
+    await page.getByTestId("template-detail-chips").getByRole("button", { name: "+ First name" }).click();
+    await page.getByTestId("template-detail-chips").getByRole("button", { name: "+ Destination" }).click();
+    await page.getByTestId("template-save-details").click();
+    await expect(page.getByTestId("templates-notice")).toContainText("Nothing was sent to Meta");
+
+    await page.getByRole("tab", { name: /^Automatic messages/ }).click();
+    await page.getByTestId("button-edit-booking_confirmation").click();
+    await page.getByTestId(`auto-template-chip-booking_confirmed::en_GB`).getByRole("button").click();
+    await page.getByTestId("button-save-auto").click();
+    await expect(page.getByTestId("auto-saved")).toBeVisible();
+    await expect(noteOf(page, "booking_confirmation")).toHaveText("On");
+    await expect(noteOf(page, "booking_confirmation")).toHaveAttribute("data-tone", "green");
 
     // What was saved is what the server holds, for this agency only.
     const saved = await dataOf<{ templateName: string; variables: Record<string, { source: string }> }>(await page.request.get(TEMPLATE("booking_confirmation")));
     expect(saved).toMatchObject({ templateName: "booking_confirmed", variables: { "1": { source: "client_first_name" }, "2": { source: "destination" } } });
 
     // Switch the channel to text messages and back.
-    await chooseOption(page, page.getByTestId("select-auto-channel"), /Send by text message/);
-    await expectToast(page, "Automatic messages will go by text");
-    expect((await dataOf<{ autoChannel: string }>(await page.request.get(SETTINGS))).autoChannel).toBe("sms");
-    await expect(page.getByTestId("select-auto-channel")).toContainText("Send by text message");
-    await chooseOption(page, page.getByTestId("select-auto-channel"), /Send by WhatsApp/);
+    await page.getByTestId("auto-channel-segmented").getByRole("button", { name: "Text message" }).click();
+    await expect.poll(async () => (await dataOf<{ autoChannel: string }>(await page.request.get(SETTINGS))).autoChannel).toBe("sms");
+    await expect(page.getByTestId("auto-channel-segmented").getByRole("button", { name: "Text message" })).toHaveAttribute("aria-pressed", "true");
+    await page.getByTestId("auto-channel-segmented").getByRole("button", { name: "WhatsApp" }).click();
     await expect.poll(async () => (await dataOf<{ autoChannel: string }>(await page.request.get(SETTINGS))).autoChannel).toBe("whatsapp");
   });
 
-  test("the on/off switch lives on the card: it turns the type off and on, and a type with no text message cannot be switched on", async ({ page }) => {
+  test("the on/off switch lives on the row: it turns the type off and on, and a type with no template cannot be switched on", async ({ page }) => {
     const agency = await seedDealsAgency();
     await connectFakeWhatsapp(agency.orgId);
     await switchOn(agency.orgId, "on_booking_create", "booking_confirmation");
     await saveAutoTemplate(agency.orgId, "booking_confirmation", { templateName: "booking_confirmed", variables: { "1": { source: "client_first_name" }, "2": { source: "destination" } } });
-    await openIntegrations(page, agency.adminEmail);
+    await openAutomatic(page, agency.adminEmail);
 
-    const status = page.getByTestId("auto-booking_confirmation-status");
-    await expect(status).toHaveAttribute("data-state", "ready");
-    const toggle = page.getByTestId("auto-booking_confirmation-switch");
-    await toggle.click();
-    await expect(status).toHaveAttribute("data-state", "off");
+    await expect(noteOf(page, "booking_confirmation")).toHaveText("On");
+    await switchOf(page, "booking_confirmation").click();
+    await expect(noteOf(page, "booking_confirmation")).toHaveText("Off");
     expect(await queryRows(`select 1 from sms_templates where org_id = $1 and auto_trigger = 'on_booking_create' and active`, [agency.orgId])).toHaveLength(0);
-    await toggle.click();
-    await expect(status).toHaveAttribute("data-state", "ready");
+    await switchOf(page, "booking_confirmation").click();
+    await expect(noteOf(page, "booking_confirmation")).toHaveText("On");
 
-    // Portal ready has no text message to switch on: a plain explanation, and nothing is created.
-    await page.getByTestId("auto-portal_ready-switch").click();
-    await expectToast(page, "There is no text message for this type yet");
+    // Portal ready has no template yet: its switch is locked with the reason, and nothing is created.
+    await expect(switchOf(page, "portal_ready")).toHaveAttribute("aria-disabled", "true");
+    await expect(page.getByTestId("auto-held-portal_ready")).toContainText("Pick an approved template");
+    await switchOf(page, "portal_ready").click({ force: true });
+    await expect(noteOf(page, "portal_ready")).toHaveText("Off");
     expect(await queryRows(`select 1 from sms_templates where org_id = $1 and auto_trigger = 'on_pin_set'`, [agency.orgId])).toHaveLength(0);
   });
 
@@ -152,9 +163,9 @@ test.describe("Automatic messages on the Integrations page", () => {
     const homeworker = await seedHomeworker(agency.orgId);
 
     await signIn(page, agency.agentEmail);
-    await page.goto("/agency/integrations");
-    await page.waitForLoadState("load");
-    await expect(page.getByTestId("integrations-auto-messages")).toHaveCount(0);
+    await page.goto("/agency/messages");
+    await expect(page.getByRole("heading", { name: /Access denied/ })).toBeVisible({ timeout: 90_000 });
+    await expect(page.getByTestId("automatic-tab")).toHaveCount(0);
 
     const body = { templateName: null, templateLanguage: null, channelId: null, variables: {} };
     for (const who of ["agent", "homeworker"]) {
@@ -239,7 +250,7 @@ test.describe("a booking is confirmed by the agency's channel", () => {
     expect(await fakeProviders.sms()).toHaveLength(0);
   });
 
-  test("no template chosen: nothing goes to either provider, the skip is logged, and the page shows the red warning", async ({ page }) => {
+  test("no template chosen: nothing goes to either provider, the skip is logged, and the page shows the red reason", async ({ page }) => {
     const agency = await seedDealsAgency();
     await connectFakeWhatsapp(agency.orgId);
     await switchOn(agency.orgId, "on_booking_create", "booking_confirmation");
@@ -253,10 +264,9 @@ test.describe("a booking is confirmed by the agency's channel", () => {
     expect(await fakeProviders.sms()).toHaveLength(0);
     expect(await queryRows(`select 1 from sms_messages where client_id = $1`, [client.id])).toHaveLength(0);
 
-    await openIntegrations(page, agency.adminEmail);
-    const status = page.getByTestId("auto-booking_confirmation-status");
-    await expect(status).toHaveAttribute("data-state", "not-sent");
-    await expect(status).toContainText("Not being sent: no template chosen");
+    await openAutomatic(page, agency.adminEmail);
+    await expect(noteOf(page, "booking_confirmation")).toHaveText("Pick an approved template");
+    await expect(noteOf(page, "booking_confirmation")).toHaveAttribute("data-tone", "red");
   });
 
   test("WhatsApp not connected: nothing is sent, and it does not fall back to SMS", async ({ page }) => {

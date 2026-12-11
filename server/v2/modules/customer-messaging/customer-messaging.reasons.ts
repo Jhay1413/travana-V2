@@ -23,6 +23,8 @@ export const SKIP_REASON_TEXT: Record<SkipReason, string> = {
   staff_fallback: "handed to the agent to send from their own WhatsApp",
   no_public_url: "the site address is not configured",
   no_contact: "not linked to a WhatsApp chat and no template to start one",
+  held_quiet_hours: "held until 08:00 because of quiet hours",
+  needs_reconnect: "WhatsApp needs reconnecting",
 };
 
 /** The plain text for a stored reason code; an unknown or empty code reads as a generic "Not sent". */

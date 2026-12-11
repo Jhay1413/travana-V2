@@ -100,7 +100,8 @@ export interface CreateWaTemplateResult {
 
 export type TemplateVariableSource =
   | "client_first_name" | "agent_name" | "agency_name" | "quote_link" | "sign_in_link" | "message" | "custom"
-  | "destination" | "booking_reference" | "departure_date" | "portal_link" | "balance_due_date";
+  | "destination" | "booking_reference" | "departure_date" | "portal_link" | "balance_due_date"
+  | "quote_valid_until";
 
 export interface TemplateVariableMapping {
   source: TemplateVariableSource;

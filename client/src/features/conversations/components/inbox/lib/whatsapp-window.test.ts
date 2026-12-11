@@ -104,7 +104,7 @@ describe("notes", () => {
   });
   it("builds the blocked note", () => {
     expect(blockedModeNote("Sam")).toBe(
-      "WhatsApp's 24-hour window has closed. A manager needs to choose a General update template in Integrations before you can message Sam.",
+      "WhatsApp's 24-hour window has closed. A manager needs to choose a General update template on the Messages page before you can message Sam.",
     );
   });
 });
