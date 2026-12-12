@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from "vitest";
 import type { Request, Response, NextFunction } from "express";
 
 vi.mock("./departures.controller", () => ({
-  departuresController: { list: vi.fn(), summary: vi.fn(), setCheck: vi.fn() },
+  departuresController: { list: vi.fn(), summary: vi.fn(), setCheck: vi.fn(), ticketsPage: vi.fn(), balancesPage: vi.fn(), facets: vi.fn() },
 }));
 
 import router from "./departures.routes";
@@ -57,6 +57,25 @@ describe("departures routes - wiring", () => {
     const [validator, final] = routeHandlers("get", "/summary");
     expect(validator).toBeTypeOf("function");
     expect(final).toBe(controller.summary);
+  });
+
+  it("GET /tickets, /balances and /facets validate, then call their controller", () => {
+    for (const [path, final] of [
+      ["/tickets", controller.ticketsPage],
+      ["/balances", controller.balancesPage],
+      ["/facets", controller.facets],
+    ] as const) {
+      const [validator, last] = routeHandlers("get", path);
+      expect(validator).toBeTypeOf("function");
+      expect(last).toBe(final);
+    }
+  });
+
+  it("rejects a bad page query before it reaches the controller", async () => {
+    const [validator] = routeHandlers("get", "/tickets");
+    const next = vi.fn();
+    await validator({ query: { show: "bogus" }, body: {}, params: {} } as unknown as Request, {} as Response, next);
+    expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 400 }));
   });
 
   it("PATCH /:bookingId/checks validates then sets the check", () => {

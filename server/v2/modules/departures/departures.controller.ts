@@ -3,7 +3,9 @@ import { asyncHandler } from "../../utils/async-handler";
 import { getScope } from "../../utils/scope";
 import { successResponse } from "../../utils/response";
 import { departuresService } from "./departures.service";
-import type { ListQuery, PatchCheckBody, SummaryQuery } from "./departures.validator";
+import type { BalancesPageQuery, FacetsQuery, ListQuery, PatchCheckBody, SummaryQuery, TicketsPageQuery } from "./departures.validator";
+
+const toNumber = (v: string | undefined): number | undefined => (v === undefined ? undefined : Number(v));
 
 export const departuresController = {
   list: asyncHandler(async (req: Request, res: Response) => {
@@ -22,6 +24,29 @@ export const departuresController = {
       branchId,
     );
     return successResponse(res, data, "Departure summary retrieved successfully");
+  }),
+
+  ticketsPage: asyncHandler(async (req: Request, res: Response) => {
+    // validate() does not write parsed values back, so convert here.
+    const { show, q, operator, branchId, page, pageSize } = req.query as unknown as TicketsPageQuery;
+    const data = await departuresService.ticketsPage(getScope(req), {
+      show, q, operator, branchId, page: toNumber(page), pageSize: toNumber(pageSize),
+    });
+    return successResponse(res, data, "Tickets retrieved successfully");
+  }),
+
+  balancesPage: asyncHandler(async (req: Request, res: Response) => {
+    const { show, q, supplier, branchId, page, pageSize } = req.query as unknown as BalancesPageQuery;
+    const data = await departuresService.balancesPage(getScope(req), {
+      show, q, supplier, branchId, page: toNumber(page), pageSize: toNumber(pageSize),
+    });
+    return successResponse(res, data, "Balances retrieved successfully");
+  }),
+
+  facets: asyncHandler(async (req: Request, res: Response) => {
+    const { branchId } = req.query as unknown as FacetsQuery;
+    const data = await departuresService.facets(getScope(req), branchId);
+    return successResponse(res, data, "Departure facets retrieved successfully");
   }),
 
   setCheck: asyncHandler(async (req: Request, res: Response) => {

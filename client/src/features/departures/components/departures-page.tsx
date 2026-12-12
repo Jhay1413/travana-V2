@@ -1,14 +1,15 @@
 import { Link, useLocation, useSearch } from "wouter";
-import { AlertCircle, ChevronRight, Loader2 } from "lucide-react";
-import { Card } from "@/components/ui/card";
+import { ChevronRight } from "lucide-react";
 import { useCurrentOrganization } from "@/features/organization/api/use-organization-queries";
 import { useRole } from "@/hooks/use-role";
-import { useDepartures } from "../api/use-departures";
+import { useDepartureFacets } from "../api/use-departures";
 import { londonLongDate } from "../lib/day-labels";
 import { branchFromSearch, breadcrumbRoot, tabCounts, tabFromPath, tabPath } from "../lib/tabs";
 import { useCheckHandler } from "../state/use-check-handler";
+import { useResyncPagesOnce } from "../state/use-list-paging";
 import { BalancesList } from "./balances/balances-list";
 import { DeparturesTabs } from "./departures-tabs";
+import { ListError } from "./shared/list-bits";
 import { TicketsList } from "./tickets/tickets-list";
 
 /** /agency/departures and /agency/departures/balances: the full lists behind the dashboard card. */
@@ -20,7 +21,8 @@ export function DeparturesPage() {
   // The dashboard's "Open balances list" carries the shop picked in its header as ?branchId=<id>.
   const search = useSearch();
   const branchId = branchFromSearch(search);
-  const { data: rows, isLoading, isError, error } = useDepartures({ branchId });
+  const { data: facets, isError: facetsError, error, isPlaceholderData: facetsStale, isFetching: facetsFetching } = useDepartureFacets(branchId);
+  useResyncPagesOnce(branchId ?? "", facets !== undefined && !facetsStale && !facetsFetching);
   const onCheck = useCheckHandler();
 
   const root = breadcrumbRoot(orgRole === "org_admin" || orgRole === "platform_admin");
@@ -49,24 +51,15 @@ export function DeparturesPage() {
         </div>
       </div>
 
-      <DeparturesTabs tab={tab} counts={rows ? tabCounts(rows) : null} onChange={(t) => navigate(`${tabPath(t)}${branchId ? `?branchId=${branchId}` : ""}`)} />
+      <DeparturesTabs tab={tab} counts={facets ? tabCounts(facets) : null} onChange={(t) => navigate(`${tabPath(t)}${branchId ? `?branchId=${branchId}` : ""}`)} />
 
       <div id="departures-panel" role="tabpanel" aria-labelledby={`departures-tab-${tab}`}>
-        {isLoading && !rows ? (
-          <div className="flex min-h-[40vh] items-center justify-center gap-2 text-sm text-muted-foreground" data-testid="departures-loading">
-            <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
-            Loading departures…
-          </div>
-        ) : isError || !rows ? (
-          <Card className="mx-auto mt-6 max-w-md p-6 text-center" data-testid="departures-error">
-            <AlertCircle className="mx-auto mb-2 h-6 w-6 text-status-failed-fg" aria-hidden />
-            <h2 className="text-base font-semibold">Couldn't load departures</h2>
-            <p className="mt-1 text-xs text-muted-foreground">{error instanceof Error ? error.message : "Please try again in a moment."}</p>
-          </Card>
+        {facetsError && !facets ? (
+          <ListError error={error} />
         ) : tab === "tickets" ? (
-          <TicketsList rows={rows} onCheck={onCheck} />
+          <TicketsList branchId={branchId} facets={facets} onCheck={onCheck} />
         ) : (
-          <BalancesList rows={rows} onCheck={onCheck} />
+          <BalancesList branchId={branchId} facets={facets} onCheck={onCheck} />
         )}
       </div>
     </div>

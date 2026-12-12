@@ -1,3 +1,5 @@
+import type { BalanceCounts, BalanceShow, TicketCounts, TicketShow } from "@shared/departures/departures-list.contract";
+
 export interface DepartureChecks {
   checkIn: boolean;
   ticketsInHouse: boolean;
@@ -97,6 +99,58 @@ export interface DepartureFilter extends DepartureAccess {
   bookingId?: string;
   /** Cap on rows returned by the list query (after the travel-date ordering). */
   limit?: number;
+}
+
+interface PageFilterBase extends DepartureAccess {
+  /** London today (YYYY-MM-DD): lists hold bookings travelling today or later; due-now is judged against it. */
+  todayYmd: string;
+  /** Trimmed search text; null = none. */
+  q: string | null;
+  limit: number;
+  offset: number;
+}
+
+export interface TicketsPageFilter extends PageFilterBase {
+  show: TicketShow;
+  /** Exact operator name; null = all. */
+  operator: string | null;
+}
+
+export interface BalancesPageFilter extends PageFilterBase {
+  show: BalanceShow;
+  /** Exact supplier (main operator) name; null = all. */
+  supplier: string | null;
+}
+
+interface PageInputBase {
+  branchId?: string;
+  q?: string;
+  page?: number;
+  pageSize?: number;
+}
+
+/** What the controller hands the service for the Tickets page (defaults are applied by the service). */
+export interface TicketsPageInput extends PageInputBase {
+  show?: TicketShow;
+  operator?: string;
+}
+
+export interface BalancesPageInput extends PageInputBase {
+  show?: BalanceShow;
+  supplier?: string;
+}
+
+/** One page as the database returns it, with the size of the whole filtered set. */
+export interface RawPage {
+  rows: DepartureRawRow[];
+  total: number;
+}
+
+/** The counts of the whole scope, and the distinct operator names (unsorted), as the database returns them. */
+export interface FacetsRaw {
+  ticketCounts: TicketCounts;
+  balanceCounts: BalanceCounts;
+  operatorNames: string[];
 }
 
 /** An upcoming unpaid booking with its main operator's balance-due weeks (null = no operator link). */

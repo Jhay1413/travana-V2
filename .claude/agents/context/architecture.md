@@ -15,7 +15,7 @@
 
 <!-- AUTO:START -->
 <!-- Run `npm run docs:arch` to regenerate this block from the live codebase. -->
-**Last refreshed:** 2026-12-11 (auto-generated — do not edit by hand)
+**Last refreshed:** 2026-12-12 (auto-generated — do not edit by hand)
 
 | Fact | Value |
 |------|-------|
@@ -23,7 +23,7 @@
 | Tables defined (`pgTable`) in schema.ts | 185 |
 | Enums (`pgEnum`) in schema.ts | 31 |
 | `orgId`/`org_id` references in schema.ts | 149 |
-| Migrations (`migrations/*.sql`) | 79 (latest: `0077_military_fenris.sql`) |
+| Migrations (`migrations/*.sql`) | 80 (latest: `0078_lowly_eternity.sql`) |
 | Client pages (`client/src/pages`) | ~52 |
 | Automated test runner | ✅ present |
 | Legacy v1 backend (`server/`) present | ⚠️ yes (alongside v2) |

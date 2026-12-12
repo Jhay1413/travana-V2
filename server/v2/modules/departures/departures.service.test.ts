@@ -4,6 +4,10 @@ vi.mock("./departures.repository", () => ({
   departuresRepository: {
     listRows: vi.fn(),
     listBalanceCandidates: vi.fn(),
+    findTicketsPage: vi.fn(),
+    findBalancesPage: vi.fn(),
+    listBookingIds: vi.fn(),
+    findFacets: vi.fn(),
     findRow: vi.fn(),
     findUserName: vi.fn(),
     upsertCheck: vi.fn(),
@@ -109,6 +113,119 @@ describe("list", () => {
   it("refuses without an organisation before touching the repository", async () => {
     await expect(departuresService.list({ ...(admin as object), orgId: "" } as never)).rejects.toMatchObject({ statusCode: 403 });
     expect(repo.listRows).not.toHaveBeenCalled();
+  });
+});
+
+describe("ticketsPage", () => {
+  it("defaults to to do, page 1, 25 a page, from London today, and maps the rows", async () => {
+    vi.mocked(repo.findTicketsPage).mockResolvedValue({ rows: [raw()], total: 1 });
+    const out = await departuresService.ticketsPage(admin, {}, NOW);
+    expect(repo.findTicketsPage).toHaveBeenCalledWith({
+      orgId: "o1", branchId: null, todayYmd: "2026-10-20", show: "todo", q: null, operator: null, limit: 25, offset: 0,
+    });
+    expect(out).toMatchObject({ total: 1, page: 1, pageSize: 25 });
+    expect(out.rows[0]).toMatchObject({ bookingId: "bk1", clientName: "Ann Lee" });
+  });
+
+  it("turns the page into an offset, trims the search and passes the filters; a manager is held to their branch", async () => {
+    vi.mocked(repo.findTicketsPage).mockResolvedValue({ rows: [], total: 80 });
+    const out = await departuresService.ticketsPage(manager, { show: "all", q: "  rhodes ", operator: "TUI", page: 3, pageSize: 10 }, NOW);
+    expect(repo.findTicketsPage).toHaveBeenCalledWith({
+      orgId: "o1", branchId: "b1", todayYmd: "2026-10-20", show: "all", q: "rhodes", operator: "TUI", limit: 10, offset: 20,
+    });
+    expect(out).toMatchObject({ total: 80, page: 3, pageSize: 10 });
+  });
+
+  it("a blank search is no search", async () => {
+    vi.mocked(repo.findTicketsPage).mockResolvedValue({ rows: [], total: 0 });
+    await departuresService.ticketsPage(admin, { q: "   " }, NOW);
+    expect(vi.mocked(repo.findTicketsPage).mock.calls[0][0].q).toBeNull();
+  });
+
+  it("narrows an admin to the chosen branch (checked against the organisation) and refuses another branch to a manager", async () => {
+    vi.mocked(repo.findTicketsPage).mockResolvedValue({ rows: [], total: 0 });
+    await departuresService.ticketsPage(admin, { branchId: "b2" }, NOW);
+    expect(branchService.assertBranchInOrg).toHaveBeenCalledWith("b2", "o1");
+    expect(vi.mocked(repo.findTicketsPage).mock.calls[0][0].branchId).toBe("b2");
+    await expect(departuresService.ticketsPage(manager, { branchId: "b2" }, NOW)).rejects.toMatchObject({ statusCode: 403 });
+  });
+
+  it("refuses without an organisation before touching the repository", async () => {
+    await expect(departuresService.ticketsPage({ ...(admin as object), orgId: "" } as never, {}, NOW)).rejects.toMatchObject({ statusCode: 403 });
+    expect(repo.findTicketsPage).not.toHaveBeenCalled();
+  });
+
+  it("syncs the page's own bookings and reads the page again only when that changed something", async () => {
+    vi.mocked(repo.findTicketsPage).mockResolvedValue({ rows: [raw({ bookingId: "a" }), raw({ bookingId: "b" })], total: 2 });
+    await departuresService.ticketsPage(admin, {}, NOW);
+    expect(bookingChecklistSync.syncMany).toHaveBeenCalledWith(["a", "b"]);
+    expect(repo.findTicketsPage).toHaveBeenCalledTimes(1);
+
+    vi.mocked(repo.findTicketsPage).mockClear();
+    vi.mocked(bookingChecklistSync.syncMany).mockResolvedValue(1);
+    vi.mocked(repo.findTicketsPage)
+      .mockResolvedValueOnce({ rows: [raw({ bookingId: "a" })], total: 1 })
+      .mockResolvedValueOnce({ rows: [raw({ bookingId: "a", passportInfo: true })], total: 1 });
+    const out = await departuresService.ticketsPage(admin, {}, NOW);
+    expect(repo.findTicketsPage).toHaveBeenCalledTimes(2);
+    expect(out.rows[0].checks.passportInfo).toBe(true);
+  });
+});
+
+describe("balancesPage", () => {
+  it("defaults to not paid, maps dueNow from the weeks against London today, and passes the supplier", async () => {
+    vi.mocked(repo.findBalancesPage).mockResolvedValue({ rows: [raw({ travelDate: "2026-10-22", balanceDueWeeks: 14 })], total: 1 });
+    const out = await departuresService.balancesPage(admin, { supplier: "Jet2", q: "S1", page: 2 }, NOW);
+    expect(repo.findBalancesPage).toHaveBeenCalledWith({
+      orgId: "o1", branchId: null, todayYmd: "2026-10-20", show: "unpaid", q: "S1", supplier: "Jet2", limit: 25, offset: 25,
+    });
+    expect(out).toMatchObject({ total: 1, page: 2, pageSize: 25 });
+    expect(out.rows[0].dueNow).toBe(true);
+  });
+
+  it("syncs the page's bookings and re-reads when something changed", async () => {
+    vi.mocked(bookingChecklistSync.syncMany).mockResolvedValue(2);
+    vi.mocked(repo.findBalancesPage).mockResolvedValue({ rows: [raw({ bookingId: "a" })], total: 1 });
+    await departuresService.balancesPage(admin, {}, NOW);
+    expect(bookingChecklistSync.syncMany).toHaveBeenCalledWith(["a"]);
+    expect(repo.findBalancesPage).toHaveBeenCalledTimes(2);
+  });
+
+  it("refuses a manager asking for another branch", async () => {
+    await expect(departuresService.balancesPage(manager, { branchId: "b9" }, NOW)).rejects.toMatchObject({ statusCode: 403 });
+    expect(repo.findBalancesPage).not.toHaveBeenCalled();
+  });
+});
+
+describe("facets", () => {
+  const counts = {
+    ticketCounts: { total: 3, done: 1, todo: 2, noPassport: 1, leavingSoon: 1 },
+    balanceCounts: { total: 3, paid: 1, unpaid: 2, dueNow: 1, notDueYet: 1 },
+  };
+
+  it("syncs the whole scope first, then reads the counts; operators and suppliers are distinct and sorted", async () => {
+    vi.mocked(repo.listBookingIds).mockResolvedValue(["a", "b", "c"]);
+    vi.mocked(repo.findFacets).mockResolvedValue({ ...counts, operatorNames: ["TUI", "Jet2holidays", "TUI", " "] });
+    const order: string[] = [];
+    vi.mocked(bookingChecklistSync.syncMany).mockImplementation(async () => { order.push("sync"); return 0; });
+    vi.mocked(repo.findFacets).mockImplementationOnce(async () => {
+      order.push("facets");
+      return { ...counts, operatorNames: ["TUI", "Jet2holidays", "TUI", " "] };
+    });
+    const out = await departuresService.facets(admin, undefined, NOW);
+    expect(repo.listBookingIds).toHaveBeenCalledWith({ orgId: "o1", branchId: null, fromYmd: "2026-10-20", toExclYmd: null });
+    expect(bookingChecklistSync.syncMany).toHaveBeenCalledWith(["a", "b", "c"]);
+    expect(order).toEqual(["sync", "facets"]);
+    expect(repo.findFacets).toHaveBeenCalledWith({ orgId: "o1", branchId: null, todayYmd: "2026-10-20" });
+    expect(out).toEqual({ ...counts, operators: ["Jet2holidays", "TUI"], suppliers: ["Jet2holidays", "TUI"] });
+  });
+
+  it("is held to the manager's branch and refuses another one", async () => {
+    vi.mocked(repo.listBookingIds).mockResolvedValue([]);
+    vi.mocked(repo.findFacets).mockResolvedValue({ ...counts, operatorNames: [] });
+    await departuresService.facets(manager, undefined, NOW);
+    expect(vi.mocked(repo.findFacets).mock.calls[0][0].branchId).toBe("b1");
+    await expect(departuresService.facets(manager, "b2", NOW)).rejects.toMatchObject({ statusCode: 403 });
   });
 });
 

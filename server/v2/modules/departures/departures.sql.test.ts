@@ -2,8 +2,9 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, it, expect } from "vitest";
 import { PgDialect } from "drizzle-orm/pg-core";
-import type { SQL } from "drizzle-orm";
-import { departureWhere, destinationExpr } from "./departures.sql";
+import { and, sql, type SQL } from "drizzle-orm";
+import { balancesConds, departureWhere, destinationExpr, dueNowExpr, searchCond, ticketsConds, travelThenNameOrder } from "./departures.sql";
+import type { BalancesPageFilter, TicketsPageFilter } from "./departures.types";
 
 const dialect = new PgDialect();
 const render = (s: SQL) => dialect.sqlToQuery(s);
@@ -40,6 +41,86 @@ describe("departureWhere", () => {
     const q = render(departureWhere({ ...OPEN, bookingId: "bk1" }));
     expect(q.sql).toContain('"booking_table"."id" = ');
     expect(q.params).toContain("bk1");
+  });
+});
+
+const PAGE = { orgId: "o1", branchId: null, todayYmd: "2026-10-20", q: null, limit: 25, offset: 0 };
+
+describe("dueNowExpr / finalBalanceDateExpr", () => {
+  it("is not paid, not departed and today on or after travel date minus weeks (14 when unknown), against the given day", () => {
+    const q = render(dueNowExpr("2026-10-20"));
+    expect(q.sql).toContain('"booking_departure_checks"."fully_paid" IS NOT TRUE');
+    expect(q.sql).toContain('"booking_table"."travel_date" >= $1::date');
+    expect(q.sql).toContain("$2::date >= ");
+    expect(q.sql).toContain('COALESCE("org_tour_operator"."balance_due_weeks", 14) * 7');
+    expect(q.params).toEqual(["2026-10-20", "2026-10-20"]);
+  });
+});
+
+describe("searchCond", () => {
+  it("is nothing for blank text", () => {
+    expect(searchCond(null, [])).toBeUndefined();
+    expect(searchCond("   ", [])).toBeUndefined();
+  });
+
+  it("is a case-insensitive contains on every field, with LIKE wildcards matched literally", () => {
+    const q = render(searchCond(" 50%_off\\ ", [sql`a`, sql`b`]) as SQL);
+    expect(q.sql).toBe("(a ILIKE $1 or b ILIKE $2)");
+    expect(q.params).toEqual(["%50\\%\\_off\\\\%", "%50\\%\\_off\\\\%"]);
+  });
+});
+
+describe("ticketsConds", () => {
+  const text = (over: Partial<TicketsPageFilter>) => render(and(...ticketsConds({ ...PAGE, show: "all", operator: null, ...over })) as SQL);
+
+  it("is the live scope from today on, with no Show, operator or search condition for all / none", () => {
+    const q = text({});
+    expect(q.sql.startsWith('("client_table"."org_id" = ')).toBe(true);
+    expect(q.sql).toContain('"booking_table"."travel_date" >= ');
+    expect(q.params).toContain("2026-10-20");
+    expect(q.sql).not.toContain('"completed"');
+    expect(q.sql).not.toContain("ILIKE");
+  });
+
+  it("Show to do / completed reads the completed tick, a missing row counting as not completed", () => {
+    expect(text({ show: "todo" }).sql).toContain('"booking_departure_checks"."completed" IS NOT TRUE');
+    expect(text({ show: "done" }).sql).toContain('"booking_departure_checks"."completed" IS TRUE');
+  });
+
+  it("filters the operator by exact name and searches Hays number, client, destination and operator", () => {
+    const q = text({ operator: "TUI", q: "rhodes" });
+    expect(q.sql).toContain('"tour_operator_table"."name" = ');
+    expect(q.params).toEqual(expect.arrayContaining(["TUI", "%rhodes%"]));
+    expect(q.sql).toContain('"booking_table"."hays_ref" ILIKE');
+    expect(q.sql).toContain("btrim(concat_ws(' ', \"client_table\".\"firstName\"");
+    expect(q.sql).toContain("FROM booking_accomodation ba");
+    expect(q.sql).not.toContain('"supplier_ref" ILIKE');
+  });
+});
+
+describe("balancesConds", () => {
+  const text = (over: Partial<BalancesPageFilter>) => render(and(...balancesConds({ ...PAGE, show: "all", supplier: null, ...over })) as SQL);
+
+  it("Show not paid / fully paid reads the paid tick", () => {
+    expect(text({ show: "unpaid" }).sql).toContain('"booking_departure_checks"."fully_paid" IS NOT TRUE');
+    expect(text({ show: "paid" }).sql).toContain('"booking_departure_checks"."fully_paid" IS TRUE');
+    expect(text({}).sql).not.toContain('"fully_paid"');
+  });
+
+  it("filters the supplier and also searches the supplier reference", () => {
+    const q = text({ supplier: "Jet2", q: "S-9" });
+    expect(q.sql).toContain('"tour_operator_table"."name" = ');
+    expect(q.sql).toContain('"booking_table"."supplier_ref" ILIKE');
+    expect(q.params).toEqual(expect.arrayContaining(["Jet2", "%S-9%"]));
+  });
+});
+
+describe("travelThenNameOrder", () => {
+  it("is travel date, then lower-cased full name, then booking id", () => {
+    const text = travelThenNameOrder().map((s) => render(s).sql);
+    expect(text[0]).toContain('"booking_table"."travel_date"');
+    expect(text[1]).toContain("lower(");
+    expect(text[2]).toContain('"booking_table"."id"');
   });
 });
 

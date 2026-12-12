@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { BALANCE_SHOWS, DEPARTURE_LIST_LIMITS, TICKET_SHOWS } from "@shared/departures/departures-list.contract";
 import { ukAddDays, ukDateString } from "../../utils/london-dates";
 
 const DAY_MS = 86_400_000;
@@ -71,6 +72,42 @@ export const summaryValidator = z.object({
   }).strict(),
 });
 
+const LIMITS = DEPARTURE_LIST_LIMITS;
+
+function wholeNumber(name: string, min: number, max: number) {
+  return z
+    .string()
+    .regex(/^\d{1,6}$/, `${name} must be a whole number`)
+    .refine((v) => Number(v) >= min && Number(v) <= max, `${name} must be between ${min} and ${max}`)
+    .optional();
+}
+
+const searchText = z
+  .string()
+  .max(LIMITS.maxQuery * 4, `q is limited to ${LIMITS.maxQuery} characters`)
+  .refine((v) => v.trim().length <= LIMITS.maxQuery, `q is limited to ${LIMITS.maxQuery} characters`)
+  .optional();
+
+const nameFilter = (name: string) =>
+  z.string().min(1, `${name} cannot be empty`).max(LIMITS.maxName, `${name} is too long`).optional();
+
+const pagingShape = {
+  q: searchText,
+  branchId,
+  page: wholeNumber("page", 1, LIMITS.maxPage),
+  pageSize: wholeNumber("pageSize", 1, LIMITS.maxPageSize),
+};
+
+export const ticketsPageValidator = z.object({
+  query: z.object({ ...pagingShape, show: z.enum(TICKET_SHOWS).optional(), operator: nameFilter("operator") }).strict(),
+});
+
+export const balancesPageValidator = z.object({
+  query: z.object({ ...pagingShape, show: z.enum(BALANCE_SHOWS).optional(), supplier: nameFilter("supplier") }).strict(),
+});
+
+export const facetsValidator = z.object({ query: z.object({ branchId }).strict() });
+
 export const patchCheckValidator = z.object({
   params: z.object({ bookingId: z.string().uuid("bookingId must be a valid id") }),
   body: z.object({ key: z.enum(CHECK_KEYS), value: z.boolean() }).strict(),
@@ -78,4 +115,7 @@ export const patchCheckValidator = z.object({
 
 export type ListQuery = z.infer<typeof listQuery>;
 export type SummaryQuery = z.infer<typeof summaryValidator>["query"];
-export type PatchCheckBody = z.infer<typeof patchCheckValidator>["body"];
+export type TicketsPageQuery = z.infer<typeof ticketsPageValidator>["query"];
+export type BalancesPageQuery = z.infer<typeof balancesPageValidator>["query"];
+export type FacetsQuery = z.infer<typeof facetsValidator>["query"];
+export type PatchCheckBody =z.infer<typeof patchCheckValidator>["body"];

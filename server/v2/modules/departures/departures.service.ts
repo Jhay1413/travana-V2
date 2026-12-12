@@ -6,7 +6,17 @@ import { bookingChecklistService } from "../booking-checklist/booking-checklist.
 import { bookingChecklistSync } from "../booking-checklist/booking-checklist-sync.service";
 import { departuresRepository } from "./departures.repository";
 import { balancesDueDates, bucketNotPaid, canComplete, patchFor, stampFor, stampWhat, summarise, toDepartureRow, withStored } from "./departures.math";
-import type { DepartureAccess, DepartureCheckKey, DepartureFilter, DepartureRawRow, DepartureRow, DepartureSummary } from "./departures.types";
+import {
+  DEFAULT_BALANCE_SHOW,
+  DEFAULT_TICKET_SHOW,
+  DEPARTURE_LIST_LIMITS,
+  type DepartureFacets,
+  type PagedDepartures,
+} from "@shared/departures/departures-list.contract";
+import type {
+  BalancesPageFilter, BalancesPageInput, DepartureAccess, DepartureCheckKey, DepartureFilter, DepartureRawRow, DepartureRow,
+  DepartureSummary, RawPage, TicketsPageFilter, TicketsPageInput,
+} from "./departures.types";
 
 const DEFAULT_DAYS = 7;
 
@@ -48,6 +58,18 @@ async function listRowsSynced(filter: DepartureFilter): Promise<DepartureRawRow[
   return changed > 0 ? departuresRepository.listRows(filter) : raw;
 }
 
+/** A page read, after syncing the derived ticks of the bookings on it; read again only when something changed. */
+async function pageSynced(read: () => Promise<RawPage>): Promise<RawPage> {
+  const page = await read();
+  const changed = await bookingChecklistSync.syncMany(page.rows.map((r) => r.bookingId));
+  return changed > 0 ? read() : page;
+}
+
+/** Distinct, non-empty names, sorted the way the page always sorted its dropdowns. */
+export function distinctSorted(values: string[]): string[] {
+  return [...new Set(values.filter((v) => v.trim() !== ""))].sort((a, b) => a.localeCompare(b));
+}
+
 export const departuresService = {
   /** Departures from `from` (default today, London) up to the exclusive `to`, soonest first; `limit` keeps the first N. */
   async list(
@@ -67,6 +89,61 @@ export const departuresService = {
     });
     const today = ukDateString(now);
     return { rows: raw.map((r) => toDepartureRow(r, today)) };
+  },
+
+  /**
+   * One page of the Tickets list (live bookings travelling today or later). Searched, filtered and ordered in SQL. The
+   * page's own bookings are synced first, and the page is read again when that changed anything.
+   */
+  async ticketsPage(scope: Scope, input: TicketsPageInput, now: Date = new Date()): Promise<PagedDepartures<DepartureRow>> {
+    const access = await resolveAccessFor(scope, input.branchId);
+    const today = ukDateString(now);
+    const pageSize = input.pageSize ?? DEPARTURE_LIST_LIMITS.pageSize;
+    const page = input.page ?? 1;
+    const filter: TicketsPageFilter = {
+      ...access,
+      todayYmd: today,
+      show: input.show ?? DEFAULT_TICKET_SHOW,
+      q: input.q?.trim() || null,
+      operator: input.operator || null,
+      limit: pageSize,
+      offset: (page - 1) * pageSize,
+    };
+    const raw = await pageSynced(() => departuresRepository.findTicketsPage(filter));
+    return { rows: raw.rows.map((r) => toDepartureRow(r, today)), total: raw.total, page, pageSize };
+  },
+
+  /** One page of the Balances list: balance due now first, then soonest departure. Same rules as ticketsPage. */
+  async balancesPage(scope: Scope, input: BalancesPageInput, now: Date = new Date()): Promise<PagedDepartures<DepartureRow>> {
+    const access = await resolveAccessFor(scope, input.branchId);
+    const today = ukDateString(now);
+    const pageSize = input.pageSize ?? DEPARTURE_LIST_LIMITS.pageSize;
+    const page = input.page ?? 1;
+    const filter: BalancesPageFilter = {
+      ...access,
+      todayYmd: today,
+      show: input.show ?? DEFAULT_BALANCE_SHOW,
+      q: input.q?.trim() || null,
+      supplier: input.supplier || null,
+      limit: pageSize,
+      offset: (page - 1) * pageSize,
+    };
+    const raw = await pageSynced(() => departuresRepository.findBalancesPage(filter));
+    return { rows: raw.rows.map((r) => toDepartureRow(r, today)), total: raw.total, page, pageSize };
+  },
+
+  /**
+   * The tab badges, status-line counts and dropdown options over the whole scope (upcoming live bookings). The whole
+   * scope is synced first, exactly as the unpaged list read did, so the counts follow the data.
+   */
+  async facets(scope: Scope, branchId?: string, now: Date = new Date()): Promise<DepartureFacets> {
+    const access = await resolveAccessFor(scope, branchId);
+    const today = ukDateString(now);
+    const ids = await departuresRepository.listBookingIds({ ...access, fromYmd: today, toExclYmd: null });
+    await bookingChecklistSync.syncMany(ids);
+    const raw = await departuresRepository.findFacets({ ...access, todayYmd: today });
+    const names = distinctSorted(raw.operatorNames);
+    return { ticketCounts: raw.ticketCounts, balanceCounts: raw.balanceCounts, operators: names, suppliers: names };
   },
 
   /** Counts for today up to and including today + days, from one list query. */

@@ -534,6 +534,40 @@ export async function seedLegacyBooking(input: {
   return { transactionId: txn.id, bookingId: b.id };
 }
 
+/**
+ * Many live bookings at once for the Departures lists (paging needs more than one page). Straight rows, no deal flow:
+ * a client, a deal and a booking each, travel dates `daysAhead` + index days from today (UTC), refs "<prefix>-001"...
+ */
+export async function seedDepartureBookings(input: {
+  userId: string;
+  orgId: string;
+  branchId: string;
+  holidayTypeId: string;
+  count: number;
+  prefix: string;
+  daysAhead?: number;
+  /** Surname of every client (first names are "Pax 001"...). */
+  surname?: string;
+}): Promise<Array<{ bookingId: string; haysRef: string }>> {
+  const out: Array<{ bookingId: string; haysRef: string }> = [];
+  for (let i = 1; i <= input.count; i++) {
+    const n = String(i).padStart(3, "0");
+    const client = await makeClient({ orgId: input.orgId, branchId: input.branchId, firstName: `Pax ${n}`, surename: input.surname ?? "Pager" });
+    const txn = await makeTransaction({
+      user_id: input.userId,
+      org_id: input.orgId,
+      branch_id: input.branchId,
+      client_id: client.id,
+      status: "on_booking",
+    });
+    const travelDate = new Date(Date.now() + ((input.daysAhead ?? 10) + i) * 86_400_000).toISOString().slice(0, 10);
+    const haysRef = `${input.prefix}-${n}`;
+    const b = await makeBooking({ transaction_id: txn.id, hays_ref: haysRef, supplier_ref: `SUP-${n}`, travel_date: travelDate, title: `Paged ${n}`, adult: 2, holiday_type_id: input.holidayTypeId });
+    out.push({ bookingId: b.id, haysRef });
+  }
+  return out;
+}
+
 /** Tables that would hold a per-agency messaging login or token. The suite must never put a row in any of them. */
 export const MESSAGING_CONFIG_TABLES = [
   "sendseven_integrations",

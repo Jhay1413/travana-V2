@@ -1,5 +1,7 @@
 import { useEffect, type ReactNode } from "react";
-import { Search } from "lucide-react";
+import { AlertCircle, Loader2, Search } from "lucide-react";
+import { ListPager } from "@/components/shared/list-pager";
+import { Card } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 import { dayLabel, formatTravelDate, isSoon } from "../../lib/day-labels";
@@ -102,6 +104,67 @@ export function ListHead({ id, title, status, testId }: { id: string; title: str
         {status}
       </p>
     </div>
+  );
+}
+
+/** Shown while a list (or its counts) loads for the first time. */
+export function ListLoading() {
+  return (
+    <div className="flex min-h-[40vh] items-center justify-center gap-2 text-sm text-muted-foreground" data-testid="departures-loading">
+      <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+      Loading departures…
+    </div>
+  );
+}
+
+/** The error card. With `onRetry` it also offers Try again (used inside a list, under its toolbar). */
+export function ListError({ error, onRetry, retryTestId }: { error: unknown; onRetry?: () => void; retryTestId?: string }) {
+  return (
+    <Card className="mx-auto mt-6 max-w-md p-6 text-center" data-testid="departures-error">
+      <AlertCircle className="mx-auto mb-2 h-6 w-6 text-status-failed-fg" aria-hidden />
+      <h2 className="text-base font-semibold">Couldn't load departures</h2>
+      <p className="mt-1 text-xs text-muted-foreground">{error instanceof Error ? error.message : "Please try again in a moment."}</p>
+      {onRetry && (
+        <button
+          type="button"
+          onClick={onRetry}
+          data-testid={retryTestId}
+          className="mt-3 min-h-9 cursor-pointer rounded-[10px] border border-social-border bg-card px-3 text-[13px] font-semibold text-foreground"
+        >
+          Try again
+        </button>
+      )}
+    </Card>
+  );
+}
+
+/** "Showing 1 to 25 of 54" with Previous / Next under a list. `busy` switches both buttons off while another page loads. */
+export function ListPagerBar({
+  page,
+  pageSize,
+  total,
+  onPage,
+  testIdPrefix,
+  busy = false,
+}: {
+  page: number;
+  pageSize: number;
+  total: number;
+  onPage: (page: number) => void;
+  testIdPrefix: string;
+  busy?: boolean;
+}) {
+  return (
+    <ListPager
+      page={page}
+      disabled={busy}
+      pageSize={pageSize}
+      total={total}
+      onPage={onPage}
+      testIdPrefix={testIdPrefix}
+      className="border-t border-social-border pt-3 text-[13px] text-social-muted"
+      buttonClassName="min-h-9 cursor-pointer rounded-[10px] border border-social-border bg-card px-3 text-[13px] font-semibold text-foreground disabled:cursor-default disabled:opacity-50"
+    />
   );
 }
 

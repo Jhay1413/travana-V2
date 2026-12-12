@@ -1,4 +1,5 @@
-import type { DepartureRow, DeparturesTab } from "../types";
+import type { DepartureFacets } from "@shared/departures/departures-list.contract";
+import type { DeparturesTab } from "../types";
 
 export const TICKETS_PATH = "/agency/departures";
 export const BALANCES_PATH = "/agency/departures/balances";
@@ -21,12 +22,9 @@ export interface TabCounts {
   balances: number;
 }
 
-/** Tab badges: trips not completed, bookings not fully paid. */
-export function tabCounts(rows: DepartureRow[]): TabCounts {
-  return {
-    tickets: rows.filter((r) => !r.checks.completed).length,
-    balances: rows.filter((r) => !r.checks.fullyPaid).length,
-  };
+/** Tab badges, from the facets: trips not completed, bookings not fully paid. */
+export function tabCounts(facets: Pick<DepartureFacets, "ticketCounts" | "balanceCounts">): TabCounts {
+  return { tickets: facets.ticketCounts.todo, balances: facets.balanceCounts.unpaid };
 }
 
 /** Branch managers' dashboard is "Dashboard" at /branch-overview; admins' is "Home". */
