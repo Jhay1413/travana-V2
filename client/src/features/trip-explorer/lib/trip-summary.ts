@@ -49,20 +49,7 @@ export function formatBarValue(chart: ChartName, value: number): string {
   return gbpShort(value);
 }
 
-/** "Showing 16 to 30 of 44", or "0 results". */
-export function pageText(page: number, pageSize: number, total: number): string {
-  if (total <= 0) return "0 results";
-  const from = (page - 1) * pageSize + 1;
-  return `Showing ${from} to ${Math.min(total, page * pageSize)} of ${total}`;
-}
-
-export function pageCount(total: number, pageSize: number): number {
-  return Math.max(1, Math.ceil(total / pageSize));
-}
-
-export function clampPage(page: number, total: number, pageSize: number): number {
-  return Math.min(Math.max(1, page), pageCount(total, pageSize));
-}
+export { clampPage, pageCount, pageText } from "@/lib/paging";
 
 /** Margin of the whole filtered set. Only meaningful when every row can carry profit, so enquiries blank it. */
 export function footMargin(kind: SectionKey, totals: TripTotals | undefined): string {

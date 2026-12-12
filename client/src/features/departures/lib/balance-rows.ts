@@ -1,43 +1,15 @@
+import type { BalanceCounts, BalanceShow } from "@shared/departures/departures-list.contract";
 import type { DepartureRow } from "../types";
-import { daysAway, formatTravelDate } from "./day-labels";
-import { ALL_OPTION, byTravelThenName, matchesQuery, type ListEmpty } from "./ticket-rows";
+import { formatTravelDate } from "./day-labels";
+import { ALL_OPTION, type ListEmpty } from "./ticket-rows";
 
-export type BalanceShow = "unpaid" | "paid" | "all";
+export type { BalanceCounts, BalanceShow };
 
 export interface BalanceFilters {
   show: BalanceShow;
   query: string;
   /** Supplier (tour operator) name, or "all". */
   supplier: string;
-}
-
-export function filterBalances(rows: DepartureRow[], f: BalanceFilters): DepartureRow[] {
-  return rows
-    .filter((r) => (f.show === "all" ? true : f.show === "paid" ? r.checks.fullyPaid : !r.checks.fullyPaid))
-    .filter((r) => f.supplier === ALL_OPTION || r.operatorName === f.supplier)
-    .filter((r) => matchesQuery(f.query, r.haysRef, r.leadPassenger, r.destination, r.operatorName, r.supplierRef))
-    .sort(byDueThenTravel);
-}
-
-/** Balance due now first, then soonest departure, then client name. */
-export function byDueThenTravel(a: DepartureRow, b: DepartureRow): number {
-  return Number(b.dueNow) - Number(a.dueNow) || byTravelThenName(a, b);
-}
-
-export interface BalanceCounts {
-  total: number;
-  paid: number;
-  unpaid: number;
-  /** Not paid and balance due now (server rule). */
-  dueNow: number;
-  /** Not paid and the final-balance date has not arrived. */
-  notDueYet: number;
-}
-
-export function balanceCounts(rows: DepartureRow[]): BalanceCounts {
-  const paid = rows.filter((r) => r.checks.fullyPaid).length;
-  const dueNow = rows.filter((r) => r.dueNow).length;
-  return { total: rows.length, paid, unpaid: rows.length - paid, dueNow, notDueYet: rows.length - paid - dueNow };
 }
 
 /** "10 bookings · 3 fully paid · 7 still to pay: 4 balance due now, 3 not due yet" */

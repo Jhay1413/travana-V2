@@ -1,3 +1,12 @@
+import type {
+  BalanceCounts,
+  BalanceShow,
+  DepartureFacets,
+  PagedDepartures,
+  TicketCounts,
+  TicketShow,
+} from "@shared/departures/departures-list.contract";
+
 // HTTP contract of /api/v2/departures (mirrors server/v2/modules/departures).
 export interface DepartureChecks {
   checkIn: boolean;
@@ -83,3 +92,24 @@ export interface DepartureListParams {
 }
 
 export type DeparturesTab = "tickets" | "balances";
+
+export type { BalanceCounts, BalanceShow, DepartureFacets, TicketCounts, TicketShow };
+export type DeparturePage = PagedDepartures<DepartureRow>;
+
+/** What the Tickets list asks for. `operator` is a name or "all"; `q` is what is typed (trimmed before sending). */
+export interface TicketsPageParams {
+  branchId?: string;
+  show: TicketShow;
+  q: string;
+  operator: string;
+  page: number;
+}
+
+/** What the Balances list asks for. `supplier` is a name or "all". */
+export interface BalancesPageParams {
+  branchId?: string;
+  show: BalanceShow;
+  q: string;
+  supplier: string;
+  page: number;
+}

@@ -1,6 +1,16 @@
 import axiosClient from "@/api/client/axios-client";
 import { DEPARTURES_ENDPOINTS } from "@/api/endpoints";
-import type { DepartureCheckKey, DepartureListParams, DepartureRow, DepartureSummary } from "../types";
+import { balancesQueryParams, ticketsQueryParams } from "../lib/list-params";
+import type {
+  BalancesPageParams,
+  DepartureCheckKey,
+  DepartureFacets,
+  DeparturePage,
+  DepartureListParams,
+  DepartureRow,
+  DepartureSummary,
+  TicketsPageParams,
+} from "../types";
 
 // The axios response interceptor already unwraps the `{ success, data }` envelope,
 // so `response.data` IS the payload here.
@@ -15,6 +25,20 @@ export const departuresApi = {
       },
     });
     return data.rows;
+  },
+  ticketsPage: async (params: TicketsPageParams): Promise<DeparturePage> => {
+    const { data } = await axiosClient.get<DeparturePage>(DEPARTURES_ENDPOINTS.tickets, { params: ticketsQueryParams(params) });
+    return data;
+  },
+  balancesPage: async (params: BalancesPageParams): Promise<DeparturePage> => {
+    const { data } = await axiosClient.get<DeparturePage>(DEPARTURES_ENDPOINTS.balances, { params: balancesQueryParams(params) });
+    return data;
+  },
+  facets: async (branchId?: string): Promise<DepartureFacets> => {
+    const { data } = await axiosClient.get<DepartureFacets>(DEPARTURES_ENDPOINTS.facets, {
+      params: branchId ? { branchId } : {},
+    });
+    return data;
   },
   summary: async (days: number, branchId?: string): Promise<DepartureSummary> => {
     const { data } = await axiosClient.get<DepartureSummary>(DEPARTURES_ENDPOINTS.summary, {

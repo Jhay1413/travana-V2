@@ -58,6 +58,9 @@ export const FORWARDS_ENDPOINTS = {
 export const DEPARTURES_ENDPOINTS = {
   list: `${API_V2}/departures`,
   summary: `${API_V2}/departures/summary`,
+  tickets: `${API_V2}/departures/tickets`,
+  balances: `${API_V2}/departures/balances`,
+  facets: `${API_V2}/departures/facets`,
   checks: (bookingId: string) => `${API_V2}/departures/${encodeURIComponent(bookingId)}/checks`,
 } as const;
 

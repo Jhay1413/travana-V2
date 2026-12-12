@@ -1,7 +1,78 @@
 import { describe, it, expect } from "vitest";
-import { listValidator, patchCheckValidator, summaryValidator } from "./departures.validator";
+import {
+  balancesPageValidator,
+  facetsValidator,
+  listValidator,
+  patchCheckValidator,
+  summaryValidator,
+  ticketsPageValidator,
+} from "./departures.validator";
 
 const ID = "0b9f1c52-6a1e-4c1c-9d55-1d6a3f0a2b10";
+
+describe("ticketsPageValidator", () => {
+  const ok = (query: Record<string, unknown>) => ticketsPageValidator.safeParse({ query }).success;
+
+  it("accepts no query, and every known field", () => {
+    expect(ok({})).toBe(true);
+    expect(ok({ show: "done", q: "rhodes", operator: "TUI", branchId: ID, page: "2", pageSize: "100" })).toBe(true);
+  });
+
+  it("only knows todo, done and all", () => {
+    for (const show of ["todo", "done", "all"]) expect(ok({ show })).toBe(true);
+    expect(ok({ show: "unpaid" })).toBe(false);
+  });
+
+  it("page is a whole number from 1; pageSize from 1 to 100", () => {
+    expect(ok({ page: "1" })).toBe(true);
+    expect(ok({ page: "0" })).toBe(false);
+    expect(ok({ page: "-1" })).toBe(false);
+    expect(ok({ page: "1.5" })).toBe(false);
+    expect(ok({ page: "abc" })).toBe(false);
+    expect(ok({ page: "100001" })).toBe(false);
+    expect(ok({ pageSize: "1" })).toBe(true);
+    expect(ok({ pageSize: "100" })).toBe(true);
+    expect(ok({ pageSize: "101" })).toBe(false);
+    expect(ok({ pageSize: "0" })).toBe(false);
+  });
+
+  it("q may be 80 characters after trimming, no more; arrays are refused", () => {
+    expect(ok({ q: "x".repeat(80) })).toBe(true);
+    expect(ok({ q: `  ${"x".repeat(80)}  ` })).toBe(true);
+    expect(ok({ q: "x".repeat(81) })).toBe(false);
+    expect(ok({ q: ["a", "b"] })).toBe(false);
+  });
+
+  it("branchId must be a uuid, operator a non-empty name, and unknown keys are refused", () => {
+    expect(ok({ branchId: "nope" })).toBe(false);
+    expect(ok({ operator: "" })).toBe(false);
+    expect(ok({ operator: "x".repeat(201) })).toBe(false);
+    expect(ok({ supplier: "TUI" })).toBe(false);
+    expect(ok({ limit: "5" })).toBe(false);
+  });
+});
+
+describe("balancesPageValidator", () => {
+  const ok = (query: Record<string, unknown>) => balancesPageValidator.safeParse({ query }).success;
+
+  it("accepts unpaid, paid and all, with a supplier", () => {
+    for (const show of ["unpaid", "paid", "all"]) expect(ok({ show, supplier: "Jet2", page: "1", pageSize: "25", q: "S1" })).toBe(true);
+    expect(ok({ show: "todo" })).toBe(false);
+  });
+
+  it("uses supplier, not operator", () => {
+    expect(ok({ operator: "TUI" })).toBe(false);
+  });
+});
+
+describe("facetsValidator", () => {
+  it("takes only an optional shop", () => {
+    expect(facetsValidator.safeParse({ query: {} }).success).toBe(true);
+    expect(facetsValidator.safeParse({ query: { branchId: ID } }).success).toBe(true);
+    expect(facetsValidator.safeParse({ query: { branchId: "nope" } }).success).toBe(false);
+    expect(facetsValidator.safeParse({ query: { show: "all" } }).success).toBe(false);
+  });
+});
 
 describe("listValidator", () => {
   const ok = (query: Record<string, string>) => listValidator.safeParse({ query }).success;

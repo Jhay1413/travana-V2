@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { makeRow } from "./fixtures";
 import { adjacentTab, balancesHref, branchFromSearch, breadcrumbRoot, tabCounts, tabFromPath, tabPath } from "./tabs";
 
 describe("departure tabs", () => {
@@ -16,9 +15,12 @@ describe("departure tabs", () => {
     expect(adjacentTab("balances")).toBe("tickets");
   });
 
-  it("counts not completed trips and not fully paid bookings", () => {
-    const rows = [makeRow({ checks: { completed: true, fullyPaid: true } }), makeRow({ checks: { fullyPaid: true } }), makeRow()];
-    expect(tabCounts(rows)).toEqual({ tickets: 2, balances: 1 });
+  it("badges come from the facets: trips not completed, bookings not fully paid", () => {
+    const facets = {
+      ticketCounts: { total: 3, done: 1, todo: 2, noPassport: 1, leavingSoon: 0 },
+      balanceCounts: { total: 3, paid: 2, unpaid: 1, dueNow: 1, notDueYet: 0 },
+    };
+    expect(tabCounts(facets)).toEqual({ tickets: 2, balances: 1 });
   });
 
   it("uses the manager breadcrumb root for branch managers", () => {

@@ -547,6 +547,13 @@
       "when": 1796890731679,
       "tag": "0077_military_fenris",
       "breakpoints": true
+    },
+    {
+      "idx": 78,
+      "version": "7",
+      "when": 1796986635172,
+      "tag": "0078_lowly_eternity",
+      "breakpoints": true
     }
   ]
 }

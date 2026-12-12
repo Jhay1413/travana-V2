@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 vi.mock("./departures.service", () => ({
-  departuresService: { list: vi.fn(), summary: vi.fn(), setCheck: vi.fn() },
+  departuresService: { list: vi.fn(), summary: vi.fn(), setCheck: vi.fn(), ticketsPage: vi.fn(), balancesPage: vi.fn(), facets: vi.fn() },
 }));
 
 import { departuresController } from "./departures.controller";
@@ -69,6 +69,50 @@ describe("departuresController", () => {
     expect(departuresService.list).toHaveBeenLastCalledWith(scopeMatcher, undefined, undefined, undefined, "b2", undefined);
     await departuresController.summary(req({ query: { days: "14", branchId: "b2" } }), mockRes() as never, vi.fn());
     expect(departuresService.summary).toHaveBeenLastCalledWith(scopeMatcher, 14, undefined, "b2");
+  });
+
+  it("ticketsPage converts page and pageSize to numbers, forwards the filters and wraps the page", async () => {
+    const data = { rows: [], total: 0, page: 2, pageSize: 10 };
+    vi.mocked(departuresService.ticketsPage).mockResolvedValue(data as never);
+    const res = mockRes();
+    await departuresController.ticketsPage(
+      req({ query: { show: "done", q: "rhodes", operator: "TUI", branchId: "b2", page: "2", pageSize: "10" } }),
+      res as never,
+      vi.fn(),
+    );
+    expect(departuresService.ticketsPage).toHaveBeenCalledWith(scopeMatcher, {
+      show: "done", q: "rhodes", operator: "TUI", branchId: "b2", page: 2, pageSize: 10,
+    });
+    expect(res.json).toHaveBeenCalledWith({ success: true, message: expect.any(String), data });
+  });
+
+  it("ticketsPage leaves everything undefined when nothing is asked (the service applies the defaults)", async () => {
+    vi.mocked(departuresService.ticketsPage).mockResolvedValue({} as never);
+    await departuresController.ticketsPage(req(), mockRes() as never, vi.fn());
+    expect(departuresService.ticketsPage).toHaveBeenCalledWith(scopeMatcher, {
+      show: undefined, q: undefined, operator: undefined, branchId: undefined, page: undefined, pageSize: undefined,
+    });
+  });
+
+  it("balancesPage forwards show, q, supplier, branch and the converted numbers", async () => {
+    vi.mocked(departuresService.balancesPage).mockResolvedValue({} as never);
+    await departuresController.balancesPage(
+      req({ query: { show: "paid", q: "S1", supplier: "Jet2", page: "3", pageSize: "50" } }),
+      mockRes() as never,
+      vi.fn(),
+    );
+    expect(departuresService.balancesPage).toHaveBeenCalledWith(scopeMatcher, {
+      show: "paid", q: "S1", supplier: "Jet2", branchId: undefined, page: 3, pageSize: 50,
+    });
+  });
+
+  it("facets forwards the branch and wraps the answer", async () => {
+    const data = { operators: [] };
+    vi.mocked(departuresService.facets).mockResolvedValue(data as never);
+    const res = mockRes();
+    await departuresController.facets(req({ query: { branchId: "b2" } }), res as never, vi.fn());
+    expect(departuresService.facets).toHaveBeenCalledWith(scopeMatcher, "b2");
+    expect(res.json).toHaveBeenCalledWith({ success: true, message: expect.any(String), data });
   });
 
   it("setCheck passes the booking id, key and value and returns the row", async () => {

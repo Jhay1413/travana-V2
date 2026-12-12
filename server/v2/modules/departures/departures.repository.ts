@@ -1,9 +1,12 @@
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, sql, type SQL } from "drizzle-orm";
 import { AppError } from "../../utils/error-handler";
 import { db } from "../../config/database";
 import { booking, bookingDepartureChecks, clientTable, org_tour_operator, tour_operator, transaction, user } from "@shared/schema";
-import { departureWhere, destinationExpr } from "./departures.sql";
-import type { BalanceCandidate, CheckStamp, ChecksPatch, ChecksState, DepartureChecks, DepartureFilter, DepartureRawRow, StoredChecks } from "./departures.types";
+import { balancesConds, departureWhere, destinationExpr, dueNowExpr, ticketsConds, travelThenNameOrder } from "./departures.sql";
+import type {
+  BalanceCandidate, BalancesPageFilter, CheckStamp, ChecksPatch, ChecksState, DepartureAccess, DepartureChecks, DepartureFilter,
+  DepartureRawRow, FacetsRaw, RawPage, StoredChecks, TicketsPageFilter,
+} from "./departures.types";
 
 const STATE_COLUMNS = {
   checkIn: bookingDepartureChecks.checkIn,
@@ -46,38 +49,86 @@ async function guardMigrated<T>(run: () => Promise<T>): Promise<T> {
   }
 }
 
+/** The columns of one list row (shared by the bare list and the paged lists). */
+function rowColumns() {
+  return {
+    bookingId: booking.id,
+    transactionId: transaction.id,
+    clientId: clientTable.id,
+    firstName: clientTable.firstName,
+    surename: clientTable.surename,
+    travelDate: booking.travel_date,
+    nights: booking.num_of_nights,
+    travellers: sql<number>`(${booking.adult} + ${booking.child} + ${booking.infant})`,
+    title: booking.title,
+    destination: destinationExpr(),
+    operatorName: tour_operator.name,
+    operatorLogoUrl: tour_operator.logo_url,
+    haysRef: booking.hays_ref,
+    supplierRef: booking.supplier_ref,
+    checkIn: bookingDepartureChecks.checkIn,
+    ticketsInHouse: bookingDepartureChecks.ticketsInHouse,
+    passportInfo: bookingDepartureChecks.passportInfo,
+    ticketsPickUp: bookingDepartureChecks.ticketsPickUp,
+    completed: bookingDepartureChecks.completed,
+    fullyPaid: bookingDepartureChecks.fullyPaid,
+    lastChangeBy: bookingDepartureChecks.lastChangeBy,
+    lastChangeByName: bookingDepartureChecks.lastChangeByName,
+    lastChangeAt: bookingDepartureChecks.lastChangeAt,
+    lastChangeWhat: bookingDepartureChecks.lastChangeWhat,
+    balanceDueWeeks: org_tour_operator.balance_due_weeks,
+  };
+}
+
+interface PageSpec {
+  orgId: string;
+  where: SQL;
+  orderBy: SQL[];
+  limit: number;
+  offset: number;
+}
+
+/** One page plus the size of the whole filtered set from the same query; counts separately only for an empty later page. */
+async function selectPage(p: PageSpec): Promise<RawPage> {
+  const result = await guardMigrated(() => db
+    .select({ ...rowColumns(), totalCount: sql<number>`COUNT(*) OVER()::int` })
+    .from(booking)
+    .innerJoin(transaction, eq(booking.transaction_id, transaction.id))
+    .innerJoin(clientTable, eq(transaction.client_id, clientTable.id))
+    .leftJoin(tour_operator, eq(tour_operator.id, booking.main_tour_operator_id))
+    .leftJoin(bookingDepartureChecks, eq(bookingDepartureChecks.bookingId, booking.id))
+    .leftJoin(
+      org_tour_operator,
+      and(eq(org_tour_operator.tour_operator_id, booking.main_tour_operator_id), eq(org_tour_operator.org_id, p.orgId)),
+    )
+    .where(p.where)
+    .orderBy(...p.orderBy)
+    .limit(p.limit)
+    .offset(p.offset));
+  const first = result[0];
+  if (first) return { rows: result.map(({ totalCount: _t, ...row }) => row), total: Number(first.totalCount) };
+  if (p.offset === 0) return { rows: [], total: 0 };
+  const [counted] = await guardMigrated(() => db
+    .select({ n: sql<number>`COUNT(*)::int` })
+    .from(booking)
+    .innerJoin(transaction, eq(booking.transaction_id, transaction.id))
+    .innerJoin(clientTable, eq(transaction.client_id, clientTable.id))
+    .leftJoin(tour_operator, eq(tour_operator.id, booking.main_tour_operator_id))
+    .leftJoin(bookingDepartureChecks, eq(bookingDepartureChecks.bookingId, booking.id))
+    .leftJoin(
+      org_tour_operator,
+      and(eq(org_tour_operator.tour_operator_id, booking.main_tour_operator_id), eq(org_tour_operator.org_id, p.orgId)),
+    )
+    .where(p.where));
+  return { rows: [], total: Number(counted?.n ?? 0) };
+}
+
 /** Reads and the one write for the departures checklist. Every read starts from departureWhere (org first). */
 export const departuresRepository = {
   /** Live bookings in the filter, soonest first then by client name. A booking with no checks row reads as nulls. */
   async listRows(f: DepartureFilter): Promise<DepartureRawRow[]> {
     const query = db
-      .select({
-        bookingId: booking.id,
-        transactionId: transaction.id,
-        clientId: clientTable.id,
-        firstName: clientTable.firstName,
-        surename: clientTable.surename,
-        travelDate: booking.travel_date,
-        nights: booking.num_of_nights,
-        travellers: sql<number>`(${booking.adult} + ${booking.child} + ${booking.infant})`,
-        title: booking.title,
-        destination: destinationExpr(),
-        operatorName: tour_operator.name,
-        operatorLogoUrl: tour_operator.logo_url,
-        haysRef: booking.hays_ref,
-        supplierRef: booking.supplier_ref,
-        checkIn: bookingDepartureChecks.checkIn,
-        ticketsInHouse: bookingDepartureChecks.ticketsInHouse,
-        passportInfo: bookingDepartureChecks.passportInfo,
-        ticketsPickUp: bookingDepartureChecks.ticketsPickUp,
-        completed: bookingDepartureChecks.completed,
-        fullyPaid: bookingDepartureChecks.fullyPaid,
-        lastChangeBy: bookingDepartureChecks.lastChangeBy,
-        lastChangeByName: bookingDepartureChecks.lastChangeByName,
-        lastChangeAt: bookingDepartureChecks.lastChangeAt,
-        lastChangeWhat: bookingDepartureChecks.lastChangeWhat,
-        balanceDueWeeks: org_tour_operator.balance_due_weeks,
-      })
+      .select(rowColumns())
       .from(booking)
       .innerJoin(transaction, eq(booking.transaction_id, transaction.id))
       .innerJoin(clientTable, eq(transaction.client_id, clientTable.id))
@@ -88,11 +139,7 @@ export const departuresRepository = {
         and(eq(org_tour_operator.tour_operator_id, booking.main_tour_operator_id), eq(org_tour_operator.org_id, f.orgId)),
       )
       .where(departureWhere(f))
-      .orderBy(
-        asc(booking.travel_date),
-        asc(sql`lower(${clientTable.firstName} || ' ' || ${clientTable.surename})`),
-        asc(booking.id),
-      );
+      .orderBy(...travelThenNameOrder());
     return guardMigrated(() => (f.limit ? query.limit(f.limit) : query));
   },
 
@@ -112,6 +159,87 @@ export const departuresRepository = {
         and(eq(org_tour_operator.tour_operator_id, booking.main_tour_operator_id), eq(org_tour_operator.org_id, f.orgId)),
       )
       .where(and(departureWhere(f), sql`${bookingDepartureChecks.fullyPaid} IS NOT TRUE`)));
+  },
+
+  /** One page of the Tickets list: filtered and searched in SQL, travel date then name then booking id. */
+  async findTicketsPage(f: TicketsPageFilter): Promise<RawPage> {
+    return selectPage({
+      orgId: f.orgId,
+      where: and(...ticketsConds(f)) as SQL,
+      orderBy: travelThenNameOrder(),
+      limit: f.limit,
+      offset: f.offset,
+    });
+  },
+
+  /** One page of the Balances list: balance due now first, then travel date, name and booking id. */
+  async findBalancesPage(f: BalancesPageFilter): Promise<RawPage> {
+    return selectPage({
+      orgId: f.orgId,
+      where: and(...balancesConds(f)) as SQL,
+      orderBy: [sql`${dueNowExpr(f.todayYmd)} DESC`, ...travelThenNameOrder()],
+      limit: f.limit,
+      offset: f.offset,
+    });
+  },
+
+  /** Ids of every live booking in the filter (no joins beyond the scope), for the read-side sync. */
+  async listBookingIds(f: DepartureFilter): Promise<string[]> {
+    const rows = await guardMigrated(() => db
+      .select({ id: booking.id })
+      .from(booking)
+      .innerJoin(transaction, eq(booking.transaction_id, transaction.id))
+      .innerJoin(clientTable, eq(transaction.client_id, clientTable.id))
+      .where(departureWhere(f)));
+    return rows.map((r) => r.id);
+  },
+
+  /**
+   * The counts of the whole scope (live bookings travelling from `todayYmd`) for the Tickets and Balances tabs, and the
+   * distinct main operator names. Missing checks read as not done / not paid, as in toDepartureRow.
+   */
+  async findFacets(f: DepartureAccess & { todayYmd: string }): Promise<FacetsRaw> {
+    const where = departureWhere({ orgId: f.orgId, branchId: f.branchId, fromYmd: f.todayYmd, toExclYmd: null });
+    const completed = bookingDepartureChecks.completed;
+    const dueNow = dueNowExpr(f.todayYmd);
+    const [counts] = await guardMigrated(() => db
+      .select({
+        total: sql<number>`COUNT(*)::int`,
+        done: sql<number>`(COUNT(*) FILTER (WHERE ${completed} IS TRUE))::int`,
+        noPassport: sql<number>`(COUNT(*) FILTER (WHERE ${completed} IS NOT TRUE AND ${bookingDepartureChecks.passportInfo} IS NOT TRUE))::int`,
+        leavingSoon: sql<number>`(COUNT(*) FILTER (WHERE ${completed} IS NOT TRUE AND ${booking.travel_date} <= (${f.todayYmd}::date + 3)))::int`,
+        paid: sql<number>`(COUNT(*) FILTER (WHERE ${bookingDepartureChecks.fullyPaid} IS TRUE))::int`,
+        dueNow: sql<number>`(COUNT(*) FILTER (WHERE ${dueNow}))::int`,
+      })
+      .from(booking)
+      .innerJoin(transaction, eq(booking.transaction_id, transaction.id))
+      .innerJoin(clientTable, eq(transaction.client_id, clientTable.id))
+      .leftJoin(bookingDepartureChecks, eq(bookingDepartureChecks.bookingId, booking.id))
+      .leftJoin(
+        org_tour_operator,
+        and(eq(org_tour_operator.tour_operator_id, booking.main_tour_operator_id), eq(org_tour_operator.org_id, f.orgId)),
+      )
+      .where(where));
+    const names = await guardMigrated(() => db
+      .selectDistinct({ name: tour_operator.name })
+      .from(booking)
+      .innerJoin(transaction, eq(booking.transaction_id, transaction.id))
+      .innerJoin(clientTable, eq(transaction.client_id, clientTable.id))
+      .innerJoin(tour_operator, eq(tour_operator.id, booking.main_tour_operator_id))
+      .where(where));
+    const total = Number(counts?.total ?? 0);
+    const done = Number(counts?.done ?? 0);
+    const paid = Number(counts?.paid ?? 0);
+    const due = Number(counts?.dueNow ?? 0);
+    return {
+      ticketCounts: {
+        total, done, todo: total - done,
+        noPassport: Number(counts?.noPassport ?? 0),
+        leavingSoon: Number(counts?.leavingSoon ?? 0),
+      },
+      balanceCounts: { total, paid, unpaid: total - paid, dueNow: due, notDueYet: total - paid - due },
+      operatorNames: names.map((n) => n.name).filter((n): n is string => !!n && n.trim() !== ""),
+    };
   },
 
   /** One in-scope booking (no date bound), or null when it is outside the filter. */
