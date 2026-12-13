@@ -6,6 +6,7 @@ import type { DelegateConnectInput } from "../types";
 export const integrationsKeys = {
   status: () => [...channelsKeys.all, "status"] as const,
   health: () => [...channelsKeys.all, "health"] as const,
+  activity: () => [...channelsKeys.all, "activity"] as const,
 };
 
 export function useChannelWorkspaceStatus() {
@@ -20,6 +21,16 @@ export function useChannelHealth(enabled = true) {
   return useQuery({
     queryKey: integrationsKeys.health(),
     queryFn: () => channelsExtraApi.health(),
+    enabled,
+    staleTime: 30_000,
+  });
+}
+
+/** Recent activity and this week's automatic-message count. Under channelsKeys, so a disconnect or a return to the tab refreshes it. */
+export function useChannelActivity(enabled = true) {
+  return useQuery({
+    queryKey: integrationsKeys.activity(),
+    queryFn: () => channelsExtraApi.activity(),
     enabled,
     staleTime: 30_000,
   });

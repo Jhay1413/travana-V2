@@ -13,8 +13,14 @@ vi.mock("./channels.repository", () => ({
   },
 }));
 
+vi.mock("./channels-activity.service", () => ({
+  channelsActivityService: { activity: vi.fn(), record: vi.fn() },
+}));
+
 import { AppError } from "../../utils/error-handler";
-import { channelsService } from "./channels.service";
+import { channelsActivityService } from "./channels-activity.service";
+import { channelsService, DISCONNECT_LOOKUP_TIMEOUT_MS } from "./channels.service";
+import type { SsChannel } from "./channels.types";
 import { channelsRepository } from "./channels.repository";
 
 beforeEach(() => vi.clearAllMocks());
@@ -38,6 +44,126 @@ describe("channelsService", () => {
     vi.mocked(channelsRepository.createConnectToken).mockResolvedValue(r);
     expect(await channelsService.createConnectToken(body)).toBe(r);
     expect(channelsRepository.createConnectToken).toHaveBeenCalledWith(body);
+  });
+
+  describe("activity notes", () => {
+    const ctx = { orgId: "org-1", userId: "u1" };
+    const ig = { id: "ig-1", channel_type: "instagram", name: "Tina Travel" };
+
+    it("a plain connect records nothing", async () => {
+      vi.mocked(channelsRepository.createConnectToken).mockResolvedValue({} as never);
+      await channelsService.createConnectToken({ allowed_channel_types: ["instagram"] }, { ctx });
+      expect(channelsActivityService.record).not.toHaveBeenCalled();
+    });
+
+    it("a reconnect returns the link without waiting for the lookup, then records the channel it found", async () => {
+      vi.mocked(channelsRepository.createConnectToken).mockResolvedValue({ url: "u" } as never);
+      let release: (list: SsChannel[]) => void = () => undefined;
+      vi.mocked(channelsRepository.listChannels).mockReturnValue(new Promise<SsChannel[]>((resolve) => { release = resolve; }));
+      const out = await channelsService.createConnectToken({ allowed_channel_types: ["instagram"] }, { ctx, reconnectOf: "ig-1" });
+      expect(out).toEqual({ url: "u" });
+      expect(channelsActivityService.record).not.toHaveBeenCalled();
+      release([ig]);
+      await vi.waitFor(() => expect(channelsActivityService.record).toHaveBeenCalledWith(ctx, { kind: "reconnect_started", channelType: "instagram", channelId: "ig-1", channelName: "Tina Travel" }));
+    });
+
+    it("a reconnect records nothing when SendSeven cannot list the channels (no made-up id)", async () => {
+      vi.mocked(channelsRepository.createConnectToken).mockResolvedValue({} as never);
+      vi.mocked(channelsRepository.listChannels).mockRejectedValue(new Error("down"));
+      await channelsService.createConnectToken({ allowed_channel_types: ["Instagram"] }, { ctx, reconnectOf: "ig-1" });
+      await new Promise((r) => setTimeout(r, 10));
+      expect(channelsActivityService.record).not.toHaveBeenCalled();
+    });
+
+    it("a reconnect records nothing for an id that is not one of the agency's channels", async () => {
+      vi.mocked(channelsRepository.createConnectToken).mockResolvedValue({} as never);
+      vi.mocked(channelsRepository.listChannels).mockResolvedValue([ig]);
+      await channelsService.createConnectToken({ allowed_channel_types: ["instagram"] }, { ctx, reconnectOf: "made-up" });
+      await new Promise((r) => setTimeout(r, 10));
+      expect(channelsActivityService.record).not.toHaveBeenCalled();
+    });
+
+    it("a reconnect records nothing when the channel's type is not one the link allows", async () => {
+      vi.mocked(channelsRepository.createConnectToken).mockResolvedValue({} as never);
+      vi.mocked(channelsRepository.listChannels).mockResolvedValue([ig]);
+      await channelsService.createConnectToken({ allowed_channel_types: ["whatsapp"] }, { ctx, reconnectOf: "ig-1" });
+      await new Promise((r) => setTimeout(r, 10));
+      expect(channelsActivityService.record).not.toHaveBeenCalled();
+    });
+
+    it("a failure while noting the reconnect never reaches the caller", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => undefined);
+      vi.mocked(channelsRepository.createConnectToken).mockResolvedValue({} as never);
+      vi.mocked(channelsRepository.listChannels).mockResolvedValue([ig]);
+      vi.mocked(channelsActivityService.record).mockRejectedValueOnce(new Error("db"));
+      await expect(channelsService.createConnectToken({ allowed_channel_types: ["instagram"] }, { ctx, reconnectOf: "ig-1" })).resolves.toEqual({});
+      await vi.waitFor(() => expect(console.error).toHaveBeenCalled());
+    });
+
+    it("a failed link records nothing", async () => {
+      vi.mocked(channelsRepository.createConnectToken).mockRejectedValue(new AppError("no", 400));
+      await expect(channelsService.createConnectToken({ allowed_channel_types: ["instagram"] }, { ctx, reconnectOf: "ig-1" })).rejects.toBeInstanceOf(AppError);
+      expect(channelsActivityService.record).not.toHaveBeenCalled();
+    });
+
+    it("a disconnect looks the channel up BEFORE deleting, then records who did it", async () => {
+      const order: string[] = [];
+      vi.mocked(channelsRepository.listChannels).mockImplementation(async () => {
+        order.push("list");
+        return [ig];
+      });
+      vi.mocked(channelsRepository.deleteChannel).mockImplementation(async () => {
+        order.push("delete");
+        return {};
+      });
+      await channelsService.deleteChannel("ig-1", ctx);
+      expect(order).toEqual(["list", "delete"]);
+      expect(channelsActivityService.record).toHaveBeenCalledWith(ctx, { kind: "disconnected", channelType: "instagram", channelId: "ig-1", channelName: "Tina Travel" });
+    });
+
+    it("a disconnect that SendSeven refuses records nothing", async () => {
+      vi.mocked(channelsRepository.listChannels).mockResolvedValue([ig]);
+      vi.mocked(channelsRepository.deleteChannel).mockRejectedValue(new AppError("nope", 502));
+      await expect(channelsService.deleteChannel("ig-1", ctx)).rejects.toBeInstanceOf(AppError);
+      expect(channelsActivityService.record).not.toHaveBeenCalled();
+    });
+
+    it("a lookup that takes too long is given up on: the channel is deleted anyway and no event is written", async () => {
+      vi.useFakeTimers();
+      try {
+        vi.mocked(channelsRepository.listChannels).mockReturnValue(new Promise<SsChannel[]>(() => undefined));
+        vi.mocked(channelsRepository.deleteChannel).mockResolvedValue({});
+        const pending = channelsService.deleteChannel("ig-1", ctx);
+        await vi.advanceTimersByTimeAsync(DISCONNECT_LOOKUP_TIMEOUT_MS + 1);
+        await pending;
+        expect(channelsRepository.deleteChannel).toHaveBeenCalledWith("ig-1");
+        expect(channelsActivityService.record).not.toHaveBeenCalled();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("a lookup that fails still deletes, with no event", async () => {
+      vi.mocked(channelsRepository.listChannels).mockRejectedValue(new Error("down"));
+      vi.mocked(channelsRepository.deleteChannel).mockResolvedValue({});
+      await channelsService.deleteChannel("ig-1", ctx);
+      expect(channelsRepository.deleteChannel).toHaveBeenCalledWith("ig-1");
+      expect(channelsActivityService.record).not.toHaveBeenCalled();
+    });
+
+    it("a channel SendSeven does not list is still deleted, with no note", async () => {
+      vi.mocked(channelsRepository.listChannels).mockResolvedValue([]);
+      vi.mocked(channelsRepository.deleteChannel).mockResolvedValue({});
+      await channelsService.deleteChannel("ghost", ctx);
+      expect(channelsRepository.deleteChannel).toHaveBeenCalledWith("ghost");
+      expect(channelsActivityService.record).not.toHaveBeenCalled();
+    });
+
+    it("activity reads for the given agency", async () => {
+      vi.mocked(channelsActivityService.activity).mockResolvedValue({ autoSentThisWeek: 1, events: [] });
+      expect(await channelsService.activity("org-1")).toEqual({ autoSentThisWeek: 1, events: [] });
+      expect(channelsActivityService.activity).toHaveBeenCalledWith("org-1");
+    });
   });
 
   it("channelHealth returns the repository result", async () => {

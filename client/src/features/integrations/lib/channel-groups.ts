@@ -1,7 +1,5 @@
 import type { SsChannel } from "@/features/conversations";
-import type { PillTone } from "@/components/shared/status-pill";
-import { CONNECTABLE_ORDER, channelStatus } from "./channel-status";
-import type { ChannelHealth, ChannelStatusKind } from "../types";
+import { CONNECTABLE_ORDER } from "./channel-status";
 
 export interface ChannelGroup {
   /** Lower-cased channel type, e.g. "whatsapp". */
@@ -32,21 +30,4 @@ export function groupChannelsByType(connectable: string[], channels: SsChannel[]
     if (!connectableSet.has(type)) groups.push({ type, connectable: false, channels: chans });
   }
   return groups;
-}
-
-export interface GroupStatusInfo {
-  kind: ChannelStatusKind | "none";
-  label: string;
-  tone: PillTone;
-}
-
-/** The worst status among a type's channels: reconnect > setup incomplete > connected > inactive; "Not connected" when empty. */
-export function groupStatus(channels: SsChannel[], health?: ChannelHealth | null): GroupStatusInfo {
-  if (channels.length === 0) return { kind: "none", label: "Not connected", tone: "plain" };
-  const kinds = channels.map((c) => channelStatus(c, health).kind);
-  if (kinds.includes("needs_reconnect")) return { kind: "needs_reconnect", label: "Needs attention", tone: "bad" };
-  if (kinds.includes("setup_incomplete")) return { kind: "setup_incomplete", label: "Setup incomplete", tone: "warn" };
-  const connected = kinds.filter((k) => k === "connected").length;
-  if (connected > 0) return { kind: "connected", label: connected > 1 ? `${connected} connected` : "Connected", tone: "good" };
-  return { kind: "inactive", label: "Inactive", tone: "plain" };
 }

@@ -3208,6 +3208,30 @@ export type CustomerMessageLogRow = typeof customerMessageLog.$inferSelect;
 export type InsertCustomerMessageLog = typeof customerMessageLog.$inferInsert;
 
 // =====================================================================
+// Channel events — what staff did to a messaging channel on the Integrations
+// page (a reconnect was started, an account was disconnected). SendSeven keeps
+// the channels themselves; this only remembers who pressed what, for the
+// "Recent activity" list.
+// =====================================================================
+export const channelEvents = pgTable("channel_events", {
+  id: uuid("id").default(sql`gen_random_uuid()`).primaryKey(),
+  orgId: uuid("org_id").notNull().references(() => organization.id, { onDelete: "cascade" }),
+  /** whatsapp | messenger | instagram | telegram (lower-case SendSeven channel type) */
+  channelType: varchar("channel_type", { length: 30 }).notNull(),
+  channelId: text("channel_id"),
+  channelName: text("channel_name"),
+  /** reconnect_started | disconnected */
+  event: varchar("event", { length: 30 }).notNull(),
+  actorId: text("actor_id").references(() => user.id, { onDelete: "set null" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  index("idx_channel_events_org_created").on(t.orgId, t.createdAt),
+  check("channel_events_event_check", sql`${t.event} IN ('reconnect_started', 'disconnected')`),
+]);
+export type ChannelEventRow = typeof channelEvents.$inferSelect;
+export type InsertChannelEvent = typeof channelEvents.$inferInsert;
+
+// =====================================================================
 // HR — hr_records is keyed to user.id. The legacy hr_employees /
 // hr_reminders tables were dropped: HR rows are now per real user and
 // branch scoping flows through branch_members.

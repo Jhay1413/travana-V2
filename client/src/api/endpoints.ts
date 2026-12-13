@@ -34,6 +34,11 @@ export const TEAM_ENDPOINTS = {
   history: `${API_V2}/organizations/me/team-history`,
 } as const;
 
+/** Integrations page: the activity feed (channel events and automatic messages). */
+export const CHANNEL_ACTIVITY_ENDPOINTS = {
+  activity: `${API_V2}/channels/activity`,
+} as const;
+
 /** Trip Explorer: every enquiry, quote and booking at its current stage (replaced Opportunities). */
 export const TRIP_EXPLORER_ENDPOINTS = {
   items: `${API_V2}/trip-explorer/items`,

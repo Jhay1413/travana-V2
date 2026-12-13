@@ -11,6 +11,8 @@
 export const SERIAL_SPECS: readonly string[] = [
   // The one fake SMS / WhatsApp provider is reset and armed by these.
   "integrations/automatic-messages.spec.ts",
+  // Reconfigures the fake SendSeven's channels and health, and counts its calls.
+  "integrations/integrations-page.spec.ts",
   "clients/staff-send-by.spec.ts",
   "pipeline/moves.spec.ts",
   // Compare the shared outbound log before and after, or count global messaging-config rows.

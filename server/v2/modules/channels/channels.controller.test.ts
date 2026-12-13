@@ -10,13 +10,14 @@ vi.mock("./channels.service", () => ({
     deleteChannel: vi.fn(),
     whatsappStatus: vi.fn(),
     workspaceStatus: vi.fn(),
+    activity: vi.fn(),
   },
 }));
 
 import { channelsController } from "./channels.controller";
 import { channelsService } from "./channels.service";
 
-function req(over: { query?: Record<string, unknown>; params?: Record<string, unknown>; body?: unknown; role?: string } = {}) {
+function req(over: { query?: Record<string, unknown>; params?: Record<string, unknown>; body?: unknown; role?: string; orgId?: string | null } = {}) {
   const role = over.role ?? "org_admin";
   return {
     query: over.query ?? {},
@@ -24,6 +25,8 @@ function req(over: { query?: Record<string, unknown>; params?: Record<string, un
     body: over.body ?? {},
     orgRole: role,
     orgRoles: [role],
+    orgId: over.orgId === undefined ? "org-1" : over.orgId,
+    user: { claims: { sub: "user-1" } },
   } as never;
 }
 
@@ -84,15 +87,31 @@ describe("channelsController", () => {
       vi.fn(),
     );
     await flush();
-    expect(channelsService.createConnectToken).toHaveBeenCalledWith({
-      allowed_channel_types: ["WhatsApp", "sms"],
-      partner_redirect_url: null,
-      name: "n",
-      partner_name: "P",
-      expires_in_hours: 12,
-      max_uses: 2,
-    });
+    expect(channelsService.createConnectToken).toHaveBeenCalledWith(
+      {
+        allowed_channel_types: ["WhatsApp", "sms"],
+        partner_redirect_url: null,
+        name: "n",
+        partner_name: "P",
+        expires_in_hours: 12,
+        max_uses: 2,
+      },
+      { reconnectOf: undefined, ctx: { orgId: "org-1", userId: "user-1" } },
+    );
     expect(res.status).toHaveBeenCalledWith(201);
+  });
+
+  it("createConnectToken passes reconnectOf to the service and keeps it out of what goes to SendSeven", async () => {
+    vi.mocked(channelsService.createConnectToken).mockResolvedValue({} as never);
+    await channelsController.createConnectToken(
+      req({ body: { allowed_channel_types: ["instagram"], reconnectOf: "ch-9" } }),
+      mockRes() as never,
+      vi.fn(),
+    );
+    await flush();
+    const [payload, opts] = vi.mocked(channelsService.createConnectToken).mock.calls[0];
+    expect(payload).not.toHaveProperty("reconnectOf");
+    expect(opts).toMatchObject({ reconnectOf: "ch-9" });
   });
 
   it("createConnectToken 403s for an agent", async () => {
@@ -147,6 +166,33 @@ describe("channelsController", () => {
     vi.mocked(channelsService.deleteChannel).mockResolvedValue({});
     await channelsController.remove(req({ params: { channelId: "c1" } }), mockRes() as never, vi.fn());
     await flush();
-    expect(channelsService.deleteChannel).toHaveBeenCalledWith("c1");
+    expect(channelsService.deleteChannel).toHaveBeenCalledWith("c1", { orgId: "org-1", userId: "user-1" });
+  });
+
+  it("activity returns the service result for the caller's own agency, in the envelope", async () => {
+    const data = { autoSentThisWeek: 3, events: [] };
+    vi.mocked(channelsService.activity).mockResolvedValue(data);
+    const res = mockRes();
+    await channelsController.activity(req({ role: "branch_manager" }), res as never, vi.fn());
+    await flush();
+    expect(channelsService.activity).toHaveBeenCalledWith("org-1");
+    expect(res.status).toHaveBeenCalledWith(200);
+    expect(res.json).toHaveBeenCalledWith({ success: true, message: expect.any(String), data });
+  });
+
+  it("activity 403s for an agent, a homeworker and a social media manager, and never reads", async () => {
+    for (const role of ["agent", "homeworker", "social_media_manager", "referral_agent"]) {
+      const next = vi.fn();
+      await channelsController.activity(req({ role }), mockRes() as never, next);
+      await expectStatus(next, 403);
+    }
+    expect(channelsService.activity).not.toHaveBeenCalled();
+  });
+
+  it("activity fails closed (403) when the request carries no agency", async () => {
+    const next = vi.fn();
+    await channelsController.activity(req({ orgId: null }), mockRes() as never, next);
+    await expectStatus(next, 403);
+    expect(channelsService.activity).not.toHaveBeenCalled();
   });
 });

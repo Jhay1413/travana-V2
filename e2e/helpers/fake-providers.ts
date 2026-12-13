@@ -5,6 +5,9 @@
  *  - Connexa (SMS):  POST /connexa/api/issue-token, POST /connexa/api/schedule-message
  *  - SendSeven (WhatsApp, the workspace API):
  *      GET  /sendseven/channels, /channels/types, /channels/health
+ *      POST /sendseven/channel-connect-tokens               (a connect link; the url is about:blank#..., so nothing can be opened)
+ *      POST /sendseven/channel-connect-tokens/delegate      (the "email a colleague" link; no email is sent)
+ *      DELETE /sendseven/channels/:id                       (removes the channel from the fake's list)
  *      GET  /sendseven/whatsapp-templates
  *      POST /sendseven/whatsapp-templates                   (create: the template starts PENDING, like Meta's review)
  *      POST /sendseven/whatsapp-templates/sync              (a no-op that answers the counts)
@@ -57,6 +60,21 @@ export interface FakeChannel {
   name?: string;
   is_active: boolean;
   is_verified: boolean;
+  identifier?: string | null;
+  phone_number_formatted?: string | null;
+  created_at?: string;
+  activation_status?: string | null;
+  setup_pending_reason?: string | null;
+}
+
+/** One entry of the channel health report. */
+export interface FakeHealthEntry {
+  id: string;
+  name: string;
+  channel_type: string;
+  connection_status: string;
+  last_error: string | null;
+  last_error_at: string | null;
 }
 
 export interface FakeTemplate {
@@ -85,6 +103,10 @@ export interface FakeConfig {
   connexaArmed: boolean;
   /** The channels SendSeven lists. */
   channels: FakeChannel[];
+  /** The channel types SendSeven says can be connected (the Integrations page offers these). */
+  channelTypes: string[];
+  /** The health report. null = the old behaviour (clean, or every channel dropped for FAKE_RECONNECT_TOKEN). */
+  health: FakeHealthEntry[] | null;
   /** The approved templates SendSeven lists. */
   templates: FakeTemplate[];
   /** A template send answers success:false. */
@@ -121,6 +143,8 @@ function defaultConfig(): FakeConfig {
   return {
     connexaArmed: false,
     channels: [FAKE_WHATSAPP_CHANNEL],
+    channelTypes: ["whatsapp"],
+    health: null,
     templates: [
       fakeTemplate("booking_confirmed", "Hi {{1}}, your booking to {{2}} is confirmed."),
       fakeTemplate("portal_ready_msg", "Hi {{1}}, your portal is ready: {{2}}"),
@@ -190,9 +214,27 @@ function route(state: FakeProvidersState, call: Omit<RecordedCall, "seq">, n: nu
 
   if (call.method === "GET" && call.path === "/channels") return ok(cfg.channels);
   if (call.method === "GET" && call.path === "/channels/types") {
-    return ok({ available: ["whatsapp"], coming_soon: [], all_types: [{ value: "whatsapp", display_name: "WhatsApp", is_available: true }] });
+    return ok({ available: cfg.channelTypes, coming_soon: [], all_types: cfg.channelTypes.map((t) => ({ value: t, display_name: t, is_available: true })) });
+  }
+  if (call.method === "POST" && call.path === "/channel-connect-tokens") {
+    const allowed = (call.body as { allowed_channel_types?: string[] } | null)?.allowed_channel_types ?? [];
+    return { status: 201, body: { id: `fake-token-${n}`, connect_url: `about:blank#fake-connect-${n}`, token: `fake-connect-token-${n}`, expires_at: new Date(Date.now() + 86_400_000).toISOString(), allowed_channel_types: allowed } };
+  }
+  if (call.method === "POST" && call.path === "/channel-connect-tokens/delegate") {
+    const email = (call.body as { email?: string } | null)?.email ?? "";
+    return { status: 201, body: { success: true, token_id: `fake-token-${n}`, connect_url: `about:blank#fake-delegate-${n}`, expires_at: new Date(Date.now() + 86_400_000).toISOString(), email_sent: true, sent_to: email } };
+  }
+  const delChannel = /^\/channels\/([^/]+)$/.exec(call.path);
+  if (call.method === "DELETE" && delChannel) {
+    const id = decodeURIComponent(delChannel[1]);
+    state.configure({ channels: cfg.channels.filter((c) => c.id !== id) });
+    return ok({ ok: true });
   }
   if (call.method === "GET" && call.path === "/channels/health") {
+    if (cfg.health) {
+      const integrations = cfg.health.map((h) => ({ ...h, integration_type: null, email_address: null }));
+      return ok({ has_errors: integrations.length > 0, error_count: integrations.length, integrations });
+    }
     if (call.token === FAKE_RECONNECT_TOKEN) {
       const integrations = cfg.channels.map((c) => ({
         id: c.id,

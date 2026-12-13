@@ -1,4 +1,6 @@
 import axiosClient from "@/api/client/axios-client";
+import { CHANNEL_ACTIVITY_ENDPOINTS } from "@/api/endpoints";
+import type { IntegrationsActivity } from "@shared/integrations/integrations-activity.contract";
 import type { ChannelHealth, ChannelWorkspaceStatus, DelegateConnectInput, DelegateConnectResult } from "../types";
 
 const BASE = "/api/v2/channels";
@@ -10,6 +12,10 @@ export const channelsExtraApi = {
   },
   health: async (): Promise<ChannelHealth> => {
     const { data } = await axiosClient.get<ChannelHealth>(`${BASE}/health`);
+    return data;
+  },
+  activity: async (): Promise<IntegrationsActivity> => {
+    const { data } = await axiosClient.get<IntegrationsActivity>(CHANNEL_ACTIVITY_ENDPOINTS.activity);
     return data;
   },
   delegate: async (input: DelegateConnectInput): Promise<DelegateConnectResult> => {

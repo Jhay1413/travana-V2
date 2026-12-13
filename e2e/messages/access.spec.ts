@@ -218,21 +218,19 @@ test.describe("old addresses and the Integrations page", () => {
     const agency = await seedMessagesAgency();
     await signIn(page, agency.adminEmail);
     await page.goto("/agency/integrations");
-    await expect(page.getByTestId("integrations-messages-moved")).toBeVisible({ timeout: 90_000 });
+    await expect(page.getByTestId("integrations-detail")).toBeVisible({ timeout: 90_000 });
     await expect(page.getByTestId("integrations-realtime")).toBeVisible();
     await signIn(page, agency.managerEmail);
     await page.goto("/agency/integrations");
-    await expect(page.getByTestId("integrations-messages-moved")).toBeVisible({ timeout: 90_000 });
+    await expect(page.getByTestId("integrations-detail")).toBeVisible({ timeout: 90_000 });
     await expect(page.getByTestId("integrations-realtime")).toHaveCount(0);
   });
 
-  test("Integrations shows the 'moved' card that leads to Messages, and no templates or automatic-message sections", async ({ page }) => {
+  test("Integrations has no templates or automatic-message sections; the WhatsApp panel's link leads to Messages (the old 'moved' card is gone)", async ({ page }) => {
     const agency = await seedMessagesAgency();
     await signIn(page, agency.adminEmail);
     await page.goto("/agency/integrations");
-    const moved = page.getByTestId("integrations-messages-moved");
-    await expect(moved).toBeVisible({ timeout: 90_000 });
-    await expect(moved).toContainText("have moved");
+    await expect(page.getByTestId("integrations-detail")).toBeVisible({ timeout: 90_000 });
     for (const gone of ["integrations-whatsapp", "integrations-templates-card", "integrations-auto-messages", "button-sync-templates", "button-request-template"]) {
       await expect(page.getByTestId(gone), gone).toHaveCount(0);
     }
