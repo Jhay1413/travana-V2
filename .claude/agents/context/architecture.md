@@ -15,14 +15,14 @@
 
 <!-- AUTO:START -->
 <!-- Run `npm run docs:arch` to regenerate this block from the live codebase. -->
-**Last refreshed:** 2026-12-12 (auto-generated — do not edit by hand)
+**Last refreshed:** 2026-12-13 (auto-generated — do not edit by hand)
 
 | Fact | Value |
 |------|-------|
 | Backend modules (`server/v2/modules/`) | **88** |
-| Tables defined (`pgTable`) in schema.ts | 185 |
+| Tables defined (`pgTable`) in schema.ts | 186 |
 | Enums (`pgEnum`) in schema.ts | 31 |
-| `orgId`/`org_id` references in schema.ts | 149 |
+| `orgId`/`org_id` references in schema.ts | 152 |
 | Migrations (`migrations/*.sql`) | 80 (latest: `0078_lowly_eternity.sql`) |
 | Client pages (`client/src/pages`) | ~52 |
 | Automated test runner | ✅ present |

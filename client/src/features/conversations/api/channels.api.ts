@@ -37,6 +37,8 @@ export interface ConnectTokenInput {
   allowed_channel_types: string[];
   partner_redirect_url?: string;
   name?: string;
+  /** The channel this link reconnects. Only Reconnect / Finish setup send it; the server records "reconnect started". */
+  reconnectOf?: string;
 }
 
 export interface ConnectTokenResult {

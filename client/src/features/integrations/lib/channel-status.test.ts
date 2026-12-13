@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { channelLabel, channelStatus, healthFor, channelSubtitle, connectRedirectUrl, connectableTypes } from "./channel-status";
+import { channelLabel, channelStatus, healthFor, connectRedirectUrl, connectableTypes } from "./channel-status";
 import type { ChannelHealth, ChannelHealthIntegration } from "../types";
 
 const base = { id: "c1", name: "x", channel_type: "whatsapp", is_active: true, activation_status: null, setup_pending_reason: null };
@@ -86,17 +86,5 @@ describe("connectRedirectUrl", () => {
   it("only returns a url on https", () => {
     expect(connectRedirectUrl("https://a.com", "https:")).toBe("https://a.com/agency/integrations");
     expect(connectRedirectUrl("http://localhost:5000", "http:")).toBeUndefined();
-  });
-});
-
-describe("channelSubtitle", () => {
-  const ch = { phone_number_formatted: null, identifier: null, channel_type: "instagram", is_coexistence: false };
-  it("prefers phone, then identifier, then type", () => {
-    expect(channelSubtitle({ ...ch, phone_number_formatted: "+44 1", identifier: "id" })).toBe("+44 1");
-    expect(channelSubtitle({ ...ch, identifier: "id" })).toBe("id");
-    expect(channelSubtitle(ch)).toBe("instagram");
-  });
-  it("appends coexistence", () => {
-    expect(channelSubtitle({ ...ch, identifier: "id", is_coexistence: true })).toBe("id · coexistence");
   });
 });

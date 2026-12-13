@@ -15,6 +15,8 @@ export const connectTokenValidator = z.object({
     name: z.string().max(120).nullable().optional(),
     expires_in_hours: hours.optional(),
     max_uses: z.number().int().min(1).max(100).optional(),
+    /** The channel this link reconnects (sent only by Reconnect / Finish setup). Kept here, never forwarded to SendSeven. */
+    reconnectOf: z.string().min(1).max(200).optional(),
   }),
 });
 

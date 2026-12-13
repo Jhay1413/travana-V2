@@ -34,6 +34,11 @@ describe("connectTokenValidator", () => {
     expectOk(connectTokenValidator, { ...ok, partner_redirect_url: "https://app.example.com/agency/integrations" }));
   it("rejects a partner_name over 120 chars", () =>
     expect400(connectTokenValidator, { ...ok, partner_name: "a".repeat(121) }));
+  it("accepts reconnectOf as a channel id", () => expectOk(connectTokenValidator, { ...ok, reconnectOf: "ch-1" }));
+  it("rejects an empty or non-string reconnectOf", async () => {
+    await expect400(connectTokenValidator, { ...ok, reconnectOf: "" });
+    await expect400(connectTokenValidator, { ...ok, reconnectOf: 5 });
+  });
 });
 
 describe("delegateConnectValidator", () => {

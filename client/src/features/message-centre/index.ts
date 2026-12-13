@@ -6,6 +6,11 @@ export * from "./types";
 export { MESSAGE_CENTRE_ENDPOINTS } from "./api/endpoints";
 export { messageCentreKeys, useMessageCentreOverview } from "./api/use-overview";
 
+// Automatic messages: what the Integrations page reads and the test send it reuses
+export { useAutoMessages, useSendAutoTest } from "./api/use-auto-messages";
+export { NOTE_COLOR, TEST_SEND_KEYS, stateNote, type StateNote } from "./lib/auto-messages";
+export { apiErrorMessage } from "./lib/api-error";
+
 // Page state a tab can use
 export { useDiscardGuard, useRegisterDirty } from "./state/dirty-guard";
 export { useTabNavigation } from "./state/tab-navigation";

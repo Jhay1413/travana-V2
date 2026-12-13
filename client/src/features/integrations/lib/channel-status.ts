@@ -63,10 +63,3 @@ export function channelLabel(type: string): string {
 export function connectRedirectUrl(origin: string, protocol: string): string | undefined {
   return protocol === "https:" ? `${origin}/agency/integrations` : undefined;
 }
-
-export function channelSubtitle(
-  channel: Pick<SsChannel, "phone_number_formatted" | "identifier" | "channel_type" | "is_coexistence">,
-): string {
-  const base = channel.phone_number_formatted || channel.identifier || channel.channel_type;
-  return channel.is_coexistence ? `${base} · coexistence` : base;
-}

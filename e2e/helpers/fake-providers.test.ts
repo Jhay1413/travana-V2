@@ -124,3 +124,30 @@ describe("the Messages page additions", () => {
     expect(await (await get("/sendseven/conversations/conv-1")).json()).toMatchObject({ id: "conv-1", channel_type: "whatsapp" });
   });
 });
+
+describe("fake SendSeven channels for the Integrations page", () => {
+  it("serves the configured channel types, channels and health report", async () => {
+    fake.state.configure({
+      channelTypes: ["whatsapp", "messenger"],
+      channels: [{ id: "ig-1", channel_type: "instagram", name: "Tina IG", is_active: true, is_verified: true }],
+      health: [{ id: "ig-1", name: "Tina IG", channel_type: "instagram", connection_status: "disconnected", last_error: "token_invalidated", last_error_at: "2026-12-10T09:00:00Z" }],
+    });
+    expect(((await (await get("/sendseven/channels/types")).json()) as { available: string[] }).available).toEqual(["whatsapp", "messenger"]);
+    expect(await (await get("/sendseven/channels/health")).json()).toMatchObject({ has_errors: true, error_count: 1, integrations: [{ id: "ig-1", last_error: "token_invalidated" }] });
+  });
+
+  it("answers a connect token and a delegate link with a link that cannot be opened, and records the body", async () => {
+    const made = (await (await post("/sendseven/channel-connect-tokens", { allowed_channel_types: ["instagram"] })).json()) as { connect_url: string; allowed_channel_types: string[] };
+    expect(made.connect_url.startsWith("about:blank#")).toBe(true);
+    expect(made.allowed_channel_types).toEqual(["instagram"]);
+    const delegated = (await (await post("/sendseven/channel-connect-tokens/delegate", { email: "a@b.co", channel_types: ["instagram"] })).json()) as { email_sent: boolean; sent_to: string };
+    expect(delegated).toMatchObject({ email_sent: true, sent_to: "a@b.co" });
+    expect(fake.state.calls().map((c) => c.path)).toEqual(["/channel-connect-tokens", "/channel-connect-tokens/delegate"]);
+  });
+
+  it("deletes a channel from its list", async () => {
+    const res = await fetch(`${fake.url}/sendseven/channels/${FAKE_WHATSAPP_CHANNEL.id}`, { method: "DELETE", headers: { Authorization: "Bearer t" } });
+    expect(res.status).toBe(200);
+    expect(await (await get("/sendseven/channels")).json()).toEqual([]);
+  });
+});

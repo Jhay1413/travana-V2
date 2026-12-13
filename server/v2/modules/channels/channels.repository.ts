@@ -66,10 +66,10 @@ export const channelsRepository = {
 
   deleteChannel(id: string): Promise<unknown> {
     if (useSampleData()) return Promise.reject(notConnected());
-    return sendSevenRequest("DELETE", `/channels/${id}`, {});
+    return sendSevenRequest("DELETE", `/channels/${encodeURIComponent(id)}`, {});
   },
 
   whatsappStatus(id: string): Promise<unknown> {
-    return sendSevenRequest("GET", `/whatsapp/channels/${id}/account-status`, {});
+    return sendSevenRequest("GET", `/whatsapp/channels/${encodeURIComponent(id)}/account-status`, {});
   },
 };
