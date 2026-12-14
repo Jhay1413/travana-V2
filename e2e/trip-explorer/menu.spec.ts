@@ -42,8 +42,8 @@ test.describe("Trip Explorer in the side menu", () => {
     const w = await shared.use(page);
     await openAdminMenu(page, w.agency.adminEmail);
 
-    // Closed: the six pages and the Settings button, nothing else.
-    expect(await menuTestIds(page)).toEqual(["nav-home", "nav-pipeline", "nav-trip-explorer", "nav-clients", "nav-departures", "nav-messages", "nav-section-settings"]);
+    // Closed: the seven pages and the Settings button, nothing else.
+    expect(await menuTestIds(page)).toEqual(["nav-home", "nav-pipeline", "nav-trip-explorer", "nav-clients", "nav-departures", "nav-messages", "nav-integrations", "nav-section-settings"]);
     const hrefs: Array<[string, string]> = [
       ["nav-home", "/agency/overview"],
       ["nav-pipeline", "/pipeline"],
@@ -51,6 +51,7 @@ test.describe("Trip Explorer in the side menu", () => {
       ["nav-clients", "/clients"],
       ["nav-departures", "/agency/departures"],
       ["nav-messages", "/agency/messages"],
+      ["nav-integrations", "/agency/integrations"],
     ];
     for (const [id, href] of hrefs) expect(await hrefOf(page, id), id).toBe(href);
     await expect(page.getByTestId("nav-opportunities")).toHaveCount(0);
@@ -77,7 +78,7 @@ test.describe("Trip Explorer in the side menu", () => {
     await page.getByTestId("nav-section-settings").click();
 
     const groups: Array<[string, string[]]> = [
-      ["organisation", ["/agency/profile", "/agency/team", "/agency/branches", "/agency/homeworkers", "/agency/integrations", "/hr"]],
+      ["organisation", ["/agency/profile", "/agency/team", "/agency/branches", "/agency/homeworkers", "/hr"]],
       ["sales", ["/agency/targets", "/agency/tour-operators", "/agency/forwards", "/agency/leaderboard"]],
       ["account-info", ["/agency/billing", "/agency/usage"]],
       ["general", ["/agency/templates", "/agency/texts", "/agency/supplier-scrapers", "/settings/client-duplicates", "/agency/audit"]],
