@@ -32,7 +32,7 @@ describe("admin menu (Trip Explorer layout)", () => {
 
   it("puts the six everyday pages on top, in order", () => {
     expect(admin[0]?.label).toBeUndefined();
-    expect(topLevel).toEqual(["/agency/overview", "/pipeline", "/trip-explorer", "/clients", "/agency/departures", "/agency/messages"]);
+    expect(topLevel).toEqual(["/agency/overview", "/pipeline", "/trip-explorer", "/clients", "/agency/departures", "/agency/messages", "/agency/integrations"]);
     expect(admin[0]?.items.filter(isNavItem)[0]?.label).toBe("Home");
   });
 

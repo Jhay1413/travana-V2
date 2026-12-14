@@ -202,7 +202,7 @@ const DATA_MANAGEMENT_SECTION: NavSection = {
   items: PLATFORM_DATA_MANAGEMENT_SECTION.items.flatMap((entry) => withoutPath(entry, "/settings/tour-operators")),
 };
 
-// The six everyday pages sit on top; every other admin page is grouped under "Settings".
+// The seven everyday pages sit on top; every other admin page is grouped under "Settings".
 const ORG_ADMIN_NAV: NavConfig = [
   {
     id: "overview",
@@ -213,6 +213,7 @@ const ORG_ADMIN_NAV: NavConfig = [
       { path: "/clients", label: "Clients", icon: Contact },
       { path: "/agency/departures", label: "Departures", icon: Plane },
       { path: "/agency/messages", label: "Messages", icon: MessagesSquare },
+      { path: "/agency/integrations", label: "Integrations", icon: Plug },
     ],
   },
   {
@@ -229,7 +230,6 @@ const ORG_ADMIN_NAV: NavConfig = [
           { path: "/agency/team", label: "Teams & Roles", icon: Users },
           { path: "/agency/branches", label: "Branches", icon: Building2 },
           { path: "/agency/homeworkers", label: "Homeworkers", icon: Briefcase },
-          { path: "/agency/integrations", label: "Integrations", icon: Plug },
           { path: "/hr", label: "HR", icon: HeartHandshake },
         ],
       },
