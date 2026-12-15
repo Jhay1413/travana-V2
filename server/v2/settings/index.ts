@@ -18,10 +18,16 @@ import cruiseExtraRoutes from './cruise-extra/cruise-extra.routes';
 import cruiseVoyageRoutes from './cruise-voyage/cruise-voyage.routes';
 import deletionCodeRoutes from './deletion-code/deletion-code.routes';
 import { settingsWriteGuard } from './settings-write-guard';
+import catalogueHistoryRoutes from './catalogue-history/catalogue-history.routes';
+import { catalogueRecorder } from './catalogue-history/catalogue-history.middleware';
 
 const router = Router();
 // Writes need an admin role (plus the everyday quick-adds); reads stay open. See settings-write-guard.ts.
 router.use(settingsWriteGuard);
+// The change log is read by the Super Admin only (its router checks that itself).
+router.use('/changes', catalogueHistoryRoutes);
+// Remembers who added / edited / deleted each shared catalogue entry, and from which agency.
+router.use(catalogueRecorder);
 
 router.use('/destinations',       destinationRoutes);
 router.use('/resorts',            resortRoutes);

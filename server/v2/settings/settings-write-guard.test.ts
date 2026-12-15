@@ -37,13 +37,33 @@ describe("settingsWriteGuard", () => {
     expect(res.status).toHaveBeenCalledWith(403);
   });
 
-  it.each(["org_admin", "platform_admin"])("lets %s write anywhere", (role) => {
-    expect(run("POST", "/airports", [role]).next).toHaveBeenCalledOnce();
-    expect(run("DELETE", "/destinations/abc", [role]).next).toHaveBeenCalledOnce();
+  it("lets a platform admin write anywhere", () => {
+    expect(run("POST", "/airports", ["platform_admin"]).next).toHaveBeenCalledOnce();
+    expect(run("PATCH", "/accommodations/abc", ["platform_admin"]).next).toHaveBeenCalledOnce();
+    expect(run("DELETE", "/destinations/abc", ["platform_admin"]).next).toHaveBeenCalledOnce();
   });
 
-  it("checks the full role union, so an admin role held below the primary still passes", () => {
-    expect(run("POST", "/airports", ["agent", "org_admin"]).next).toHaveBeenCalledOnce();
+  it.each([
+    ["PUT", "/resorts/abc"],
+    ["PATCH", "/accommodations/abc"],
+    ["DELETE", "/accommodations/abc"],
+    ["DELETE", "/cruise/ships/abc"],
+    ["POST", "/airports"],
+    ["POST", "/cruise/lines"],
+    ["POST", "/tags"],
+  ])("refuses an agency owner on %s %s with 403 (the catalogue is Super Admin only)", (method, path) => {
+    const { res, next } = run(method, path, ["org_admin"]);
+    expect(next).not.toHaveBeenCalled();
+    expect(res.status).toHaveBeenCalledWith(403);
+  });
+
+  it("still lets an agency owner quick-add from a form", () => {
+    expect(run("POST", "/accommodations", ["org_admin"]).next).toHaveBeenCalledOnce();
+  });
+
+  it("checks the full role union, so a platform admin role held below the primary still passes", () => {
+    expect(run("POST", "/airports", ["agent", "platform_admin"]).next).toHaveBeenCalledOnce();
+    expect(run("POST", "/airports", ["agent", "org_admin"]).res.status).toHaveBeenCalledWith(403);
   });
 
   it.each([
@@ -77,9 +97,10 @@ describe("settingsWriteGuard", () => {
     expect(run("POST", "/tags", [role]).res.status).toHaveBeenCalledWith(403);
   });
 
-  it.each(["org_admin", "platform_admin"])("lets %s rename and delete a tag", (role) => {
-    expect(run("PATCH", "/tags/abc", [role]).next).toHaveBeenCalledOnce();
-    expect(run("DELETE", "/tags/abc", [role]).next).toHaveBeenCalledOnce();
+  it("lets only the platform admin rename and delete a tag", () => {
+    expect(run("PATCH", "/tags/abc", ["platform_admin"]).next).toHaveBeenCalledOnce();
+    expect(run("DELETE", "/tags/abc", ["platform_admin"]).next).toHaveBeenCalledOnce();
+    expect(run("DELETE", "/tags/abc", ["org_admin"]).res.status).toHaveBeenCalledWith(403);
   });
 
   it("fails closed when no role is set", () => {

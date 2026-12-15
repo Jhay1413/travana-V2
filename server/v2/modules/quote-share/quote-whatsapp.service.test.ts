@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 vi.mock("./quote-share.service", () => ({ quoteShareService: { verifyAccess: vi.fn() } }));
+vi.mock("../activity-log/activity-log.service", () => ({ activityLogService: { recordEntity: vi.fn() } }));
 vi.mock("../neon-client/neon-client.service", () => ({ neonClientService: { getNeonClientById: vi.fn() } }));
 vi.mock("../contact-link/contact-link.service", () => ({ contactLinkService: { getByClient: vi.fn(), linkIfUnlinked: vi.fn() } }));
 vi.mock("../channels/channels.service", () => ({ channelsService: { listChannels: vi.fn() } }));
@@ -25,6 +26,7 @@ vi.mock("../sms/sms.service", () => ({
 
 import { quoteWhatsappService } from "./quote-whatsapp.service";
 import { quoteShareService } from "./quote-share.service";
+import { activityLogService } from "../activity-log/activity-log.service";
 import { neonClientService } from "../neon-client/neon-client.service";
 import { contactLinkService } from "../contact-link/contact-link.service";
 import { channelsService } from "../channels/channels.service";
@@ -468,5 +470,35 @@ describe("quoteWhatsappService.send", () => {
     await expect(send(scope(), "retry-q")).rejects.toMatchObject({ statusCode: 502 });
     vi.mocked(messagesService.send).mockResolvedValue({ status: "sent" } as never);
     await expect(send(scope(), "retry-q")).resolves.toMatchObject({ status: "sent" });
+  });
+});
+
+describe("quoteWhatsappService.sendAndLog - activity log", () => {
+  it("logs a sent quote link (channel, outcome, quote id; never the text)", async () => {
+    const spy = vi.spyOn(quoteWhatsappService, "send").mockResolvedValue({ status: "sent", conversationId: "conv1" });
+    const s = scope();
+    await expect(quoteWhatsappService.sendAndLog("q9", "c1", "u1", s)).resolves.toEqual({ status: "sent", conversationId: "conv1" });
+    expect(spy).toHaveBeenCalledWith("q9", "c1", "u1", s);
+    expect(activityLogService.recordEntity).toHaveBeenCalledWith(
+      s, "message.quote_link", { type: "client", id: "c1" },
+      { summary: "Sent a quote link by WhatsApp", metadata: { channel: "whatsapp", purpose: "quote_link", outcome: "sent", quoteId: "q9" } },
+    );
+    spy.mockRestore();
+  });
+
+  it("says so when the link was only opened on their own phone (fallback)", async () => {
+    const spy = vi.spyOn(quoteWhatsappService, "send").mockResolvedValue({ status: "fallback", reason: "window_closed", text: "t", quoteUrl: "u" });
+    await quoteWhatsappService.sendAndLog("q9", "c1", "u1", scope());
+    expect(vi.mocked(activityLogService.recordEntity).mock.calls[0]![3]).toMatchObject({
+      summary: "Sent a quote link by WhatsApp (opened on their own phone)", metadata: { outcome: "fallback" },
+    });
+    spy.mockRestore();
+  });
+
+  it("logs nothing when the send throws", async () => {
+    const spy = vi.spyOn(quoteWhatsappService, "send").mockRejectedValue(new AppError("nope", 502));
+    await expect(quoteWhatsappService.sendAndLog("q9", "c1", "u1", scope())).rejects.toMatchObject({ statusCode: 502 });
+    expect(activityLogService.recordEntity).not.toHaveBeenCalled();
+    spy.mockRestore();
   });
 });

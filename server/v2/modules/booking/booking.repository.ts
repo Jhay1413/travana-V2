@@ -18,6 +18,7 @@ import type {
 } from "@shared/schema";
 import { eq, asc, desc, sql, and, inArray, ilike } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
+import { lostAtPatch } from "../../utils/lost-at";
 import type { BookingChildKind } from "./booking.types";
 import { upsellWithOperatorColumns } from "./booking-upsell.repository";
 import { fetchServiceCommissionMaps } from "../transaction/service-commission.repository";
@@ -230,7 +231,11 @@ export const bookingRepository = {
   },
 
   async update(id: string, data: Partial<InsertBooking>): Promise<Booking | undefined> {
-    const [result] = await db.update(booking).set(data).where(eq(booking.id, id)).returning();
+    const [result] = await db
+      .update(booking)
+      .set({ ...data, ...lostAtPatch(booking.booking_status, booking.lost_at, "LOST", data.booking_status) })
+      .where(eq(booking.id, id))
+      .returning();
     return result;
   },
 
@@ -520,7 +525,8 @@ export const bookingRepository = {
     return result;
   },
 
-  async upsertCruise(bookingId: string, data: Record<string, unknown>): Promise<void> {
+  /** Saves the booking's cruise section; returns the ids of any cruise-extra catalogue rows it created. */
+  async upsertCruise(bookingId: string, data: Record<string, unknown>): Promise<string[]> {
     const values = {
       cruise_line: (data.cruiseLine as string) || null,
       ship: (data.shipName as string) || null,
@@ -546,6 +552,8 @@ export const bookingRepository = {
     }
 
     const bookingCruiseId = cruiseRow.id;
+    // Catalogue rows this save created; the service records them in the catalogue history.
+    const createdExtraIds: string[] = [];
 
     await db.transaction(async (tx) => {
       const itinerary = Array.isArray(data.cruiseItinerary) ? (data.cruiseItinerary as Array<Record<string, unknown>>) : undefined;
@@ -594,6 +602,7 @@ export const bookingRepository = {
             } else {
               const [created] = await tx.insert(cruise_extra_item).values({ name }).returning();
               extraIds.push(created.id);
+              createdExtraIds.push(created.id);
             }
           }
 
@@ -604,6 +613,7 @@ export const bookingRepository = {
         }
       }
     });
+    return createdExtraIds;
   },
 
   async replaceTransfers(bookingId: string, items: Record<string, unknown>[]): Promise<void> {

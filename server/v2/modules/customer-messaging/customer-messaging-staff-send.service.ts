@@ -33,6 +33,7 @@ import { customerMessagingRepository } from "./customer-messaging.repository";
 import { isSeededAgencyName, isSeededPortalLoginBody, SEEDED_SIGNATURE, withAgencySignature } from "./customer-messaging.seeds";
 import type { AutoChannel, SkipReason } from "./customer-messaging.types";
 import type { StaffPurpose, StaffSendInput, StaffSendResult } from "./customer-messaging-staff.types";
+import { activityLogService } from "../activity-log/activity-log.service";
 
 // A staff member pressed Send and chose the channel. Each (message, channel) pair goes to the implementation that
 // already existed for it, so what goes out is what went out before:
@@ -351,6 +352,17 @@ async function signInByWhatsapp(ctx: Ctx): Promise<StaffSendResult> {
   return fallback(SIGN_IN_FALLBACK_REASON[outcome.reason]);
 }
 
+/** Activity log: purpose, channel, client id and outcome only. Never the text, the phone number or the link. */
+function logStaffSend(scope: Scope, input: StaffSendInput, result: StaffSendResult): void {
+  const quote = input.purpose === "quote_link";
+  activityLogService.recordEntity(
+    scope,
+    quote ? "message.quote_link" : "message.portal_signin",
+    { type: "client", id: input.clientId },
+    { summary: `${quote ? "Sent a quote link" : "Sent a portal sign-in link"} by ${input.channel === "whatsapp" ? "WhatsApp" : "text message"}${result.status === "fallback" ? " (opened on their own phone)" : result.status === "not_sent" ? " (not sent)" : ""}`, metadata: { channel: input.channel, purpose: input.purpose, outcome: result.status, quoteId: input.quoteId ?? null } },
+  );
+}
+
 async function send(input: StaffSendInput, userId: string, scope: Scope): Promise<StaffSendResult> {
   if (!scope.orgId) throw new AppError("No organisation in scope", 400);
   // The sign-in claim is taken here, before the first await, and kept only if a link was really minted.
@@ -364,9 +376,13 @@ async function send(input: StaffSendInput, userId: string, scope: Scope): Promis
 
     if (input.purpose === "quote_link") {
       if (!input.quoteId) throw new AppError("quoteId is required to send a quote link", 400);
-      return input.channel === "whatsapp" ? await quoteByWhatsapp(ctx, input.quoteId) : await quoteBySms(ctx, input.quoteId);
+      const quoteResult = input.channel === "whatsapp" ? await quoteByWhatsapp(ctx, input.quoteId) : await quoteBySms(ctx, input.quoteId);
+      logStaffSend(scope, input, quoteResult);
+      return quoteResult;
     }
-    return input.channel === "whatsapp" ? await signInByWhatsapp(ctx) : await signInBySms(ctx);
+    const signInResult = input.channel === "whatsapp" ? await signInByWhatsapp(ctx) : await signInBySms(ctx);
+    logStaffSend(scope, input, signInResult);
+    return signInResult;
   } finally {
     // Nothing minted (refused, opted out, capped, failed early): the customer is not locked out for a minute.
     if (claimKey && !ctx?.minted) releaseSignIn(claimKey);

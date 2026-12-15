@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { updateBotConfigValidator, enableBotValidator, setModeValidator } from '../bot-config/bot-config.validator';
+import { createKnowledgeValidator, updateKnowledgeValidator } from '../knowledge-base/knowledge-base.validator';
 
 export const orgIdParamSchema = z.object({
   params: z.object({ id: z.string().uuid() }),
@@ -188,6 +190,38 @@ export const upsertModelPricingSchema = z.object({
     cachedInputMicrosPerMtok: z.number().int().min(0).default(0),
     outputMicrosPerMtok:      z.number().int().min(0).default(0),
   }),
+});
+
+// AI Assistant (bot persona + knowledge base) for one agency, edited by the Super Admin.
+const orgParams = z.object({ id: z.string().uuid() });
+
+export const orgBotConfigUpdateSchema = z.object({
+  params: orgParams,
+  body: updateBotConfigValidator.shape.body,
+});
+
+export const orgBotEnableSchema = z.object({
+  params: orgParams,
+  body: enableBotValidator.shape.body,
+});
+
+export const orgBotModeSchema = z.object({
+  params: orgParams,
+  body: setModeValidator.shape.body,
+});
+
+export const orgKnowledgeCreateSchema = z.object({
+  params: orgParams,
+  body: createKnowledgeValidator.shape.body,
+});
+
+export const orgKnowledgeEntryParamsSchema = z.object({
+  params: z.object({ id: z.string().uuid(), entryId: z.string().uuid() }),
+});
+
+export const orgKnowledgeUpdateSchema = z.object({
+  params: z.object({ id: z.string().uuid(), entryId: z.string().uuid() }),
+  body: updateKnowledgeValidator.shape.body,
 });
 
 export const setSocialAccountsSchema = z.object({

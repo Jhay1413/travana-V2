@@ -6,6 +6,7 @@ import { userRepository } from '../user/user.repository';
 import { userAccessService } from '../user/user-access.service';
 import { userOrgRolesRepository } from '../user-org-roles/user-org-roles.repository';
 import { organizationAuditService } from './organization-audit.service';
+import { activityLogService } from '../activity-log/activity-log.service';
 import { organizationMemberRemovalRepository } from './organization-member-removal.repository';
 import type { MemberWorkload, RemoveMemberResult } from './organization.types';
 
@@ -105,6 +106,18 @@ export const organizationMemberRemovalService = {
       targetUserId: userId,
       metadata: { newOwnerId, moved, sessionsDeleted },
     });
+    // The clients of the removed member now belong to the new owner: one line, counts only (the clients are not named).
+    if (newOwnerId && moved.clients > 0) {
+      activityLogService.recordEntity(
+        { orgId, ...actor },
+        'client.reassign',
+        { type: 'client' },
+        {
+          summary: `Reassigned ${moved.clients} client${moved.clients === 1 ? '' : 's'} to a new owner`,
+          metadata: { fromUserId: userId, toUserId: newOwnerId, count: moved.clients },
+        },
+      );
+    }
 
     return { userId, moved };
   },

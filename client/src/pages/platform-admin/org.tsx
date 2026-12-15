@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useLocation, useRoute } from "wouter";
 import {
   ArrowLeft,
+  Bot,
   Building2,
   Eye,
   Loader2,
@@ -37,6 +38,7 @@ import { UsageTab } from "@/features/platform-admin/components/platform-admin/us
 import { RoleChipEditor } from "@/features/platform-admin/components/platform-admin/role-chip-editor";
 import { SendSevenIntegrationCard } from "@/features/conversations";
 import { OrgSocialAccountsCard } from "@/features/social";
+import { BotSettingsPage, KnowledgeBasePage } from "@/features/ai-assistant";
 import type { AdminUserRow } from "@/features/platform-admin/api/platform-admin.api";
 
 const formatDate = (iso: string | null | undefined) => (iso ? new Date(iso).toISOString().slice(0, 10) : "");
@@ -178,6 +180,9 @@ export default function PlatformAdminOrgPage() {
           <TabsTrigger value="integrations" data-testid="tab-integrations">
             <Plug className="mr-1 h-3.5 w-3.5" /> Integrations
           </TabsTrigger>
+          <TabsTrigger value="ai-assistant" data-testid="tab-org-ai-assistant">
+            <Bot className="mr-1 h-3.5 w-3.5" /> AI Assistant
+          </TabsTrigger>
         </TabsList>
         <TabsContent value="users" className="mt-4">
           <UsersTab orgId={org.id} />
@@ -197,6 +202,16 @@ export default function PlatformAdminOrgPage() {
         <TabsContent value="integrations" className="mt-4">
           <SendSevenIntegrationCard orgId={org.id} />
           <OrgSocialAccountsCard orgId={org.id} />
+        </TabsContent>
+        <TabsContent value="ai-assistant" className="mt-4 space-y-8" data-testid="panel-org-ai-assistant">
+          <section className="space-y-3">
+            <h3 className="text-sm font-semibold">Bot settings</h3>
+            <BotSettingsPage orgId={org.id} />
+          </section>
+          <section className="space-y-3">
+            <h3 className="text-sm font-semibold">Knowledge base</h3>
+            <KnowledgeBasePage orgId={org.id} />
+          </section>
         </TabsContent>
       </Tabs>
 

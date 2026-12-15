@@ -2,6 +2,7 @@ import { AppError } from "../../utils/error-handler";
 import { knowledgeBaseRepository, type KbCreateInput, type KbUpdateInput } from "./knowledge-base.repository";
 import { aiEmbeddingsService } from "../ai-embeddings/ai-embeddings.service";
 import type { OrgKnowledgeBase } from "@shared/schema";
+import { activityLogService } from "../activity-log/activity-log.service";
 
 // Keep the vector store in step with a KB entry. Best-effort: syncSource/removeSource
 // swallow their own errors, and we don't await, so embedding never blocks CRUD.
@@ -27,6 +28,7 @@ export const knowledgeBaseService = {
 
   async create(orgId: string, data: KbCreateInput, userId: string | null): Promise<OrgKnowledgeBase> {
     const row = await knowledgeBaseRepository.create(orgId, data, userId);
+    activityLogService.recordFromRequest({ action: "settings.ai.change", entityType: "knowledge-base", entityId: row.id, entityLabel: row.title, summary: "Added a knowledge base entry" }, { orgId });
     syncEmbedding(row);
     return row;
   },
@@ -34,6 +36,7 @@ export const knowledgeBaseService = {
   async update(orgId: string, id: string, data: KbUpdateInput): Promise<OrgKnowledgeBase> {
     const row = await knowledgeBaseRepository.update(orgId, id, data);
     if (!row) throw new AppError("Knowledge base entry not found", 404);
+    activityLogService.recordFromRequest({ action: "settings.ai.change", entityType: "knowledge-base", entityId: id, entityLabel: row.title, summary: "Edited a knowledge base entry" }, { orgId });
     syncEmbedding(row);
     return row;
   },
@@ -41,6 +44,7 @@ export const knowledgeBaseService = {
   async remove(orgId: string, id: string): Promise<void> {
     const ok = await knowledgeBaseRepository.remove(orgId, id);
     if (!ok) throw new AppError("Knowledge base entry not found", 404);
+    activityLogService.recordFromRequest({ action: "settings.ai.change", entityType: "knowledge-base", entityId: id, summary: "Deleted a knowledge base entry" }, { orgId });
     void aiEmbeddingsService.removeSource(orgId, "knowledge", id);
   },
 };

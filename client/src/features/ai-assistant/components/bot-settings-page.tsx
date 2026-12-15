@@ -9,7 +9,7 @@ import { Switch } from "@/components/ui/switch";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
-import { useBotConfig, useDisableBot, useEnableBot, useSetBotMode, useUpdateBotConfig } from "../api/use-bot-config";
+import { useOrgBotConfig, useDisableOrgBot, useEnableOrgBot, useSetOrgBotMode, useUpdateOrgBotConfig } from "../api/use-bot-config";
 import type { BotAudience, BotConfig, BotConfigUpdatePayload, BotMode, BotRule } from "../types";
 
 type FormState = {
@@ -48,13 +48,14 @@ function toFormState(config: BotConfig | null | undefined): FormState {
   };
 }
 
-export function BotSettingsPage() {
+/** One agency's AI bot settings. Super Admin only (rendered on the agency's page under All Agencies). */
+export function BotSettingsPage({ orgId }: { orgId: string }) {
   const { toast } = useToast();
-  const { data, isLoading } = useBotConfig();
-  const updateConfig = useUpdateBotConfig();
-  const enableBot = useEnableBot();
-  const disableBot = useDisableBot();
-  const setBotMode = useSetBotMode();
+  const { data, isLoading } = useOrgBotConfig(orgId);
+  const updateConfig = useUpdateOrgBotConfig(orgId);
+  const enableBot = useEnableOrgBot(orgId);
+  const disableBot = useDisableOrgBot(orgId);
+  const setBotMode = useSetOrgBotMode(orgId);
 
   const [form, setForm] = useState<FormState>(EMPTY_FORM);
 
@@ -158,12 +159,9 @@ export function BotSettingsPage() {
                         : "Turning this on also switches on real-time messages."}
                   </div>
                   {/* The connection itself is org-level config, not an AI setting. */}
-                  <a
-                    href="/agency/integrations"
-                    className="mt-1 inline-block text-xs text-black/45 underline-offset-2 hover:underline dark:text-white/45"
-                  >
-                    Real-time messaging: {autoReply.webhookConnected ? "on" : "off"} — manage in Organisation → Integrations
-                  </a>
+                  <p className="mt-1 text-xs text-black/45 dark:text-white/45">
+                    Real-time messaging: {autoReply.webhookConnected ? "on" : "off"} — the agency owner manages it in Integrations
+                  </p>
                 </div>
                 <Switch
                   checked={autoReply.enabled}
@@ -315,7 +313,7 @@ export function BotSettingsPage() {
       </Card>
 
       <div className="flex justify-end">
-        <Button onClick={handleSave} disabled={updateConfig.isPending}>
+        <Button data-testid="button-bot-save" onClick={handleSave} disabled={updateConfig.isPending}>
           {updateConfig.isPending && <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />}
           Save
         </Button>

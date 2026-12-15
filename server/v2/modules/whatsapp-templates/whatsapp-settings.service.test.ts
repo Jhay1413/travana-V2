@@ -4,7 +4,10 @@ vi.mock("./whatsapp-settings.repository", () => ({
   whatsappSettingsRepository: { findByOrg: vi.fn(), findPinResetByOrg: vi.fn(), upsert: vi.fn(), findPurposeTemplatesByOrg: vi.fn(), upsertPurposeTemplate: vi.fn() },
 }));
 
+vi.mock("../activity-log/activity-log.service", () => ({ activityLogService: { recordEntity: vi.fn() } }));
+
 import { whatsappSettingsService } from "./whatsapp-settings.service";
+import { activityLogService } from "../activity-log/activity-log.service";
 import { whatsappSettingsRepository } from "./whatsapp-settings.repository";
 import type { OrgWhatsappSettings } from "@shared/schema";
 
@@ -209,5 +212,24 @@ describe("whatsappSettingsService - the sign-in link template before its columns
   it("still reads a saved template when the columns exist", async () => {
     vi.mocked(whatsappSettingsRepository.findPinResetByOrg).mockResolvedValue({ pinResetTemplateName: "pin", pinResetTemplateLanguage: "en", pinResetTemplateChannelId: "c", pinResetTemplateVariables: { "1": { source: "sign_in_link" } } });
     await expect(whatsappSettingsService.getPinReset("o1")).resolves.toMatchObject({ templateName: "pin" });
+  });
+});
+
+describe("whatsappSettingsService.saveQuote - activity log", () => {
+  const input = { templateName: "quote_ready", templateLanguage: "en_GB", channelId: "ch1", variables: { "1": { source: "quote_link" as const } } };
+
+  it("logs the change (agency + user, no template contents) after a successful save", async () => {
+    vi.mocked(whatsappSettingsRepository.upsert).mockResolvedValue(row());
+    await whatsappSettingsService.saveQuote("o1", input, "u1");
+    expect(activityLogService.recordEntity).toHaveBeenCalledWith(
+      { orgId: "o1", userId: "u1" }, "settings.messages.change", { type: "whatsapp-template-settings" },
+      { summary: "Changed the WhatsApp template used for quote messages" },
+    );
+  });
+
+  it("logs nothing when the save fails", async () => {
+    vi.mocked(whatsappSettingsRepository.upsert).mockRejectedValue(new Error("boom"));
+    await expect(whatsappSettingsService.saveQuote("o1", input, "u1")).rejects.toThrow("boom");
+    expect(activityLogService.recordEntity).not.toHaveBeenCalled();
   });
 });

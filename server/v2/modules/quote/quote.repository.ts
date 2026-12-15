@@ -22,6 +22,7 @@ import type {
 } from "@shared/schema";
 import { eq, asc, desc, sql, and, or, inArray, isNotNull, isNull, gte, lte, ilike, ne, exists, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
+import { lostAtPatch } from "../../utils/lost-at";
 import { buildTransactionScopeConds, buildTransactionRecordScopeConds, buildTransactionWriteScopeConds, type ScopeOrTrusted } from "../../utils/scope-conditions";
 import type { QuoteEmbeddingDetails } from "./quote-embedding";
 import { portalDealActiveWhere } from "../portal/portal.repository";
@@ -52,14 +53,6 @@ function convertAccommodationDates(data: Record<string, unknown>): Record<string
   return result;
 }
 
-// Resolve a cruise-extra name to its catalog id, creating the row if it's new.
-// Exact match, case-insensitive (ilike with no wildcards).
-async function findOrCreateCruiseExtra(name: string): Promise<string> {
-  const [existing] = await db.select().from(cruise_extra_item).where(ilike(cruise_extra_item.name, name)).limit(1);
-  if (existing) return existing.id;
-  const [created] = await db.insert(cruise_extra_item).values({ name }).returning();
-  return created.id;
-}
 
 
 // Derived social status (never stored) - see SocialStatus in quote.types.ts.
@@ -962,7 +955,11 @@ export const newQuoteRepository = {
   },
 
   async update(id: string, data: Partial<InsertQuote>): Promise<Quote | undefined> {
-    const [result] = await db.update(quote).set(data).where(and(eq(quote.id, id), isNull(quote.deleted_at))).returning();
+    const [result] = await db
+      .update(quote)
+      .set({ ...data, ...lostAtPatch(quote.quote_status, quote.lost_at, "lost", data.quote_status) })
+      .where(and(eq(quote.id, id), isNull(quote.deleted_at)))
+      .returning();
     return result;
   },
 
@@ -1007,7 +1004,7 @@ export const newQuoteRepository = {
   async updateNonCopyByTransactionId(transactionId: string, data: Partial<InsertQuote>): Promise<Quote[]> {
     return db
       .update(quote)
-      .set(data)
+      .set({ ...data, ...lostAtPatch(quote.quote_status, quote.lost_at, "lost", data.quote_status) })
       .where(and(
         eq(quote.transaction_id, transactionId),
         eq(quote.isQuoteCopy, false),
@@ -1510,7 +1507,8 @@ export const newQuoteRepository = {
     }
   },
 
-  async upsertCruise(quoteId: string, data: Record<string, unknown>): Promise<void> {
+  /** Saves the quote's cruise section; returns the ids of any cruise-extra catalogue rows it created. */
+  async upsertCruise(quoteId: string, data: Record<string, unknown>): Promise<string[]> {
     const values = {
       cruise_line: (data.cruiseLine as string) || null,
       ship: (data.shipName as string) || null,
@@ -1536,6 +1534,8 @@ export const newQuoteRepository = {
     }
 
     const cruiseId = cruiseRow.id;
+    // Catalogue rows this save created; the service records them in the catalogue history.
+    const createdExtraIds: string[] = [];
 
     await db.transaction(async (tx) => {
       // Replace the per-quote day-by-day itinerary snapshot.
@@ -1585,6 +1585,7 @@ export const newQuoteRepository = {
             } else {
               const [created] = await tx.insert(cruise_extra_item).values({ name }).returning();
               extraIds.push(created.id);
+              createdExtraIds.push(created.id);
             }
           }
 
@@ -1595,6 +1596,7 @@ export const newQuoteRepository = {
         }
       }
     });
+    return createdExtraIds;
   },
 
   async removeFlightsByQuote(quoteId: string): Promise<void> {

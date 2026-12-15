@@ -1,46 +1,18 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { botConfigApi } from "./bot-config.api";
+import { botConfigApi, orgBotConfigApi } from "./bot-config.api";
 import type { BotConfigUpdatePayload, BotMode } from "../types";
 
 export const botConfigKeys = {
   all: ["bot-config"] as const,
   detail: () => [...botConfigKeys.all, "detail"] as const,
+  org: (orgId: string) => [...botConfigKeys.all, "org", orgId] as const,
 };
 
+// Agency side (Integrations "Real-time messages" card).
 export function useBotConfig() {
   return useQuery({
     queryKey: botConfigKeys.detail(),
     queryFn: botConfigApi.get,
-  });
-}
-
-export function useUpdateBotConfig() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (payload: BotConfigUpdatePayload) => botConfigApi.update(payload),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: botConfigKeys.detail() });
-    },
-  });
-}
-
-export function useEnableBot() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (mode?: BotMode) => botConfigApi.enable(mode),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: botConfigKeys.detail() });
-    },
-  });
-}
-
-export function useDisableBot() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: () => botConfigApi.disable(),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: botConfigKeys.detail() });
-    },
   });
 }
 
@@ -64,12 +36,51 @@ export function useDisconnectWebhook() {
   });
 }
 
-export function useSetBotMode() {
+// Super Admin side: one agency's AI Assistant.
+export function useOrgBotConfig(orgId: string) {
+  return useQuery({
+    queryKey: botConfigKeys.org(orgId),
+    queryFn: () => orgBotConfigApi.get(orgId),
+    enabled: !!orgId,
+  });
+}
+
+export function useUpdateOrgBotConfig(orgId: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (mode: BotMode) => botConfigApi.setMode(mode),
+    mutationFn: (payload: BotConfigUpdatePayload) => orgBotConfigApi.update(orgId, payload),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: botConfigKeys.detail() });
+      queryClient.invalidateQueries({ queryKey: botConfigKeys.org(orgId) });
+    },
+  });
+}
+
+export function useEnableOrgBot(orgId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (mode?: BotMode) => orgBotConfigApi.enable(orgId, mode),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: botConfigKeys.org(orgId) });
+    },
+  });
+}
+
+export function useDisableOrgBot(orgId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => orgBotConfigApi.disable(orgId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: botConfigKeys.org(orgId) });
+    },
+  });
+}
+
+export function useSetOrgBotMode(orgId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (mode: BotMode) => orgBotConfigApi.setMode(orgId, mode),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: botConfigKeys.org(orgId) });
     },
   });
 }

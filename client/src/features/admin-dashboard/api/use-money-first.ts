@@ -1,7 +1,4 @@
-import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
-import { useToast } from "@/hooks/use-toast";
-import { requestErrorMessage } from "@/lib/request-error";
-import { saveBlob } from "@/lib/save-blob";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { organizationOverviewKeys } from "@/features/organization/api/use-organization-overview-queries";
 import type { ActivityPeriod, HeadlineResponse, ProfitTrendResponse, TeamActivityResponse, TeamSalesResponse } from "../types";
 import { adminDashboardApi } from "./admin-dashboard.api";
@@ -44,16 +41,5 @@ export function useTeamActivity(period: ActivityPeriod, branchId?: string) {
     queryFn: () => adminDashboardApi.getTeamActivity(period, branchId),
     placeholderData: keepPreviousData,
     retry: false,
-  });
-}
-
-/** Downloads the team-sales CSV for the current branch selection. */
-export function useExportTeamSales(branchId?: string) {
-  const { toast } = useToast();
-  return useMutation({
-    mutationFn: () => adminDashboardApi.exportTeamSales(branchId),
-    onSuccess: ({ blob, filename }) => saveBlob(blob, filename),
-    onError: (err) =>
-      toast({ title: "Couldn't export team sales", description: requestErrorMessage(err, "Please try again in a moment."), variant: "destructive" }),
   });
 }

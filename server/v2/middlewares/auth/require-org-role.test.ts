@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { requireAnyOrgRole, requireOrgRole } from "./require-org-role";
+import { refuseAllRoles, requireAnyOrgRole, requireOrgRole } from "./require-org-role";
 
 function run(mw: ReturnType<typeof requireAnyOrgRole>, req: Record<string, unknown>) {
   const res = { status: vi.fn(), json: vi.fn() };
@@ -37,5 +37,18 @@ describe("requireOrgRole (primary role only)", () => {
     const next = vi.fn();
     requireOrgRole(["homeworker"])({ orgRole: "agent", orgRoles: ["agent", "homeworker"] } as never, res as never, next);
     expect(next).not.toHaveBeenCalled();
+  });
+});
+
+describe("refuseAllRoles", () => {
+  it("403s every caller, platform_admin and an org-less Super Admin included", () => {
+    for (const req of [{ orgRole: "platform_admin" }, { orgRole: "org_admin", impersonating: true }, { orgRole: "platform_admin", orgId: "" }, {}]) {
+      const res = { status: vi.fn(), json: vi.fn() };
+      res.status.mockReturnValue(res);
+      const next = vi.fn();
+      refuseAllRoles()(req as never, res as never, next);
+      expect(res.status).toHaveBeenCalledWith(403);
+      expect(next).not.toHaveBeenCalled();
+    }
   });
 });

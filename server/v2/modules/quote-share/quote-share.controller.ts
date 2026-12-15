@@ -63,7 +63,7 @@ export const quoteShareController = {
     const userId = getUserId(req);
     if (!userId) return res.status(401).json({ success: false, error: 'Unauthorized' });
     const { clientId } = req.body;
-    const result = await quoteWhatsappService.send(req.params.id as string, clientId, userId, getScope(req));
+    const result = await quoteWhatsappService.sendAndLog(req.params.id as string, clientId, userId, getScope(req));
     return successResponse(res, result, result.status === 'sent' ? 'Quote sent via WhatsApp' : 'WhatsApp fallback');
   }),
 

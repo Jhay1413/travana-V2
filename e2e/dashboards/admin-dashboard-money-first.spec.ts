@@ -10,9 +10,8 @@
  * alert strip; Team activity (counts, conversion, sorting, period switch, notes); the branch picker; and who may ask.
  *
  * Not covered here (see docs/e2e-test-coverage.md): bank holidays in working days (working days are Monday to Saturday), clock-change
- * edge days, a very large team's export, a 16 week operator (the unit and integration tests pin the 14 / 16 week rule).
+ * edge days, a 16 week operator (the unit and integration tests pin the 14 / 16 week rule).
  */
-import { readFile } from "node:fs/promises";
 import { ukAddDays, ukDateString, ukStartOfDay, ukStartOfMonth } from "../../server/v2/utils/london-dates";
 import { apiCreateClient, dataOf, signIn } from "../helpers/deals";
 import { expect, test } from "../helpers/fixtures";
@@ -29,7 +28,6 @@ import {
   longDateText,
   monthName,
   pctOfTarget,
-  parseCsv,
   seedMoneyWorld,
   sumFacts,
   weekdayName,
@@ -80,7 +78,7 @@ function avgText(month: Totals): string {
 
 test.describe("page layout", () => {
 
-  test("the header greets the admin by first name with the London date, offers Export and Add booking, and hides the branch picker for a one-shop agency", async ({ page }) => {
+  test("the header greets the admin by first name with the London date, shows the one shop's name instead of a branch picker, and its Brief button opens the Daily Brief", async ({ page }) => {
     const agency = await seedAgency();
     await signIn(page, agency.adminEmail);
     const hourNow = () => Number(new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", hour: "numeric", hourCycle: "h23" }).format(new Date()));
@@ -93,14 +91,19 @@ test.describe("page layout", () => {
     expect([`${word(before)}, Olive`, `${word(after)}, Olive`]).toContain(title);
     const subline = await page.getByTestId("text-admin-dashboard-subline").innerText();
     expect([dateBefore, longDateText(londonToday())]).toContain(subline);
+    // One branch: no dropdown, just that branch's name. Export is gone.
     await expect(page.getByTestId("select-admin-dashboard-branch")).toHaveCount(0);
-    await expect(page.getByTestId("button-admin-export")).toBeVisible();
+    const [onlyBranch] = await queryRows<{ name: string }>(`select name from branches where id = $1`, [agency.branchId]);
+    await expect(page.getByTestId("text-admin-dashboard-branch")).toHaveText(onlyBranch.name);
+    await expect(page.getByTestId("button-admin-export")).toHaveCount(0);
     // Nothing yet: the empty states say so rather than showing a spinner.
     await expect(page.getByTestId("text-departures-empty")).toHaveText("No upcoming departures.");
     await expect(page.getByTestId("link-departures-list")).toHaveAttribute("href", "/agency/departures");
-    await expect(page.getByTestId("link-admin-add-booking")).toHaveAttribute("href", "/pipeline");
-    await page.getByTestId("link-admin-add-booking").click();
-    await expect(page).toHaveURL(/\/pipeline$/);
+    await expect(page.getByTestId("link-admin-add-booking")).toHaveCount(0);
+    await expect(page.getByTestId("link-admin-brief")).toHaveText("Brief");
+    await expect(page.getByTestId("link-admin-brief")).toHaveAttribute("href", "/agency/daily-brief");
+    await page.getByTestId("link-admin-brief").click();
+    await expect(page).toHaveURL(/\/agency\/daily-brief$/);
   });
 });
 
@@ -883,66 +886,6 @@ test.describe("read-only views of one seeded agency", () => {
     await page.getByTestId("chips-team-view-all").click();
     await expect(page.getByTestId("row-team-shops")).toHaveCount(0);
     await expect(page.getByTestId("row-team-sales-unassigned")).toHaveCount(0);
-  });
-
-  test("Export downloads team-sales-YYYY-MM-DD.csv whose rows match the table, with a formula-looking name neutralised and 'to go' as the sum of each person's own shortfall", async ({ page }) => {
-    const { w, m } = await openWorld(page);
-    const [download] = await Promise.all([page.waitForEvent("download"), page.getByTestId("button-admin-export").click()]);
-    const stamp = londonToday();
-    expect(download.suggestedFilename()).toMatch(/^team-sales-\d{4}-\d{2}-\d{2}\.csv$/);
-    expect([`team-sales-${stamp}.csv`, `team-sales-${addDays(stamp, 1)}.csv`]).toContain(download.suggestedFilename());
-    const path = await download.path();
-    const raw = await readFile(path, "utf8");
-    expect(raw.charCodeAt(0), "UTF-8 byte order mark").toBe(0xfeff);
-    expect(raw.endsWith("\r\n")).toBe(true);
-    const rows = parseCsv(raw.slice(1));
-
-    expect(rows[0]).toEqual([
-      "Name", "Type", "Branch", "Profit today", "Sales today", "Bookings today", "Profit this week", "Sales this week", "Bookings this week",
-      "Profit this month", "Sales this month", "Bookings this month", "Avg profit per booking", "Month target", "To go",
-    ]);
-    const byName = new Map(rows.slice(1).map((r) => [r[0], r]));
-    const [shop1] = await queryRows<{ name: string }>(`select name from branches where id = $1`, [w.agency.branchId]);
-    const [hwBranch] = await queryRows<{ name: string }>(`select name from branches where id = $1`, [w.homeworker.branchId]);
-
-    const line = (id: string, name: string, type: string, branch: string, target: number): string[] => {
-      const f = figuresOf(m, id);
-      const p = (t: Totals) => [t.profit.toFixed(2), t.sales.toFixed(2), String(t.bookings)];
-      return [
-        name, type, branch, ...p(f.today), ...p(f.week), ...p(f.month),
-        (f.month.bookings > 0 ? f.month.profit / f.month.bookings : 0).toFixed(2),
-        target > 0 ? target.toFixed(2) : "",
-        target > 0 ? Math.max(0, target - f.month.profit).toFixed(2) : "",
-      ];
-    };
-    expect(byName.get(m.names.ann)).toEqual(line(w.agent.id, m.names.ann, "Shop staff", shop1.name, m.targets.ann));
-    expect(byName.get(m.names.hana)).toEqual(line(w.homeworker.id, m.names.hana, "Homeworker", hwBranch.name, 0));
-    expect(byName.get(m.names.bea)).toEqual(line(w.agentB.id, m.names.bea, "Shop staff", shop1.name, m.targets.bea));
-    // A name that starts with "=" is stored as text (leading apostrophe) so a spreadsheet will not run it.
-    expect(byName.has(m.evil.name), "the raw formula must not appear as a cell").toBe(false);
-    expect(byName.get(`'${m.evil.name}`)?.[0]).toBe(`'=HYPERLINK(1+1) Formula`);
-    for (const r of rows) for (const c of r) expect(/^[=@]/.test(c), `cell ${c}`).toBe(false);
-
-    // The export has no "Other / unassigned" row either.
-    expect(byName.has("Other / unassigned")).toBe(false);
-
-    // Team total: all money including the unassigned (which has no row); combined target 1,600; "to go" is Ann's shortfall + Sam's 0 + Bea's 500,
-    // NOT 1,600 minus total profit.
-    const all = figuresOf(m, undefined);
-    const annMonth = figuresOf(m, w.agent.id).month.profit;
-    const total = byName.get("Team total");
-    expect(total?.slice(3, 12)).toEqual([
-      all.today.profit.toFixed(2), all.today.sales.toFixed(2), String(all.today.bookings),
-      all.week.profit.toFixed(2), all.week.sales.toFixed(2), String(all.week.bookings),
-      all.month.profit.toFixed(2), all.month.sales.toFixed(2), String(all.month.bookings),
-    ]);
-    expect(total?.[12]).toBe((all.month.profit / all.month.bookings).toFixed(2));
-    expect(total?.[13]).toBe("1600.00");
-    const toGo = Math.max(0, 1000 - annMonth) + 0 + 500;
-    expect(total?.[14]).toBe(toGo.toFixed(2));
-    expect(total?.[14]).not.toBe(Math.max(0, 1600 - all.month.profit).toFixed(2));
-    // The same figures are on screen.
-    await expect(cell(page, "row-team-sales-total", 2)).toHaveText(gbp(all.month.profit));
   });
 
   test("choosing a shop changes the tiles, the target card and the team list to that shop's figures", async ({ page }) => {

@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
-vi.mock("../quote/quote-price-per-person.service", () => ({
+vi.mock("../../settings/catalogue-history/catalogue-history.record", () => ({ recordCatalogueCreates: vi.fn() }));
+vi.mock("../quote/quote-price-per-person.service",() => ({
   refreshQuotePricePerPerson: vi.fn().mockResolvedValue(undefined),
   refreshBookingPricePerPerson: vi.fn().mockResolvedValue(undefined),
 }));
@@ -22,6 +23,7 @@ vi.mock("./transaction.repository", () => ({
     countPipelineQuickByColumn: vi.fn(),
     applyFutureDeal: vi.fn(),
     applyLost: vi.fn(),
+    isLost: vi.fn().mockResolvedValue(false),
   },
 }));
 vi.mock("../enquiry/enquiry.repository", () => ({
@@ -85,6 +87,7 @@ vi.mock("../tour-operator/tour-operator-link.service", () => ({
 
 import { HAYS_REF_MESSAGE } from "@shared/booking-refs";
 import { transactionService } from "./transaction.service";
+import { activityLogService } from "../activity-log/activity-log.service";
 import { branchMemberRepository } from "../branch-member/branch-member.repository";
 import { branchRepository } from "../branch/branch.repository";
 import { transactionRepository } from "./transaction.repository";
@@ -404,6 +407,26 @@ describe("transactionService.setLost", () => {
 
     expect(transactionRepository.applyLost).toHaveBeenCalledWith("t1", "on_enquiry", true);
     expect(result).toEqual({ id: "t1", lost: true });
+  });
+
+  it("logs deal.lost on a move to lost, and nothing again when the deal was already lost", async () => {
+    vi.mocked(transactionRepository.findByIdScopedForWrite).mockResolvedValue({ id: "t1", status: "on_quote" } as never);
+    vi.mocked(transactionRepository.applyLost).mockResolvedValue(1 as never);
+    const record = vi.spyOn(activityLogService, "recordEntity").mockImplementation(() => undefined);
+
+    vi.mocked(transactionRepository.isLost).mockResolvedValueOnce(false);
+    await transactionService.setLost("t1", true, SCOPE);
+    expect(record).toHaveBeenCalledWith(SCOPE, "deal.lost", { type: "deal", id: "t1" }, expect.anything());
+
+    record.mockClear();
+    vi.mocked(transactionRepository.isLost).mockResolvedValueOnce(true);
+    await expect(transactionService.setLost("t1", true, SCOPE)).resolves.toEqual({ id: "t1", lost: true });
+    expect(record).not.toHaveBeenCalled();
+
+    // A restore is logged as an edit, never as lost.
+    await transactionService.setLost("t1", false, SCOPE);
+    expect(record).toHaveBeenCalledWith(SCOPE, "deal.update", { type: "deal", id: "t1" }, expect.anything());
+    record.mockRestore();
   });
 
   it("passes lost=false through to the repository when restoring on_quote — this is what triggers the repo's stale-expiry bump", async () => {

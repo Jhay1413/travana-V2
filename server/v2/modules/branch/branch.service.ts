@@ -4,6 +4,7 @@ import { planService } from '../plan/plan.service';
 import type { InsertBranch } from '@shared/schema';
 import { holdsHomeworkerRole, type Scope } from '../../utils/scope';
 import { branchMemberRepository } from '../branch-member/branch-member.repository';
+import { activityLogService } from '../activity-log/activity-log.service';
 
 // branchType, ownerUserId and profitSharePercent are never client-editable here.
 type BranchInput = Partial<
@@ -77,7 +78,7 @@ export const branchService = {
     const existingCount = tx ? await branchRepository.countByOrg(orgId, tx) : await branchRepository.countByOrg(orgId);
     const shouldBeDefault = data.isDefault === true || existingCount === 0;
 
-    return branchRepository.createAtomic(
+    const created = await branchRepository.createAtomic(
       {
         organizationId: orgId,
         name: data.name!.trim(),
@@ -94,6 +95,9 @@ export const branchService = {
       shouldBeDefault,
       ...(tx ? [tx] : []),
     );
+    // Inside a caller's transaction the branch is not committed yet (it may still roll back): that caller logs after its commit.
+    if (!tx) activityLogService.recordFromRequest({ action: 'settings.branch.create', entityType: 'branch', entityId: created.id, entityLabel: created.name, summary: `Created the branch ${created.name}` }, { orgId });
+    return created;
   },
 
   async update(id: string, data: BranchInput, orgId: string) {
@@ -114,6 +118,7 @@ export const branchService = {
 
     const updated = await branchRepository.updateAtomic(id, patch, orgId, patch.isDefault === true);
     if (!updated) throw new AppError('Branch not found', 404);
+    activityLogService.recordFromRequest({ action: 'settings.branch.update', entityType: 'branch', entityId: id, entityLabel: updated.name, summary: `Edited the branch ${updated.name}`, metadata: { fields: Object.keys(patch) } }, { orgId });
     return updated;
   },
 
@@ -133,5 +138,6 @@ export const branchService = {
     }
 
     await branchRepository.remove(id, orgId);
+    activityLogService.recordFromRequest({ action: 'settings.branch.delete', entityType: 'branch', entityId: id, entityLabel: existing.name, summary: `Deleted the branch ${existing.name}` }, { orgId });
   },
 };

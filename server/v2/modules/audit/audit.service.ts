@@ -4,6 +4,7 @@ import { taskService } from '../task/task.service';
 import { aiEmbeddingsService } from '../ai-embeddings/ai-embeddings.service';
 import { AppError } from '../../utils/error-handler';
 import type { Scope } from '../../utils/scope';
+import { activityLogService } from '../activity-log/activity-log.service';
 
 function effectiveOrgId(scope: Scope): string | null {
   return scope.orgRole === 'platform_admin' ? null : (scope.orgId || null);
@@ -100,6 +101,7 @@ export const auditService = {
           newPrimaryExpiry: new Date(Date.now() + NEW_PRIMARY_EXPIRY_MS),
         });
         await cleanUpDeletedQuote(input.id, quoteData.isFreeQuote === true);
+        activityLogService.recordEntity(scope, 'quote.delete', { type: 'quote', id: input.id, label: quoteData.title }, { summary: 'Deleted a quote (with a reason)', metadata: { clientId } });
         return;
       }
     }
@@ -115,6 +117,7 @@ export const auditService = {
       clientName,
     });
     await cleanUpDeletedQuote(input.id, quoteData.isFreeQuote === true);
+    activityLogService.recordEntity(scope, 'quote.delete', { type: 'quote', id: input.id, label: quoteData.title }, { summary: 'Deleted a quote (with a reason)', metadata: { clientId } });
   },
 
   async deleteBooking(scope: Scope, input: DeleteByAdmin) {
@@ -138,5 +141,6 @@ export const auditService = {
       clientId,
       clientName,
     });
+    activityLogService.recordEntity(scope, 'booking.delete', { type: 'booking', id: input.id, label: bookingData.title }, { summary: 'Deleted a booking (with a reason)', metadata: { clientId } });
   },
 };

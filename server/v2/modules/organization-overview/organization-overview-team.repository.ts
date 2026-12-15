@@ -1,7 +1,7 @@
 import { db } from "../../config/database";
 import { liveBookingCond, notTestDealCond } from "../../utils/live-booking";
 import { booking, booking_upsell, clientTable, enquiry_table, quote, tasks, transaction } from "@shared/schema";
-import { and, eq, gte, inArray, isNull, lt, or, sql, type SQL } from "drizzle-orm";
+import { and, eq, gte, inArray, isNull, lt, or, sql, type AnyColumn, type SQL } from "drizzle-orm";
 import { totalBookingCommissionExpr } from "../../utils/commission-sql";
 import { quoteStatsConds } from "../../utils/quote-conditions";
 import { windowSalesExpr } from "../agent-profile/agent-profile.sql";
@@ -19,12 +19,23 @@ import type {
 const quoteActiveCond = sql`(${quote.is_active} IS NULL OR ${quote.is_active} = true)`;
 
 /** Org scope (joined client) + test-deal exclusion + optional branch narrowing (same as the compare reads). */
-function scopeCond(orgId: string, branchId?: string): SQL | undefined {
+function scopeCond(orgId: string, branchId?: BranchFilter): SQL | undefined {
   return and(
     notTestDealCond(),
     eq(clientTable.orgId, orgId),
-    branchId ? eq(transaction.branch_id, branchId) : undefined,
+    branchCond(transaction.branch_id, branchId),
   );
+}
+
+/** One branch id or a list of them (the Daily Brief's Homeworkers view reads all homeworker branches in one query). */
+export type BranchFilter = string | string[];
+
+/** The condition for a branch column; undefined = no narrowing, an empty list matches nothing. */
+export function branchCond(column: AnyColumn, filter?: BranchFilter): SQL | undefined {
+  if (filter === undefined) return undefined;
+  const list = Array.isArray(filter) ? filter : [filter];
+  if (list.length === 0) return sql`false`;
+  return list.length === 1 ? eq(column, list[0]) : inArray(column, list);
 }
 
 function earliest(dates: Date[]): Date {
@@ -78,6 +89,45 @@ export const organizationOverviewTeamRepository = {
     };
   },
 
+  /**
+   * Profit + bookings for four caller-chosen windows in one query, over one branch, several branches or the whole agency.
+   * Same profit and booking expressions as getHeadlineTotals, so the figures reconcile with the dashboard.
+   */
+  async getWindowTotals(
+    orgId: string,
+    w: { day: SqlWindow; dayPrev: SqlWindow; last7: SqlWindow; month: SqlWindow },
+    branchId?: BranchFilter,
+  ): Promise<{ day: WindowProfit; dayPrev: WindowProfit; last7: WindowProfit; month: WindowProfit }> {
+    const [r] = await db
+      .select({
+        dayP: windowProfitExpr(w.day),
+        dayB: windowBookingsExpr(w.day),
+        prevP: windowProfitExpr(w.dayPrev),
+        prevB: windowBookingsExpr(w.dayPrev),
+        weekP: windowProfitExpr(w.last7),
+        weekB: windowBookingsExpr(w.last7),
+        monthP: windowProfitExpr(w.month),
+        monthB: windowBookingsExpr(w.month),
+      })
+      .from(booking)
+      .innerJoin(transaction, eq(booking.transaction_id, transaction.id))
+      .innerJoin(clientTable, eq(transaction.client_id, clientTable.id))
+      .where(
+        and(
+          liveBookingCond(),
+          scopeCond(orgId, branchId),
+          bookingTouchedSinceCond(earliest([w.dayPrev.from, w.last7.from, w.month.from])),
+        ),
+      );
+    const pair = (p: unknown, b: unknown): WindowProfit => ({ profit: Number(p ?? 0), bookings: Number(b ?? 0) });
+    return {
+      day: pair(r?.dayP, r?.dayB),
+      dayPrev: pair(r?.prevP, r?.prevB),
+      last7: pair(r?.weekP, r?.weekB),
+      month: pair(r?.monthP, r?.monthB),
+    };
+  },
+
   /** Profit, sales and bookings per deal owner for today / week / month (null owner = unowned deals). */
   async getAgentPeriodTotals(
     orgId: string,
@@ -117,7 +167,7 @@ export const organizationOverviewTeamRepository = {
   },
 
   /** Bookings created in one window per deal owner (one light query; no profit expressions). */
-  async getAgentBookingCounts(orgId: string, window: SqlWindow, branchId?: string): Promise<AgentBookingCount[]> {
+  async getAgentBookingCounts(orgId: string, window: SqlWindow, branchId?: BranchFilter): Promise<AgentBookingCount[]> {
     const rows = await db
       .select({ agentId: transaction.user_id, bookings: sql<number>`COUNT(*)` })
       .from(booking)
@@ -195,16 +245,17 @@ export const organizationOverviewTeamRepository = {
   async getActivityCounts(
     orgId: string,
     range: SqlWindow,
-    branchId?: string,
+    branchId?: BranchFilter,
     /** The roster's user ids; in a branch view they also claim that branch's unstamped (null branch) tasks. */
     rosterUserIds: string[] = [],
   ): Promise<AgentActivityCounts[]> {
     // A completed task with no branch stamp still belongs to the branch when its user is on that branch's roster.
-    const taskBranchCond = !branchId
+    const taskInBranch = branchCond(tasks.branchId, branchId);
+    const taskBranchCond = !taskInBranch
       ? undefined
       : rosterUserIds.length > 0
-        ? or(eq(tasks.branchId, branchId), and(isNull(tasks.branchId), inArray(tasks.userId, rosterUserIds)))
-        : eq(tasks.branchId, branchId);
+        ? or(taskInBranch, and(isNull(tasks.branchId), inArray(tasks.userId, rosterUserIds)))
+        : taskInBranch;
     const [enquiryRows, quoteRows, taskRows] = await Promise.all([
       db
         .select({ agentId: transaction.user_id, count: sql<number>`COUNT(*)` })

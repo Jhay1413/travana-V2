@@ -2,6 +2,7 @@ import { AppError } from "../../utils/error-handler";
 import type { Scope } from "../../utils/scope";
 import { ukAddDays, ukDateString } from "../../utils/london-dates";
 import { branchService } from "../branch/branch.service";
+import { activityLogService } from "../activity-log/activity-log.service";
 import { bookingChecklistService } from "../booking-checklist/booking-checklist.service";
 import { bookingChecklistSync } from "../booking-checklist/booking-checklist-sync.service";
 import { departuresRepository } from "./departures.repository";
@@ -70,7 +71,35 @@ export function distinctSorted(values: string[]): string[] {
   return [...new Set(values.filter((v) => v.trim() !== ""))].sort((a, b) => a.localeCompare(b));
 }
 
+/** The brief polls every minute, so the derived-tick sync runs for an agency at most this often. */
+const BRIEF_SYNC_INTERVAL_MS = 10 * 60_000;
+const briefSyncedAt = new Map<string, number>();
+
 export const departuresService = {
+  /**
+   * The Daily Brief's read: departures from today up to and including today + days, plus unpaid balances due on or before
+   * `balanceDueByYmd` (overdue included). Bounded, and it does NOT sync the derived ticks on every call: the sync runs
+   * for the agency at most once per 10 minutes, over just these rows. `branchId` narrows to one shop.
+   */
+  async briefRows(
+    scope: Scope,
+    opts: { days: number; balanceDueByYmd: string },
+    now: Date = new Date(),
+    branchId?: string,
+  ): Promise<DepartureRow[]> {
+    const access = await resolveAccessFor(scope, branchId);
+    const today = ukDateString(now);
+    const filter = { ...access, fromYmd: today, toExclYmd: ukDateString(ukAddDays(now, opts.days + 1)), balanceDueByYmd: opts.balanceDueByYmd };
+    let raw = await departuresRepository.listBriefRows(filter);
+    const last = briefSyncedAt.get(access.orgId) ?? 0;
+    if (now.getTime() - last >= BRIEF_SYNC_INTERVAL_MS) {
+      briefSyncedAt.set(access.orgId, now.getTime());
+      const changed = await bookingChecklistSync.syncMany(raw.map((r) => r.bookingId));
+      if (changed > 0) raw = await departuresRepository.listBriefRows(filter);
+    }
+    return raw.map((r) => toDepartureRow(r, today));
+  },
+
   /** Departures from `from` (default today, London) up to the exclusive `to`, soonest first; `limit` keeps the first N. */
   async list(
     scope: Scope,
@@ -193,6 +222,9 @@ export const departuresService = {
       // The paid tick is not part of the checklist: unchanged path.
       const stamp = stampFor(scope.userId, byName, now, stampWhat(key, value));
       const stored = await departuresRepository.upsertCheck(access.orgId, bookingId, patchFor(key, value), stamp);
+      if (value && !current.checks.fullyPaid) {
+        activityLogService.recordEntity(scope, "departure.paid", { type: "booking", id: bookingId, label: current.clientName }, { summary: "Marked a booking fully paid" });
+      }
       return withStored(current, stored, today);
     }
     // The four checks and completed go through the checklist, which also knows the derived ticks.

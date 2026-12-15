@@ -11,11 +11,13 @@ vi.mock("./client.repository", () => ({
   },
 }));
 
+vi.mock("../activity-log/activity-log.service", () => ({ activityLogService: { recordEntity: vi.fn() } }));
 vi.mock("../branch/branch.repository", () => ({ branchRepository: { findById: vi.fn() } }));
 
 import { clientService } from "./client.service";
 import { branchRepository } from "../branch/branch.repository";
 import { clientRepository } from "./client.repository";
+import { activityLogService } from "../activity-log/activity-log.service";
 
 const SCOPE = { orgId: "o1", orgRole: "agent" } as never;
 
@@ -44,6 +46,20 @@ describe("clientService.createClient", () => {
     await clientService.createClient({ firstName: "Ada" } as never, SCOPE);
 
     expect(clientRepository.create).toHaveBeenCalledWith({ firstName: "Ada" }, SCOPE);
+  });
+});
+
+describe("clientService activity log", () => {
+  it("records a created client with its name and no other details", async () => {
+    vi.mocked(clientRepository.create).mockResolvedValue({ id: "c1", firstName: "Ada", surename: "Lovelace", phoneNumber: "07000000000" } as never);
+    await clientService.createClient({ firstName: "Ada" } as never, SCOPE);
+    expect(activityLogService.recordEntity).toHaveBeenCalledWith(SCOPE, "client.create", { type: "client", id: "c1", label: "Ada Lovelace" });
+  });
+
+  it("records nothing when the update misses", async () => {
+    vi.mocked(clientRepository.findById).mockResolvedValueOnce(undefined as never);
+    await expect(clientService.updateClient("c1", { firstName: "X" } as never, SCOPE)).rejects.toMatchObject({ statusCode: 404 });
+    expect(activityLogService.recordEntity).not.toHaveBeenCalled();
   });
 });
 

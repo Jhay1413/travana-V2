@@ -5,6 +5,8 @@ import { bookingRepository } from "../booking/booking.repository";
 import { refreshBookingPricePerPerson, refreshQuotePricePerPerson } from "../quote/quote-price-per-person.service";
 import { noteRepository } from "../note/note.repository";
 import { taskService } from "../task/task.service";
+import { activityLogService } from "../activity-log/activity-log.service";
+import { recordCatalogueCreates } from "../../settings/catalogue-history/catalogue-history.record";
 import { newQuoteService } from "../quote/quote.service";
 import { referralService } from "../referral/referral.service";
 import { vipEnrollmentService } from "../../../services/vipEnrollment.service";
@@ -396,7 +398,9 @@ export const transactionService = {
   },
 
   async createTransaction(data: InsertTransaction, scope: Scope) {
-    return await transactionRepository.create(await prepareNewDeal(data, scope), scope);
+    const txn = await transactionRepository.create(await prepareNewDeal(data, scope), scope);
+    activityLogService.recordEntity(scope, "deal.create", { type: "deal", id: txn.id }, { summary: "Created a deal" });
+    return txn;
   },
 
   async createTransactionWithEnquiry(rawTransactionData: InsertTransaction, enquiryData: CreateEnquiryPayload, scope: Scope, agentId?: string | null) {
@@ -409,7 +413,7 @@ export const transactionService = {
     const noteAgentId = agentId || agent_id || null;
 
     // One database transaction: if any insert fails nothing is stored.
-    return await transactionRepository.createWithEnquiryAndChildren({
+    const created = await transactionRepository.createWithEnquiryAndChildren({
       transactionData,
       enquiryFields,
       // A non-array value was silently skipped before (the old `.length` checks), so keep skipping it.
@@ -422,6 +426,9 @@ export const transactionService = {
       notes: noteContents.map((content) => ({ content: sanitizeRichText(String(content)), agent_id: noteAgentId })),
       scope,
     });
+    activityLogService.recordEntity(scope, "deal.create", { type: "deal", id: created.transaction.id }, { summary: "Created a deal with an enquiry", metadata: { stage: "enquiry" } });
+    activityLogService.recordEntity(scope, "enquiry.create", { type: "enquiry", id: created.enquiry.id }, { summary: "Created an enquiry" });
+    return created;
   },
 
   async createTransactionWithQuote(rawTransactionData: InsertTransaction, rawQuoteData: QuoteRelationPayload, scope: Scope) {
@@ -500,7 +507,7 @@ export const transactionService = {
       await refreshQuotePricePerPerson(mainQuoteId);
     }
     const cruiseDataQ = buildCruiseData(quoteDataRecord);
-    if (cruiseDataQ) await newQuoteRepository.upsertCruise(mainQuoteId, cruiseDataQ);
+    if (cruiseDataQ) recordCatalogueCreates("cruise-extras", (await newQuoteRepository.upsertCruise(mainQuoteId, cruiseDataQ)) ?? []);
     // Same child-passenger write as the add-quote-to-existing-deal / enquiry-to-quote paths.
     if (childAges !== undefined) await newQuoteRepository.replaceChildPassengers(mainQuoteId, "quote", childAges);
 
@@ -532,6 +539,8 @@ export const transactionService = {
       }
     }
 
+    activityLogService.recordEntity(scope, "deal.create", { type: "deal", id: mainTxn.id }, { summary: "Created a deal with a quote", metadata: { stage: "quote" } });
+    activityLogService.recordEntity(scope, "quote.create", { type: "quote", id: mainQuoteId }, { summary: "Created a quote" });
     return { ...result, skippedImageUrls: imageParts.dropped };
   },
 
@@ -682,7 +691,7 @@ export const transactionService = {
       await refreshBookingPricePerPerson(bookingId);
     }
     const cruiseDataB = buildCruiseData(bookingDataRecord);
-    if (cruiseDataB) await bookingRepository.upsertCruise(bookingId, cruiseDataB);
+    if (cruiseDataB) recordCatalogueCreates("cruise-extras", (await bookingRepository.upsertCruise(bookingId, cruiseDataB)) ?? []);
 
     const walletCreditAmount = parseFloat(String(bookingFields.wallet_credit ?? 0)) || 0;
     if (walletCreditAmount > 0 && result.transaction.client_id) {
@@ -709,6 +718,8 @@ export const transactionService = {
       }
     }
 
+    activityLogService.recordEntity(scope, "deal.create", { type: "deal", id: result.transaction.id }, { summary: "Created a deal with a booking", metadata: { stage: "booking" } });
+    activityLogService.recordEntity(scope, "booking.create", { type: "booking", id: bookingId }, { summary: "Created a booking" });
     return { ...result, skippedImageUrls: imageParts.dropped };
   },
 
@@ -779,17 +790,25 @@ export const transactionService = {
       }
     }
 
+    if (data.user_id && data.user_id !== oldTxn.user_id) {
+      activityLogService.recordEntity(scope, "deal.reassign", { type: "deal", id }, { summary: "Reassigned a deal", metadata: { fromUserId: oldTxn.user_id, toUserId: data.user_id } });
+    }
+    const editedFields = Object.keys(patch).filter((k) => k !== "user_id");
+    if (editedFields.length > 0) activityLogService.recordEntity(scope, "deal.update", { type: "deal", id }, { summary: "Edited a deal", metadata: { fields: editedFields } });
+
     return txn;
   },
 
   async deleteTransaction(id: string, scope: Scope) {
     const removed = await transactionRepository.remove(id, scope);
     if (!removed) refuseDealWrite(!!(await transactionRepository.findById(id, scope)), "Transaction not found");
+    activityLogService.recordEntity(scope, "deal.delete", { type: "deal", id }, { summary: "Deleted a deal" });
   },
 
   async updatePriority(id: string, priority: DealPriority, scope: Scope) {
     const txn = await transactionRepository.update(id, { priority }, scope);
     if (!txn) refuseDealWrite(!!(await transactionRepository.findById(id, scope)), "Transaction not found");
+    activityLogService.recordEntity(scope, "deal.update", { type: "deal", id }, { summary: "Changed a deal priority", metadata: { fields: ["priority"] } });
     return txn;
   },
 
@@ -812,6 +831,7 @@ export const transactionService = {
       throw new AppError("Enquiry or quote not found for this transaction", 404);
     }
 
+    activityLogService.recordEntity(scope, "deal.update", { type: "deal", id }, { summary: isFutureDeal ? "Marked a deal as a future deal" : "Took a deal off future deals", metadata: { fields: ["future_deal"] } });
     return { id, is_future_deal: isFutureDeal, future_deal_date: futureDealDate };
   },
 
@@ -825,11 +845,15 @@ export const transactionService = {
 
     // Single atomic write (enquiry or quotes, depending on status) that also
     // bumps a stale/missing expiry when the deal is being restored (lost === false).
+    const wasLost = lost ? await transactionRepository.isLost(id, txn.status ?? "") : false;
     const affected = await transactionRepository.applyLost(id, txn.status ?? "", lost);
     if (affected === 0) {
       throw new AppError("Enquiry or quote not found for this transaction", 404);
     }
 
+    if (lost && wasLost) return { id, lost };
+    if (lost) activityLogService.recordEntity(scope, "deal.lost", { type: "deal", id }, { summary: "Marked a deal as lost" });
+    else activityLogService.recordEntity(scope, "deal.update", { type: "deal", id }, { summary: "Restored a lost deal", metadata: { fields: ["lost"] } });
     return { id, lost };
   },
 

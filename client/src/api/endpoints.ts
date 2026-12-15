@@ -28,6 +28,12 @@ export const ORGANIZATION_OVERVIEW_ENDPOINTS = {
   teamActivity: `${API_V2}/organization-overview/team-activity`,
 } as const;
 
+/** Daily Brief: one payload per day and scope, plus the shared morning-meeting ticks. */
+export const DAILY_BRIEF_ENDPOINTS = {
+  brief: `${API_V2}/daily-brief`,
+  meetingTick: (pointKey: string) => `${API_V2}/daily-brief/meeting/${encodeURIComponent(pointKey)}`,
+} as const;
+
 /** Teams & Roles: who was active, who is off today, shop cover and the change log. */
 export const TEAM_ENDPOINTS = {
   overview: `${API_V2}/organizations/me/team-overview`,
@@ -233,4 +239,34 @@ export const MESSAGE_CENTRE_ENDPOINTS = {
     upcoming: (key: string) => `${AUTO_MESSAGES_BASE}/${encodeURIComponent(key)}/upcoming`,
     test: (key: string) => `${AUTO_MESSAGES_BASE}/${encodeURIComponent(key)}/test`,
   },
+} as const;
+
+/** The agency-side bot-config routes that stay open to the agency owner (status + the live-message webhook switch). */
+export const BOT_CONFIG_ENDPOINTS = {
+  status: `${API_V2}/bot-config`,
+  webhook: `${API_V2}/bot-config/webhook`,
+} as const;
+
+/** The AI Assistant of one agency, edited by the Super Admin only. */
+export const PLATFORM_ORG_AI_ENDPOINTS = {
+  botConfig: (orgId: string) => `${API_V2}/platform-admin/organizations/${encodeURIComponent(orgId)}/bot-config`,
+  botEnable: (orgId: string) => `${API_V2}/platform-admin/organizations/${encodeURIComponent(orgId)}/bot-config/enable`,
+  botDisable: (orgId: string) => `${API_V2}/platform-admin/organizations/${encodeURIComponent(orgId)}/bot-config/disable`,
+  botMode: (orgId: string) => `${API_V2}/platform-admin/organizations/${encodeURIComponent(orgId)}/bot-config/mode`,
+  knowledge: (orgId: string) => `${API_V2}/platform-admin/organizations/${encodeURIComponent(orgId)}/knowledge-base`,
+  knowledgeEntry: (orgId: string, entryId: string) =>
+    `${API_V2}/platform-admin/organizations/${encodeURIComponent(orgId)}/knowledge-base/${encodeURIComponent(entryId)}`,
+} as const;
+
+/** Catalogue changes: who added, edited or deleted a shared Data Management entry (Super Admin only). */
+export const CATALOGUE_CHANGES_ENDPOINTS = {
+  list: `${API_V2}/settings/changes`,
+  tables: `${API_V2}/settings/changes/tables`,
+  stamps: `${API_V2}/settings/changes/stamps`,
+} as const;
+
+/** Audit log: what people did in an agency (agency owner: own agency; Super Admin: every agency, optional orgId filter). */
+export const ACTIVITY_LOG_ENDPOINTS = {
+  list: `${API_V2}/activity-log`,
+  options: `${API_V2}/activity-log/options`,
 } as const;

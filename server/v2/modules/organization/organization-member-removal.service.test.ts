@@ -12,6 +12,7 @@ vi.mock("../user-org-roles/user-org-roles.repository", () => ({
   userOrgRolesRepository: { findRolesByUserAndOrg: vi.fn() },
 }));
 vi.mock("./organization-audit.service", () => ({ organizationAuditService: { record: vi.fn() } }));
+vi.mock("../activity-log/activity-log.service", () => ({ activityLogService: { recordEntity: vi.fn() } }));
 
 import { organizationMemberRemovalService } from "./organization-member-removal.service";
 import { organizationMemberRemovalRepository as repo } from "./organization-member-removal.repository";
@@ -20,6 +21,8 @@ import { userAccessService } from "../user/user-access.service";
 import { branchMemberRepository } from "../branch-member/branch-member.repository";
 import { userOrgRolesRepository } from "../user-org-roles/user-org-roles.repository";
 import { organizationAuditService } from "./organization-audit.service";
+import { activityLogService } from "../activity-log/activity-log.service";
+import { AppError } from "../../utils/error-handler";
 
 const ACTOR = { userId: "admin1", ipAddress: null, userAgent: null, impersonating: false };
 const NO_WORK = { openDeals: 0, openTasks: 0, openTickets: 0, clients: 0 };
@@ -196,5 +199,30 @@ describe("getWorkload", () => {
   it("404s for someone outside the org", async () => {
     users({ u2: { ...target, orgId: "other" } });
     await expect(organizationMemberRemovalService.getWorkload("o1", "u2")).rejects.toMatchObject({ statusCode: 404 });
+  });
+});
+
+describe("remove: client.reassign in the activity log", () => {
+  it("logs one line with the count when clients were handed to the new owner (after the commit)", async () => {
+    vi.mocked(repo.countWorkload).mockResolvedValue(SOME_WORK);
+    vi.mocked(repo.reassignAndDeactivate).mockResolvedValue(SOME_WORK);
+    await organizationMemberRemovalService.remove("o1", "u2", { newOwnerId: "u3" }, ACTOR);
+    expect(activityLogService.recordEntity).toHaveBeenCalledTimes(1);
+    expect(activityLogService.recordEntity).toHaveBeenCalledWith(
+      expect.objectContaining({ orgId: "o1", userId: "admin1" }),
+      "client.reassign",
+      { type: "client" },
+      { summary: "Reassigned 4 clients to a new owner", metadata: { fromUserId: "u2", toUserId: "u3", count: 4 } },
+    );
+  });
+
+  it("logs nothing when there were no clients to hand over, or when the removal fails", async () => {
+    await organizationMemberRemovalService.remove("o1", "u2", {}, ACTOR);
+    expect(activityLogService.recordEntity).not.toHaveBeenCalled();
+
+    vi.mocked(repo.countWorkload).mockResolvedValue(SOME_WORK);
+    vi.mocked(repo.reassignAndDeactivate).mockRejectedValue(new AppError("already removed", 409));
+    await expect(organizationMemberRemovalService.remove("o1", "u2", { newOwnerId: "u3" }, ACTOR)).rejects.toMatchObject({ statusCode: 409 });
+    expect(activityLogService.recordEntity).not.toHaveBeenCalled();
   });
 });

@@ -9,6 +9,9 @@ import connectPg from "connect-pg-simple";
 import { authStorage } from "./storage";
 import { sessionDb } from "../../config/session-database";
 import { resolveAccountBlock } from "./resolve-account-block";
+import { getUserId } from "../../utils/get-user-id";
+import { activityLogService } from "../../modules/activity-log/activity-log.service";
+import { requestInfoOf } from "../../modules/activity-log/activity-log.request-context";
 
 const getOidcConfig = memoize(
   async () => {
@@ -148,6 +151,9 @@ export async function setupAuth(app: Express) {
   app.get("/api/logout", (req, res, next) => {
     const user = req.user as { authType?: string } | undefined;
     const isOidcUser = !!user && user.authType !== "password";
+    // Activity log: who signed out (read before the session goes). Fire-and-forget, never blocks the redirect.
+    const signedOutUserId = getUserId(req);
+    if (signedOutUserId) void activityLogService.recordSignOut(signedOutUserId, requestInfoOf(req));
     const host = req.headers.host ?? req.hostname;
     const homeUrl = `${req.protocol}://${host}/`;
 

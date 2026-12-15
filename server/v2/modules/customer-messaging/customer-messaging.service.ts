@@ -19,6 +19,7 @@ import {
   type ResultChannel,
   type SkipReason,
 } from "./customer-messaging.types";
+import { activityLogService } from "../activity-log/activity-log.service";
 
 const SETTINGS_SECTION = "messaging";
 /** A broken log (e.g. the table is missing) is reported at most this often. */
@@ -59,6 +60,7 @@ async function getAutoChannel(orgId: string): Promise<AutoChannel> {
 
 async function setAutoChannel(orgId: string, autoChannel: AutoChannel): Promise<CustomerMessagingSettings> {
   await organizationRepository.mergeSettingsSection(orgId, SETTINGS_SECTION, { autoChannel });
+  activityLogService.recordFromRequest({ action: "settings.messages.change", entityType: "messaging", summary: "Changed the channel for automatic messages", metadata: { autoChannel } }, { orgId });
   return { autoChannel };
 }
 
@@ -362,6 +364,7 @@ async function setSwitch(orgId: string, purpose: AutoMessagePurpose, active: boo
   const changed = await customerMessagingRepository.setSwitchActive(orgId, rows.map((r) => r.id), active);
   // An existing Messages-page rule must follow, or an "off" here would not stop WhatsApp.
   await autoMessagesGate.syncRulesFromSmsRows({ orgId, userId, touched: rows, activeChanged: true });
+  activityLogService.recordEntity({ orgId, userId }, "settings.messages.change", { type: "auto-message", id: purpose }, { summary: `Switched the automatic message ${purpose} ${active ? "on" : "off"}`, metadata: { on: active } });
   return { purpose, active, rows: changed };
 }
 

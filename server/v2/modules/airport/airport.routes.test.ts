@@ -31,7 +31,8 @@ function run(handler: Handler, orgRoles: string[]) {
 
 describe("airport routes - write guard", () => {
   it("POST / is open to everyday staff, closed to roles that never use the forms", () => {
-    const [guard, validator, final] = handlersFor("post", "/");
+    const [guard, validator, recorder, final] = handlersFor("post", "/");
+    expect(recorder).toBeTypeOf("function");
     expect(validator).toBeTypeOf("function");
     expect(final).toBe(airportController.createAirport);
     for (const role of ["org_admin", "platform_admin", "branch_manager", "agent", "homeworker"]) {
@@ -44,23 +45,23 @@ describe("airport routes - write guard", () => {
     }
   });
 
-  it("DELETE /:id is admin only", () => {
-    const [guard, validator, final] = handlersFor("delete", "/:id");
+  it("DELETE /:id is platform admin only", () => {
+    const [guard, validator, recorder, final] = handlersFor("delete", "/:id");
+    expect(recorder).toBeTypeOf("function");
     expect(validator).toBeTypeOf("function");
     expect(final).toBe(airportController.deleteAirport);
-    for (const role of ["agent", "branch_manager", "homeworker", "referral_agent", "social_media_manager"]) {
+    for (const role of ["org_admin", "agent", "branch_manager", "homeworker", "referral_agent", "social_media_manager"]) {
       const { res, next } = run(guard, [role]);
       expect(res.status).toHaveBeenCalledWith(403);
       expect(next).not.toHaveBeenCalled();
     }
-    for (const role of ["org_admin", "platform_admin"]) {
-      expect(run(guard, [role]).next).toHaveBeenCalledOnce();
-    }
+    expect(run(guard, ["platform_admin"]).next).toHaveBeenCalledOnce();
   });
 
   it("checks the full role union and fails closed with no role", () => {
     const [guard] = handlersFor("delete", "/:id");
-    expect(run(guard, ["agent", "org_admin"]).next).toHaveBeenCalledOnce();
+    expect(run(guard, ["agent", "platform_admin"]).next).toHaveBeenCalledOnce();
+    expect(run(guard, ["agent", "org_admin"]).res.status).toHaveBeenCalledWith(403);
     expect(run(guard, []).res.status).toHaveBeenCalledWith(403);
   });
 
@@ -91,5 +92,23 @@ describe("airport validators", () => {
   it("requires a uuid to delete", () => {
     expect(deleteAirportSchema.safeParse({ params: { id } }).success).toBe(true);
     expect(deleteAirportSchema.safeParse({ params: { id: "nope" } }).success).toBe(false);
+  });
+});
+
+describe("airport routes - catalogue recorder placement", () => {
+  it("the recorder sits per route, after the role check and the validator, and not on reads", () => {
+    for (const [method, path] of [["post", "/"], ["delete", "/:id"]] as const) {
+      const handlers = handlersFor(method, path);
+      expect(handlers).toHaveLength(4); // role check, validator, recorder, controller
+      expect(handlers[2]).toBeTypeOf("function");
+    }
+    expect(router.stack.filter((l) => !(l as unknown as RouteLayer).route && (l as { name?: string }).name === "catalogueRecorder")).toHaveLength(0);
+    expect(handlersFor("get", "/")).toHaveLength(1);
+  });
+
+  it("a refused role never reaches the recorder (it is not run by the guard)", () => {
+    const handlers = handlersFor("delete", "/:id");
+    const { next } = run(handlers[0], ["org_admin"]);
+    expect(next).not.toHaveBeenCalled();
   });
 });

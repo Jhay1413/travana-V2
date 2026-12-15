@@ -5,6 +5,7 @@ import { branchRepository } from "../branch/branch.repository";
 import { branchService } from "../branch/branch.service";
 import { buildDefaultBranchSchedule } from "../branch/branch-defaults";
 import { inviteService } from "../invite/invite.service";
+import { activityLogService } from "../activity-log/activity-log.service";
 import { onboardingSetupRepository } from "./onboarding-setup.repository";
 import type { Organization } from "@shared/schema";
 import type {
@@ -173,7 +174,8 @@ export const onboardingSetupService = {
     orgId: string,
     fields: { name: string; phone: string; address: string; email: string },
   ): Promise<{ branchId: string; status: "created" | "updated" }> {
-    return onboardingSetupRepository.withOrgLock(orgId, async (tx) => {
+    let createdBranch: { id: string; name: string } | null = null;
+    const result = await onboardingSetupRepository.withOrgLock(orgId, async (tx) => {
       const onboarding = readOnboarding({ onboarding: await onboardingSetupRepository.readOnboarding(orgId, tx) });
       assertPending(onboarding);
 
@@ -194,8 +196,18 @@ export const onboardingSetupService = {
 
       // branchService.create enforces the plan's branch limit.
       const created = await branchService.create({ ...fields, ...buildDefaultBranchSchedule() }, orgId, tx);
+      createdBranch = { id: created.id, name: created.name };
       return { branchId: created.id, status: "created" as const };
     });
+    // Logged after the lock's transaction committed, so a rolled-back branch never reaches the log.
+    const branch = createdBranch as { id: string; name: string } | null;
+    if (branch) {
+      activityLogService.recordFromRequest(
+        { action: "settings.branch.create", entityType: "branch", entityId: branch.id, entityLabel: branch.name, summary: `Created the branch ${branch.name}` },
+        { orgId },
+      );
+    }
+    return result;
   },
 
   async inviteManager(

@@ -4,7 +4,6 @@ import { Card } from "@/components/ui/card";
 import { NoOrganisationCard } from "@/components/shared/no-organisation-card";
 import { AdminSetupChecklist } from "@/features/onboarding";
 import { useOrganizationOverviewStats } from "@/hooks/queries";
-import { useExportTeamSales } from "../api/use-money-first";
 import { useDashboardBranch } from "../state/use-dashboard-branch";
 import { AlertStrip } from "./alert-strip";
 import { BalancesCard } from "./balances-card";
@@ -20,7 +19,6 @@ const errorStatus = requestErrorStatus;
 export function AdminDashboard() {
   const branch = useDashboardBranch();
   const { data, isLoading, isError, error, isPlaceholderData } = useOrganizationOverviewStats(branch.branchId);
-  const exportCsv = useExportTeamSales(branch.branchId);
 
   // Full-page loader only when there is nothing to show; a branch switch keeps the
   // previous figures on screen (keepPreviousData) while the new ones load.
@@ -39,7 +37,7 @@ export function AdminDashboard() {
     // Platform admins with no organisation in context: keep the head, explain, render no widgets.
     return (
       <div className="text-compact -m-4 flex min-h-full min-w-0 flex-col gap-6 bg-social-page p-4 md:-m-6 md:p-6" data-testid="organization-overview-page">
-        <PageHead showBranchSelect={false} branches={[]} selectedBranch={branch.selected} onBranchChange={branch.setBranch} />
+        <PageHead branches={[]} selectedBranch={branch.selected} onBranchChange={branch.setBranch} />
         <NoOrganisationCard page="dashboard" testId="organization-overview-no-org" />
       </div>
     );
@@ -62,14 +60,7 @@ export function AdminDashboard() {
       className="text-compact -m-4 flex min-h-full min-w-0 flex-col gap-[22px] bg-social-page p-4 md:-m-6 md:p-6"
       data-testid="organization-overview-page"
     >
-      <PageHead
-        showBranchSelect={branch.showSelect}
-        branches={branch.sortedBranches}
-        selectedBranch={branch.selected}
-        onBranchChange={branch.setBranch}
-        onExport={() => exportCsv.mutate()}
-        exporting={exportCsv.isPending}
-      />
+      <PageHead branches={branch.sortedBranches} selectedBranch={branch.selected} onBranchChange={branch.setBranch} />
 
       <AdminSetupChecklist />
 

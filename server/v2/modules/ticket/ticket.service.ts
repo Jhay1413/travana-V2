@@ -9,6 +9,7 @@ import { canReadDeletedClients } from "../../utils/client-delete-roles";
 import { sanitizeRichText } from "../../utils/sanitize-rich-text";
 import type { Ticket, InsertTicket } from "@shared/schema";
 import { hasAnyRole, type OrgRole, type Scope } from "../../utils/scope";
+import { activityLogService } from "../activity-log/activity-log.service";
 import type {
   HolidayQuoteRow,
   HolidayTransactionRow,
@@ -407,6 +408,7 @@ export const ticketService = {
 
     if (editable.assignedTo !== undefined && ticket.assignedTo !== previous?.assignedTo) {
       await notifyTicketAssignee(ticket, scope.userId);
+      activityLogService.recordEntity(scope, "ticket.reassign", { type: "ticket", id }, { summary: "Reassigned a ticket", metadata: { fromUserId: previous?.assignedTo ?? null, toUserId: ticket.assignedTo ?? null } });
     }
 
     return ticket;

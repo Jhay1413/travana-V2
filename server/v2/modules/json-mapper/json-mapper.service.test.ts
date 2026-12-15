@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { jsonMapperRepository } from "./json-mapper.repository";
 import { jsonMapperService } from "./json-mapper.service";
 import { geoInferenceAiService } from "./geo-inference.ai.service";
+import { recordCatalogueCreates } from "../../settings/catalogue-history/catalogue-history.record";
 import { tourOperatorLinkService } from "../tour-operator/tour-operator-link.service";
 
 // End-to-end resolution order for the primary accommodation (the Jet2holidays
@@ -39,9 +40,11 @@ vi.mock("../../settings/cruise/cruise.repository", () => ({ cruiseSettingsReposi
 vi.mock("../tour-operator/tour-operator-link.service", () => ({
   tourOperatorLinkService: { ensureLinkForOrg: vi.fn(), isOperatorLinked: vi.fn(), findLinkedOperatorByName: vi.fn() },
 }));
+vi.mock("../../settings/catalogue-history/catalogue-history.record", () => ({ recordCatalogueCreates: vi.fn() }));
 // No live LLM: the inference service is mocked, default "no inference".
 vi.mock("./geo-inference.ai.service", () => ({ geoInferenceAiService: { inferHierarchy: vi.fn() } }));
 
+const recordMock = recordCatalogueCreates as unknown as Mock;
 const repo = jsonMapperRepository as unknown as Record<string, Mock>;
 const infer = geoInferenceAiService.inferHierarchy as unknown as Mock;
 
@@ -559,5 +562,37 @@ describe("mapJsonToIds - park and lodge always agree", () => {
     expect(repo.createLodge).toHaveBeenCalledWith("park-new", "lp16512", "The Paw Pad");
     expect(result.parkId).toBe("park-new");
     expect(result.lodgeId).toBe("lodge-new");
+  });
+});
+
+describe("mapJsonToIds — catalogue history for auto-created rows", () => {
+  const LODGE_INPUT = {
+    isLodgeQuote: true,
+    parkName: "Kittys View Country Lodges",
+    lodgeName: "The Paw Pad",
+    lodgeCode: "lp16512",
+  };
+
+  it("records a create (with the caller as actor) for a created park and lodge, and none for reused rows", async () => {
+    repo.findLodgeByCode.mockResolvedValue(null);
+    repo.findParkByName.mockResolvedValue(null);
+    repo.findLodgeByName.mockResolvedValue(null);
+    repo.createPark.mockResolvedValue({ id: "park-new" });
+    repo.createLodge.mockResolvedValue({ id: "lodge-new" });
+    recordMock.mockClear();
+
+    await jsonMapperService.mapJsonToIds(LODGE_INPUT, "org-1", "user-1");
+
+    expect(recordMock).toHaveBeenCalledWith("parks", ["park-new"], { userId: "user-1", orgId: "org-1" });
+    expect(recordMock).toHaveBeenCalledWith("lodges", ["lodge-new"], { userId: "user-1", orgId: "org-1" });
+    expect(recordMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("records nothing when every row already exists", async () => {
+    repo.findAccommodationByName.mockResolvedValue({ id: "acc-1" });
+    repo.getHierarchyFromAccommodation.mockResolvedValue({ resort_id: "r", destination_id: "d", country_id: "c" });
+    recordMock.mockClear();
+    await jsonMapperService.mapJsonToIds(CALA_NOVA_INPUT, "org-1", "user-1");
+    expect(recordMock).not.toHaveBeenCalled();
   });
 });

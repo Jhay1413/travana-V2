@@ -21,7 +21,7 @@ function tagErrorMessage(error: unknown): string {
 /** A known tag entity (id + name) — ids are needed for rename/delete. */
 type KnownTag = { id: string; name: string };
 
-const TAG_ADMIN_ROLES: OrgRole[] = ["org_admin", "platform_admin"];
+const TAG_ADMIN_ROLES: OrgRole[] = ["platform_admin"];
 
 export function QuoteTagsSection({
   quoteId,

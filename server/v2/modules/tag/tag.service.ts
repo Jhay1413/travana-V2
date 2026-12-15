@@ -1,5 +1,6 @@
 import { tagRepository } from "./tag.repository";
 import { AppError } from "../../utils/error-handler";
+import { recordCatalogueCreates } from "../../settings/catalogue-history/catalogue-history.record";
 
 export const tagService = {
   async getAllTags() {
@@ -21,7 +22,7 @@ export const tagService = {
    * Update tags for a quote (replaces all existing tags)
    */
   async updateQuoteTags(quoteId: string, tagNames: string[]) {
-    await tagRepository.replaceQuoteTags(quoteId, tagNames);
+    recordCatalogueCreates("tags", await tagRepository.replaceQuoteTags(quoteId, tagNames));
   },
 
   /** Detach one tag from one quote (the tag and other quotes are untouched). 404 if not attached. */
@@ -34,7 +35,7 @@ export const tagService = {
    * Add tags to a new quote
    */
   async addQuoteTags(quoteId: string, tagNames: string[]) {
-    await tagRepository.addTagsToQuote(quoteId, tagNames);
+    recordCatalogueCreates("tags", await tagRepository.addTagsToQuote(quoteId, tagNames));
   },
 
   async getClientTags(clientId: string) {
@@ -54,6 +55,6 @@ export const tagService = {
   },
 
   async updateBookingTags(bookingId: string, tagNames: string[]) {
-    await tagRepository.replaceBookingTags(bookingId, tagNames);
+    recordCatalogueCreates("tags", await tagRepository.replaceBookingTags(bookingId, tagNames));
   },
 };

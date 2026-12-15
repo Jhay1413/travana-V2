@@ -17,6 +17,7 @@ import { startImageUpscaleWorker } from "./v2/modules/image-upscale/image-upscal
 import { startDepartureSweepScheduler } from "./v2/modules/sms/sms.cron";
 import { startQuietHoursReleaseScheduler } from "./v2/modules/auto-messages/quiet-hours/quiet-hours.cron";
 import { startScheduledMessageScheduler } from "./v2/modules/auto-messages/scheduled/scheduled-messages.cron";
+import { startActivityLogRetentionScheduler } from "./v2/modules/activity-log/activity-log.retention";
 // Registers the out-of-hours automatic message at boot (the inbound hooks import it too; this makes it explicit).
 import "./v2/modules/auto-messages/out-of-hours/out-of-hours.register";
 
@@ -126,6 +127,9 @@ app.use(createRequestLogger((line) => log(line)));
       startQuietHoursReleaseScheduler(log);
       // 09:00 UK quote follow-up / welcome home / birthday messages. Scheduled in production only; each agency's switches on the Messages page decide what is sent.
       startScheduledMessageScheduler(process.env, log);
+
+      // 03:30 UK daily purge of activity-log rows older than the retention window (7 days).
+      startActivityLogRetentionScheduler(log);
     },
   );
 })();

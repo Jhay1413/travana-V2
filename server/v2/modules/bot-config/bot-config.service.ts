@@ -2,6 +2,7 @@ import { conversationIntegrationRepository } from "../conversation-integration/c
 import { sendsevenWebhookService } from "../sendseven-webhook/sendseven-webhook.service";
 import { botConfigRepository, type BotConfigInput } from "./bot-config.repository";
 import type { OrgBotConfig } from "@shared/schema";
+import { activityLogService } from "../activity-log/activity-log.service";
 
 // Combined view of the bot: its persona/config (org_bot_config) + the live
 // auto-reply status (sendseven_integrations). `provisioned` tells the UI whether
@@ -18,7 +19,19 @@ export interface BotStatus {
   };
 }
 
+/**
+ * What an agency owner may see: the live connection / auto-reply state for the Integrations
+ * "Real-time messages" card. The bot persona, rules and greeting belong to the Super Admin.
+ */
+function agencyView(status: BotStatus): BotStatus {
+  return { ...status, config: null };
+}
+
 export const botConfigService = {
+  async getAgencyStatus(orgId: string): Promise<BotStatus> {
+    return agencyView(await this.getStatus(orgId));
+  },
+
   async getStatus(orgId: string): Promise<BotStatus> {
     const [config, integration] = await Promise.all([
       botConfigRepository.findByOrg(orgId),
@@ -41,12 +54,14 @@ export const botConfigService = {
 
   async update(orgId: string, data: BotConfigInput, userId: string | null): Promise<BotStatus> {
     await botConfigRepository.upsert(orgId, data, userId);
+    activityLogService.recordEntity({ orgId, userId }, "settings.ai.change", { type: "bot-config" }, { summary: "Changed the AI assistant settings", metadata: { fields: Object.keys(data) } });
     return this.getStatus(orgId);
   },
 
   // Turns the AI on (registering the webhook first if it isn't connected yet).
   async enable(orgId: string, mode: string | undefined): Promise<BotStatus> {
     await sendsevenWebhookService.setAutoReply(orgId, true, { mode });
+    activityLogService.recordFromRequest({ action: "settings.ai.change", entityType: "bot-config", summary: "Switched the AI assistant on" }, { orgId });
     return this.getStatus(orgId);
   },
 
@@ -54,6 +69,7 @@ export const botConfigService = {
   // updating live. Use disconnectWebhook to stop deliveries entirely.
   async disable(orgId: string): Promise<BotStatus> {
     await sendsevenWebhookService.setAutoReply(orgId, false);
+    activityLogService.recordFromRequest({ action: "settings.ai.change", entityType: "bot-config", summary: "Switched the AI assistant off" }, { orgId });
     return this.getStatus(orgId);
   },
 
@@ -62,16 +78,19 @@ export const botConfigService = {
   // default (off) and re-connecting an existing one leaves it as the admin set it.
   async connectWebhook(orgId: string): Promise<BotStatus> {
     await sendsevenWebhookService.connectWebhook(orgId);
-    return this.getStatus(orgId);
+    activityLogService.recordFromRequest({ action: "settings.integration.change", entityType: "real-time", summary: "Switched real-time messages on" }, { orgId });
+    return this.getAgencyStatus(orgId);
   },
 
   async disconnectWebhook(orgId: string): Promise<BotStatus> {
     await sendsevenWebhookService.disconnectWebhook(orgId);
-    return this.getStatus(orgId);
+    activityLogService.recordFromRequest({ action: "settings.integration.change", entityType: "real-time", summary: "Switched real-time messages off" }, { orgId });
+    return this.getAgencyStatus(orgId);
   },
 
   async setMode(orgId: string, mode: string): Promise<BotStatus> {
     await conversationIntegrationRepository.setAutoReplyMode(orgId, mode);
+    activityLogService.recordFromRequest({ action: "settings.ai.change", entityType: "bot-config", summary: "Changed the AI assistant reply mode", metadata: { mode } }, { orgId });
     return this.getStatus(orgId);
   },
 };

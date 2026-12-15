@@ -16,9 +16,13 @@ const OLD_ADMIN_PATHS = [
   "/agency/profile", "/agency/team", "/agency/branches", "/agency/homeworkers", "/agency/integrations", "/agency/messages", "/hr",
   "/agency/targets", "/agency/tour-operators", "/agency/departures", "/agency/forwards", "/agency/leaderboard",
   "/agency/billing", "/agency/usage",
-  "/agency/templates", "/agency/texts", "/agency/supplier-scrapers", "/settings/client-duplicates", "/agency/audit",
-  "/settings/bot", "/settings/knowledge-base",
-  // Data Management (the global tour operator catalogue, /settings/tour-operators, is platform-admin only).
+  "/agency/texts", "/settings/client-duplicates", "/agency/audit",
+];
+
+// Moved to the Super Admin (platform_admin) menu: agency owners no longer get these.
+const MOVED_TO_SUPER_ADMIN_PATHS = [
+  "/agency/supplier-scrapers", "/settings/bot", "/settings/knowledge-base",
+  // Data Management (the global tour operator catalogue, /settings/tour-operators, was already platform-admin only).
   "/settings/countries", "/settings/destinations", "/settings/resorts", "/settings/airports",
   "/settings/accommodation-list", "/settings/accommodation-types", "/settings/board-basis", "/settings/room-types", "/settings/package-types",
   "/settings/parks", "/settings/lodges", "/settings/cottages",
@@ -26,14 +30,24 @@ const OLD_ADMIN_PATHS = [
   "/settings/tags", "/settings/deletion-codes",
 ];
 
+const DATA_MANAGEMENT_PATHS = MOVED_TO_SUPER_ADMIN_PATHS.filter((p) => p.startsWith("/settings/") && p !== "/settings/bot" && p !== "/settings/knowledge-base");
+
 describe("admin menu (Trip Explorer layout)", () => {
   const admin = getNavForRole("org_admin");
   const topLevel = admin[0]?.items.filter(isNavItem).map((i) => i.path);
 
-  it("puts the six everyday pages on top, in order", () => {
+  it("puts the Daily Brief first and the everyday pages after it, in order", () => {
     expect(admin[0]?.label).toBeUndefined();
-    expect(topLevel).toEqual(["/agency/overview", "/pipeline", "/trip-explorer", "/clients", "/agency/departures", "/agency/messages", "/agency/integrations"]);
-    expect(admin[0]?.items.filter(isNavItem)[0]?.label).toBe("Home");
+    expect(topLevel).toEqual(["/agency/daily-brief", "/agency/overview", "/pipeline", "/trip-explorer", "/clients", "/agency/departures", "/agency/messages", "/agency/integrations"]);
+    expect(admin[0]?.items.filter(isNavItem)[0]?.label).toBe("Daily Brief");
+    expect(admin[0]?.items.filter(isNavItem)[1]?.label).toBe("Home");
+  });
+
+  it("offers the Daily Brief to agency owners only", () => {
+    expect(allPaths("org_admin").filter((p) => p === "/agency/daily-brief")).toHaveLength(1);
+    for (const role of ["branch_manager", "agent", "homeworker", "referral_agent", "social_media_manager", "platform_admin"] as const) {
+      expect(allPaths(role), role).not.toContain("/agency/daily-brief");
+    }
   });
 
   it("keeps every old admin path exactly once and adds the three new ones", () => {
@@ -105,7 +119,50 @@ describe("tour operators nav", () => {
   it("keeps the global catalogue for platform admins only", () => {
     expect(allPaths("platform_admin")).toContain("/settings/tour-operators");
     expect(allPaths("org_admin")).not.toContain("/settings/tour-operators");
-    expect(allPaths("org_admin")).toContain("/settings/tags");
+    expect(allPaths("org_admin")).not.toContain("/settings/tags");
+  });
+});
+
+describe("pages moved to the Super Admin", () => {
+  it("are gone from the agency owner menu, and from every other agency role", () => {
+    for (const role of ["org_admin", "branch_manager", "agent", "homeworker", "referral_agent", "social_media_manager"] as const) {
+      for (const path of MOVED_TO_SUPER_ADMIN_PATHS) {
+        expect(allPaths(role), `${role} ${path}`).not.toContain(path);
+      }
+    }
+    // The agency owner has no AI Assistant or Data Management groups either.
+    const ids: string[] = [];
+    const walk = (entries: Array<NavItem | NavSection>) => entries.forEach((e) => { if (!isNavItem(e)) { ids.push(e.id); walk(e.items); } });
+    walk(getNavForRole("org_admin"));
+    expect(ids).not.toContain("ai-assistant");
+    expect(ids).not.toContain("data-management");
+  });
+
+  it("keeps the audit log in the agency owner menu", () => {
+    expect(allPaths("org_admin")).toContain("/agency/audit");
+  });
+
+  it("the Super Admin menu has the new order, then the Data Management group", () => {
+    const platform = getNavForRole("platform_admin");
+    expect(platform[0]?.items.filter(isNavItem).map((i) => i.path)).toEqual([
+      "/platform-admin",
+      "/platform-admin/organizations",
+      "/platform-admin/users",
+      "/platform-admin/usage",
+      "/settings/client-duplicates",
+      "/platform-admin/audit-log",
+      "/platform-admin/supplier-scrapers",
+      "/platform-admin/catalogue-changes",
+    ]);
+    expect(platform[1]?.id).toBe("data-management");
+    const all = allPaths("platform_admin");
+    for (const path of DATA_MANAGEMENT_PATHS) expect(all, path).toContain(path);
+    expect(all).toContain("/settings/tour-operators");
+  });
+
+  it("does not list the old agency-side paths for the Super Admin", () => {
+    const all = allPaths("platform_admin");
+    for (const path of ["/agency/supplier-scrapers", "/settings/bot", "/settings/knowledge-base"]) expect(all).not.toContain(path);
   });
 });
 

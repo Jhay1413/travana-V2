@@ -22,7 +22,6 @@ import { PortalPinGate } from "@/pages/portal/portal-pin-gate";
 import { PortalThemeProvider } from "@/features/portal";
 import { Loader2 } from "lucide-react";
 import type { OrgRole } from "@/types/auth/auth.types";
-import { BotSettingsPage, KnowledgeBasePage } from "@/features/ai-assistant";
 import { env, portalHref, staffHref } from "@/config/env";
 import { hostGuardAction, safeHostChangeTarget } from "@/config/hosts";
 import { canRunOnboarding, onboardingRedirectFor, shouldHoldForOnboarding, useOnboardingGate } from "@/features/onboarding";
@@ -44,12 +43,15 @@ const PlatformAdminOrgPage = lazy(() => import("@/pages/platform-admin/org"));
 const PlatformAdminUsersPage = lazy(() => import("@/pages/platform-admin/users"));
 const PlatformAdminAuditPage = lazy(() => import("@/pages/platform-admin/audit"));
 const PlatformAdminUsagePage = lazy(() => import("@/pages/platform-admin/usage"));
+const PlatformAdminSupplierScrapersPage = lazy(() => import("@/pages/platform-admin/supplier-scrapers"));
+const PlatformAdminCatalogueChangesPage = lazy(() => import("@/pages/platform-admin/catalogue-changes"));
 const ReferralAgentDashboard = lazy(() => import("@/pages/referral-agent"));
 const PublicQuotePage = lazy(() => import("@/pages/public-quote"));
 const AgentOverviewPage = lazy(() => import("@/pages/agent-overview"));
 const AgentStatsPage = lazy(() => import("@/pages/agent-stats"));
 const BranchOverviewPage = lazy(() => import("@/pages/branch-overview"));
 const OrganizationOverviewPage = lazy(() => import("@/pages/organization-overview"));
+const DailyBriefPage = lazy(() => import("@/pages/daily-brief"));
 const ClientsPage = lazy(() => import("@/pages/clients"));
 const ClientsListPage = lazy(() => import("@/pages/clients-list"));
 const ClientDuplicatesPage = lazy(() => import("@/pages/client-duplicates"));
@@ -208,10 +210,13 @@ function AuthenticatedRouter() {
         <RoleRoute path="/agent-overview" allow={STAFF_ROLES} component={AgentOverviewPage} />
         <RoleRoute path="/branch-overview" allow={MANAGER_ROLES} component={BranchOverviewPage} />
         <RoleRoute path="/agency/overview" allow={ADMIN_ROLES} component={OrganizationOverviewPage} />
+        <RoleRoute path="/agency/daily-brief" allow={ADMIN_ROLES} component={DailyBriefPage} />
         <RoleRoute path="/agents/:agentId" allow={MANAGER_ROLES} component={AgentStatsPage} />
         <RoleRoute path="/agents/:agentId/:tab" allow={MANAGER_ROLES} component={AgentStatsPage} />
 
         <RoleRoute path="/platform-admin/audit-log" allow={PLATFORM_ROLES} component={PlatformAdminAuditPage} />
+        <RoleRoute path="/platform-admin/supplier-scrapers" allow={PLATFORM_ROLES} component={PlatformAdminSupplierScrapersPage} />
+        <RoleRoute path="/platform-admin/catalogue-changes" allow={PLATFORM_ROLES} component={PlatformAdminCatalogueChangesPage} />
         <RoleRoute path="/platform-admin/usage" allow={PLATFORM_ROLES} component={PlatformAdminUsagePage} />
         <RoleRoute path="/platform-admin/users" allow={PLATFORM_ROLES} component={PlatformAdminUsersPage} />
         <RoleRoute path="/platform-admin/organizations/:id" allow={PLATFORM_ROLES} component={PlatformAdminOrgPage} />
@@ -230,11 +235,12 @@ function AuthenticatedRouter() {
         <RoleRoute path="/agency/*" allow={ADMIN_ROLES} component={AgencyPage} />
         <RoleRoute path="/agency" allow={ADMIN_ROLES} component={AgencyPage} />
         <RoleRoute path="/admin/import" allow={ADMIN_ROLES} component={AdminImportPage} />
-        <RoleRoute path="/admin/lookup/:tableSlug" allow={ADMIN_ROLES} component={AdminLookupPage} />
+        <RoleRoute path="/admin/lookup/:tableSlug" allow={PLATFORM_ROLES} component={AdminLookupPage} />
         <RoleRoute path="/tools/upscale" allow={CLIENT_VIEW_ROLES} component={ImageUpscalePage} />
         <RoleRoute path="/tools" allow={STAFF_ROLES} component={ToolsPage} />
-        <RoleRoute path="/settings/bot" allow={ADMIN_ROLES} component={BotSettingsPage} />
-        <RoleRoute path="/settings/knowledge-base" allow={ADMIN_ROLES} component={KnowledgeBasePage} />
+        {/* The AI Assistant moved to the Super Admin area (an agency's page under All Agencies); old links go home. */}
+        <Route path="/settings/bot">{() => <Redirect to="/" />}</Route>
+        <Route path="/settings/knowledge-base">{() => <Redirect to="/" />}</Route>
         {/* Must stay above the '/settings/:tableSlug' catch-all below — Switch
             takes the first match, so the param route would swallow it. */}
         <RoleRoute path="/settings/client-duplicates" allow={ADMIN_ROLES} component={ClientDuplicatesPage} />
@@ -242,7 +248,8 @@ function AuthenticatedRouter() {
             with an old bookmark go to their own list. Social media managers and referral
             agents are still denied by the route guard. */}
         <RoleRoute path="/settings/tour-operators" allow={STAFF_ROLES} component={TourOperatorsCatalogueRoute} />
-        <RoleRoute path="/settings/:tableSlug" allow={ADMIN_ROLES} component={SettingsLookupPage} />
+        {/* Data Management is Super Admin only; agencies add entries from the forms. */}
+        <RoleRoute path="/settings/:tableSlug" allow={PLATFORM_ROLES} component={SettingsLookupPage} />
         <RoleRoute path="/hr" allow={MANAGER_ROLES} component={HrPage} />
         <RoleRoute path="/hr-v2" allow={MANAGER_ROLES} component={HrV2Page} />
         <RoleRoute path="/branch/targets" allow={MANAGER_ROLES} component={BranchTargetsPage} />

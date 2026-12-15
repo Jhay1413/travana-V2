@@ -6,6 +6,7 @@ import { messagesRepository } from "./messages.repository";
 import { inboxNoteAuthorRepository, type InboxNoteAuthorRow } from "./inbox-note-author.repository";
 import { usageService } from "../usage/usage.service";
 import type { ListMessagesParams, SsMessage, SsMessageList } from "./messages.types";
+import { activityLogService } from "../activity-log/activity-log.service";
 
 // Stamp WHO sent a message on its free-form meta so the thread can show the
 // agent's name/avatar (AI replies carry source "travana-ai" from the reply
@@ -121,6 +122,10 @@ export const messagesService = {
   async afterStaffSend(orgId: string, conversationId: string | null | undefined, senderUserId?: string | null): Promise<void> {
     if (orgId) {
       void usageService.recordSendsevenSend({ orgId, source: "manual" });
+    }
+    // Activity log: that a staff member replied in the Inbox, never what they wrote.
+    if (orgId && senderUserId) {
+      activityLogService.recordEntity({ orgId, userId: senderUserId }, "message.send", { type: "conversation", id: conversationId ?? null }, { summary: "Replied to a customer in the Inbox", metadata: { channel: "inbox" } });
     }
     if (orgId && conversationId && senderUserId) {
       // Auto-claim: replying to an unassigned conversation assigns it to the

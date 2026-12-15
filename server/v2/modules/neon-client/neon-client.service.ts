@@ -16,6 +16,9 @@ import { bookingChecklistSync, staffActor } from '../booking-checklist/booking-c
 import { isPhoneChanged, isValidPhoneNumber, PHONE_ERROR_MESSAGE, withNormalizedPhone } from '@shared/phone';
 import { stripSystemManagedFields, assertValidReferrer } from './neon-client.guards';
 import bcrypt from 'bcryptjs';
+import { activityLogService } from '../activity-log/activity-log.service';
+
+const clientLabel = (c: { firstName?: string | null; surename?: string | null }): string => [c.firstName, c.surename].filter(Boolean).join(' ');
 
 const PORTAL_PIN_BCRYPT_ROUNDS = 10;
 
@@ -74,7 +77,9 @@ export const neonClientService = {
     const clean = withNormalizedPhone(stripSystemManagedFields(data));
     await assertValidReferrer(null, clean.referredByClientId, scope);
     const safe = await stripOwnershipFields(clean, scope, async (b, o) => !!(await branchRepository.findById(b, o)));
-    return neonClientRepository.create(safe as InsertClientTable, scope);
+    const created = await neonClientRepository.create(safe as InsertClientTable, scope);
+    activityLogService.recordEntity(scope, 'client.create', { type: 'client', id: created.id, label: clientLabel(created) });
+    return created;
   },
 
   /** Candidate clients matching a contact's phone/email, for link suggestions. */
@@ -109,6 +114,7 @@ export const neonClientService = {
     if (['title', 'firstName', 'surename', 'DOB'].some((k) => k in safe)) {
       await bookingChecklistSync.syncClient(id, await staffActor(scope));
     }
+    activityLogService.recordEntity(scope, 'client.update', { type: 'client', id, label: clientLabel(client) }, { metadata: { fields: Object.keys(safe) } });
     return client;
   },
 
@@ -200,6 +206,7 @@ export const neonClientService = {
     const merged = await clientRepository.mergeAtomic(source, target, scope.userId);
     // The target now owns the source's bookings and passengers (best effort).
     await bookingChecklistSync.syncClient(targetId, await staffActor(scope));
+    activityLogService.recordEntity(scope, 'client.merge', { type: 'client', id: targetId, label: clientLabel(target) }, { summary: `Merged ${clientLabel(source)} into ${clientLabel(target)}`, metadata: { sourceId } });
     return merged;
   },
 

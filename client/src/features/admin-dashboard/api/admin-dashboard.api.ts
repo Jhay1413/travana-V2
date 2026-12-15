@@ -1,6 +1,5 @@
 import axiosClient from "@/api/client/axios-client";
 import { ORGANIZATION_OVERVIEW_ENDPOINTS } from "@/api/endpoints";
-import { filenameFromContentDisposition } from "@/lib/export-filename";
 import type {
   ActivityPeriod,
   HeadlineResponse,
@@ -32,14 +31,5 @@ export const adminDashboardApi = {
       params: { period, ...branchParam(branchId) },
     });
     return data;
-  },
-  /** The team-sales CSV for the current branch selection, with the server's file name. */
-  exportTeamSales: async (branchId?: string): Promise<{ blob: Blob; filename: string }> => {
-    const response = await axiosClient.get<Blob>(ORGANIZATION_OVERVIEW_ENDPOINTS.teamSalesExport, {
-      params: branchParam(branchId),
-      responseType: "blob",
-    });
-    const header = response.headers["content-disposition"] as string | undefined;
-    return { blob: response.data, filename: filenameFromContentDisposition(header, "team-sales.csv") };
   },
 };

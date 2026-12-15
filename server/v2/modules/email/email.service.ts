@@ -6,6 +6,7 @@ import { encrypt, decrypt } from "../../utils/encryption";
 import { AppError } from "../../utils/error-handler";
 import { sanitizeEmailHtml } from "../../utils/sanitize-email-html";
 import type { EmailAccount, EmailAttachment, EmailMessage, EmailMessageFull, MailboxFolder, SendEmailPayload } from "./email.types";
+import { activityLogService } from "../activity-log/activity-log.service";
 
 function buildImapClient(account: EmailAccount): ImapFlow {
   return new ImapFlow({
@@ -256,6 +257,8 @@ export const emailService = {
         text: payload.text,
       });
 
+      const recipients = Array.isArray(payload.to) ? payload.to.length : 1;
+      activityLogService.recordFromRequest({ action: "message.send", entityType: "email", summary: "Sent an email", metadata: { channel: "email", recipients } });
       return { messageId: info.messageId };
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : "Send failed";

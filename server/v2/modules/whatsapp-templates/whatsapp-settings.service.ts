@@ -1,4 +1,5 @@
 import { AppError } from "../../utils/error-handler";
+import { activityLogService } from "../activity-log/activity-log.service";
 import {
   whatsappSettingsRepository,
   type LegacyWhatsappSettingsRow,
@@ -160,7 +161,11 @@ export const whatsappSettingsService = {
   getPurposeTemplate: async (orgId: string, purpose: AutoMessagePurpose) => toPurposeSettings((await getPurposeTemplates(orgId))[purpose]),
   savePurposeTemplate,
   getQuote: async (orgId: string) => toSettings(await whatsappSettingsRepository.findByOrg(orgId), "quote"),
-  saveQuote: (orgId: string, input: WhatsappTemplateSettings, userId: string | null) => save(orgId, input, userId, "quote"),
+  saveQuote: async (orgId: string, input: WhatsappTemplateSettings, userId: string | null) => {
+    const saved = await save(orgId, input, userId, "quote");
+    activityLogService.recordEntity({ orgId, userId }, "settings.messages.change", { type: "whatsapp-template-settings" }, { summary: "Changed the WhatsApp template used for quote messages" });
+    return saved;
+  },
   getUpdate: async (orgId: string) => toSettings(await whatsappSettingsRepository.findByOrg(orgId), "update"),
   saveUpdate: (orgId: string, input: WhatsappTemplateSettings, userId: string | null) => save(orgId, input, userId, "update"),
   getPinReset,

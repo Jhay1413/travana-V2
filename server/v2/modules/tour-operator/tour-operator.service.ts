@@ -12,6 +12,7 @@ import { buildOperatorsCsv } from './tour-operator-csv';
 import { safeDecrypt, toOption, toOrgOperatorRow } from './tour-operator.mapper';
 import type { CatalogueRow, ManageResponse, OrgOperatorRow, TourOperatorOption } from './tour-operator.types';
 import type { CreateLinkBody, PatchLinkBody } from './tour-operator.validator';
+import { activityLogService } from "../activity-log/activity-log.service";
 
 const NOT_FOUND = 'Tour operator not found';
 
@@ -204,6 +205,7 @@ export const tourOperatorService = {
     const orgId = requireOrg(scope);
     const includePasswords = canSeeOperatorPasswords(scope);
     const rows = await orgTourOperatorRepository.listForOrg(orgId, true);
+    activityLogService.recordEntity(scope, "export.csv", { type: "tour-operators" }, { summary: "Exported tour operators to CSV", metadata: { rows: rows.length } });
     return buildOperatorsCsv(
       rows.map((r) => ({
         name: r.name,

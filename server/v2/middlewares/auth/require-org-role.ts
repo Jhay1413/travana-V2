@@ -40,3 +40,13 @@ export function denyOrgRole(denied: OrgRole[]) {
     next();
   };
 }
+
+/**
+ * Refuses every caller with 403. For legacy agency-side routes that moved to the Super Admin: a Super Admin who is
+ * not impersonating has no agency (orgId ''), and one who is carries org_admin, so no role check can be right for them.
+ */
+export function refuseAllRoles(message = 'This is managed by the Super Admin') {
+  return (_req: Request, res: Response, _next: NextFunction): void => {
+    res.status(403).json({ message });
+  };
+}

@@ -31,6 +31,7 @@ import { newEnquiryService } from "./enquiry.service";
 import { enquiryTableRepository } from "./enquiry.repository";
 import { transactionRepository } from "../transaction/transaction.repository";
 import { bookingRepository } from "../booking/booking.repository";
+import { activityLogService } from "../activity-log/activity-log.service";
 
 const TRUSTED = { orgId: null } as const;
 
@@ -267,5 +268,24 @@ describe("newEnquiryService - writes use the shop-pinned write scope", () => {
     vi.mocked(enquiryTableRepository.findById).mockResolvedValue({ id: "e1" } as never);
     await newEnquiryService.getEnquiryById("e1", TRUSTED);
     expect(enquiryTableRepository.enquiryInScopeForWrite).not.toHaveBeenCalled();
+  });
+});
+
+describe("newEnquiryService.updateEnquiry — deal.lost log", () => {
+  it("logs deal.lost on a move into LOST, and not on a re-save of an already lost enquiry", async () => {
+    const record = vi.spyOn(activityLogService, "recordEntity").mockImplementation(() => undefined);
+    vi.mocked(enquiryTableRepository.update).mockResolvedValue({ id: "e1", transaction_id: "t1", status: "LOST" } as never);
+    vi.mocked(enquiryTableRepository.findWithRelations).mockResolvedValue({ id: "e1" } as never);
+    vi.mocked(bookingRepository.findByTransactionId).mockResolvedValue(undefined as never);
+
+    vi.mocked(enquiryTableRepository.findById).mockResolvedValue({ id: "e1", status: "ACTIVE" } as never);
+    await newEnquiryService.updateEnquiry("e1", { status: "LOST" } as never, null, TRUSTED);
+    expect(record).toHaveBeenCalledWith(TRUSTED, "deal.lost", { type: "deal", id: "t1" }, expect.anything());
+
+    record.mockClear();
+    vi.mocked(enquiryTableRepository.findById).mockResolvedValue({ id: "e1", status: "LOST" } as never);
+    await newEnquiryService.updateEnquiry("e1", { status: "LOST" } as never, null, TRUSTED);
+    expect(record).not.toHaveBeenCalledWith(TRUSTED, "deal.lost", expect.anything(), expect.anything());
+    record.mockRestore();
   });
 });

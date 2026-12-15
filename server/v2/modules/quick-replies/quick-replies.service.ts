@@ -21,6 +21,7 @@ import {
   type RenderTarget,
   type ReplyChannel,
 } from "./quick-replies.types";
+import { activityLogService } from "../activity-log/activity-log.service";
 
 const NOT_FOUND = "Ready-made reply not found";
 const NAMED = /\{\{\s*([a-z_]+)\s*\}\}/g;
@@ -114,7 +115,9 @@ export const quickRepliesService = {
   async create(scope: Scope, input: QuickReplyInput): Promise<QuickReply> {
     const actor = actorOf(scope);
     const write: QuickReplyWrite = { ...input, ownerUserId: actor.userId };
-    return toReply(await repo.insert(actor.orgId, actor.userId, write), actor.userId);
+    const created = await repo.insert(actor.orgId, actor.userId, write);
+    if (input.visibility !== "me") activityLogService.recordEntity(scope, "settings.template.change", { type: "quick-reply", id: created.id }, { summary: "Created a team quick reply" });
+    return toReply(created, actor.userId);
   },
 
   async update(scope: Scope, id: string, input: QuickReplyInput): Promise<QuickReply> {
@@ -128,12 +131,14 @@ export const quickRepliesService = {
     const write: QuickReplyWrite = { ...input, ownerUserId: existing.ownerUserId ?? actor.userId };
     const row = await repo.update(actor.orgId, actor.userId, id, write);
     if (!row) throw new AppError(NOT_FOUND, 404);
+    if (input.visibility !== "me") activityLogService.recordEntity(scope, "settings.template.change", { type: "quick-reply", id }, { summary: "Edited a team quick reply" });
     return toReply(row, actor.userId);
   },
 
   async remove(scope: Scope, id: string): Promise<{ removed: true }> {
     const actor = actorOf(scope);
     if (!(await repo.delete(actor.orgId, actor.userId, id))) throw new AppError(NOT_FOUND, 404);
+    activityLogService.recordEntity(scope, "settings.template.change", { type: "quick-reply", id }, { summary: "Deleted a quick reply" });
     return { removed: true };
   },
 

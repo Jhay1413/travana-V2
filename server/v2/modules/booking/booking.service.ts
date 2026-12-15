@@ -20,6 +20,8 @@ import { AppError } from "../../utils/error-handler";
 import { assertValidStarRating } from "../quote/quote-child.validator";
 import type { Scope } from "../../utils/scope";
 import { normaliseNewHaysRef, requireHaysRef } from "../../utils/hays-ref";
+import { activityLogService } from "../activity-log/activity-log.service";
+import { recordCatalogueCreates } from "../../settings/catalogue-history/catalogue-history.record";
 import type {
   InsertBooking,
   InsertBookingFlight,
@@ -531,6 +533,7 @@ export const bookingService = {
       });
     }
 
+    activityLogService.recordEntity(scope, "booking.create", { type: "booking", id: b.id, label: b.hays_ref }, { summary: "Created a booking from a quote" });
     return { ...b, client_id: txn.client_id ?? null };
   },
 
@@ -593,6 +596,7 @@ export const bookingService = {
       });
     }
 
+    activityLogService.recordEntity(scope, "booking.create", { type: "booking", id: b.id, label: b.hays_ref }, { summary: "Created a booking" });
     return b;
   },
 
@@ -646,10 +650,15 @@ export const bookingService = {
       }
     }
 
+    // Only a move INTO lost is logged as deal.lost (the repository stamps lost_at the same way).
+    const wasLost = bookingData.booking_status === 'LOST' ? (await bookingRepository.findById(id))?.booking_status === 'LOST' : true;
     const b = Object.keys(bookingData).length > 0
       ? await bookingRepository.update(id, bookingData)
       : await bookingRepository.findById(id);
     if (!b) throw new AppError("Booking not found", 404);
+    if (bookingData.booking_status === 'LOST' && !wasLost) {
+      activityLogService.recordEntity(scope, "deal.lost", { type: "deal", id: b.transaction_id }, { summary: "Marked a deal as lost" });
+    }
 
     // Contract: absent = untouched; explicit null = delete that flight / the primary accommodation.
     if (outboundFlight === null) {
@@ -689,7 +698,7 @@ export const bookingService = {
       await refreshBookingPricePerPerson(id);
     }
     if (cruiseData) {
-      await bookingRepository.upsertCruise(id, cruiseData);
+      recordCatalogueCreates("cruise-extras", (await bookingRepository.upsertCruise(id, cruiseData)) ?? []);
     }
 
     if (childAges !== undefined) {
@@ -735,6 +744,7 @@ export const bookingService = {
       }
     }
 
+    activityLogService.recordEntity(scope, "booking.update", { type: "booking", id, label: b.hays_ref }, { summary: "Edited a booking" });
     return bookingRepository.findWithDetails(id);
   },
 
@@ -745,6 +755,7 @@ export const bookingService = {
       await referralService.voidReferralsByTransaction(booking.transaction_id);
     }
     await bookingRepository.remove(id);
+    activityLogService.recordEntity(scope, "booking.delete", { type: "booking", id, label: booking?.hays_ref }, { summary: "Deleted a booking" });
   },
 
   async addFlight(bookingId: string, flightData: Omit<InsertBookingFlight, 'booking_id'>, scope: ScopeOrTrusted) {

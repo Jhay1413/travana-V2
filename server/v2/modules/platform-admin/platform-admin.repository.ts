@@ -60,6 +60,12 @@ export const platformAdminRepository = {
     return row ?? null;
   },
 
+  /** Does this organisation exist? One indexed id lookup, no counts. */
+  async orgExists(id: string): Promise<boolean> {
+    const [row] = await db.select({ id: organization.id }).from(organization).where(eq(organization.id, id)).limit(1);
+    return Boolean(row);
+  },
+
   async setActive(id: string, isActive: boolean): Promise<void> {
     await db.update(organization).set({ isActive }).where(eq(organization.id, id));
   },

@@ -7,11 +7,13 @@ vi.mock("./trip-explorer.repository", () => ({
     listViews: vi.fn(), countViews: vi.fn(), createView: vi.fn(), deleteView: vi.fn(),
   },
 }));
+vi.mock("../activity-log/activity-log.service", () => ({ activityLogService: { recordEntity: vi.fn() } }));
 vi.mock("../opportunities/opportunities.service", () => ({ opportunitiesService: { getAgents: vi.fn() } }));
 vi.mock("../transaction/transaction.service", () => ({ transactionService: { updateTransaction: vi.fn() } }));
 
 import { tripExplorerService as svc, REASSIGN_ROLES } from "./trip-explorer.service";
 import { tripExplorerRepository as repo } from "./trip-explorer.repository";
+import { activityLogService } from "../activity-log/activity-log.service";
 import { opportunitiesService } from "../opportunities/opportunities.service";
 import { transactionService } from "../transaction/transaction.service";
 import { AppError } from "../../utils/error-handler";
@@ -187,6 +189,19 @@ describe("getOptions", () => {
       expect((await svc.getOptions(scopeOf({ orgRole: role, orgRoles: [role] }))).canReassign).toBe(expected);
     },
   );
+});
+
+describe("exportCsv activity log", () => {
+  it("records the export with counts only, never the rows", async () => {
+    vi.mocked(repo.findRows).mockResolvedValue([rawRow()]);
+    await svc.exportCsv(scopeOf(), { filters: filters(), sort: "created", dir: "desc", columns: ["client"], ids: [] }, NOW);
+    const [scope, action, entity, extra] = vi.mocked(activityLogService.recordEntity).mock.calls[0]!;
+    expect(scope).toMatchObject({ orgId: "org1", userId: "u1" });
+    expect(action).toBe("export.csv");
+    expect(entity).toMatchObject({ type: "trip-explorer" });
+    expect(extra).toMatchObject({ metadata: { rows: 1, truncated: false, selected: 0 } });
+    expect(JSON.stringify(extra)).not.toContain("Ann Smith");
+  });
 });
 
 describe("exportCsv", () => {

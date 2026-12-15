@@ -18,6 +18,7 @@ import {
   type QuoteMessageSaveInput,
   type QuoteSendOptions,
 } from "./quote-message.types";
+import { activityLogService } from "../activity-log/activity-log.service";
 
 // Business rules for the quote link message. ONE message serves WhatsApp (inside the 24-hour window), text message
 // and copy/paste. Until an agency saves its settings every send is exactly the built-in message and its link never ends.
@@ -96,6 +97,7 @@ export const quoteMessageService = {
     // The built-in wording is stored as "no custom body", so it keeps following any later change to the built-in text.
     const body = input.body === DEFAULT_QUOTE_MESSAGE_BODY ? null : input.body;
     await quoteMessageRepository.upsert(orgId, { body, signOffAgent: input.signOffWithAgentName, linkDays: input.linkDays }, userId);
+    activityLogService.recordEntity({ orgId, userId }, "settings.messages.change", { type: "quote-message" }, { summary: "Changed the quote message settings", metadata: { linkDays: input.linkDays, signOffWithAgentName: input.signOffWithAgentName } });
     return this.get(orgId);
   },
 

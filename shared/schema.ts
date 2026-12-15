@@ -297,11 +297,26 @@ export const clientPassenger = pgTable("client_passenger", {
 export type ClientPassengerRow = typeof clientPassenger.$inferSelect;
 export type InsertClientPassengerRow = typeof clientPassenger.$inferInsert;
 
+// Who added / last changed a shared catalogue row, and from which agency. Nullable: rows from before
+// the history started stay empty. Tags and deletion codes already have their own created_at.
+const catalogueActorColumns = () => ({
+  // Deliberately no foreign keys: shared rows must not be tied to one agency's user/org.
+  created_by: text('created_by'),
+  created_org_id: uuid('created_org_id'),
+  updated_at: timestamp('updated_at', { withTimezone: true }),
+  updated_by: text('updated_by'),
+});
+const catalogueAuditColumns = () => ({
+  created_at: timestamp('created_at', { withTimezone: true }),
+  ...catalogueActorColumns(),
+});
+
 export const accomodation_type = pgTable('accomodation_type', {
   id: uuid('id')
     .default(sql`gen_random_uuid()`)
     .primaryKey(),
   type: varchar(),
+  ...catalogueAuditColumns(),
 });
 export type AccomodationType = typeof accomodation_type.$inferSelect;
 export type InsertAccomodationType = typeof accomodation_type.$inferInsert;
@@ -311,6 +326,7 @@ export const board_basis = pgTable('board_basis', {
     .default(sql`gen_random_uuid()`)
     .primaryKey(),
   type: varchar().notNull(),
+  ...catalogueAuditColumns(),
 });
 export type BoardBasis = typeof board_basis.$inferSelect;
 export type InsertBoardBasis = typeof board_basis.$inferInsert;
@@ -321,6 +337,7 @@ export const country = pgTable('country_table', {
     .primaryKey(),
   country_name: varchar().notNull(),
   country_code: varchar(),
+  ...catalogueAuditColumns(),
 });
 export type Country = typeof country.$inferSelect;
 export type InsertCountry = typeof country.$inferInsert;
@@ -332,6 +349,7 @@ export const destination = pgTable('destination_table', {
   name: varchar().notNull(),
   type: varchar(),
   country_id: uuid().references(() => country.id),
+  ...catalogueAuditColumns(),
 });
 export type Destination = typeof destination.$inferSelect;
 export type InsertDestination = typeof destination.$inferInsert;
@@ -342,6 +360,7 @@ export const resorts = pgTable('resorts_table', {
     .primaryKey(),
   name: varchar().notNull(),
   destination_id: uuid().references(() => destination.id),
+  ...catalogueAuditColumns(),
 });
 export type Resort = typeof resorts.$inferSelect;
 export type InsertResort = typeof resorts.$inferInsert;
@@ -354,6 +373,7 @@ export const accomodation_list = pgTable('accomodation_list_table', {
   name: varchar().notNull(),
   resorts_id: uuid().references(() => resorts.id),
   description: varchar(),
+  ...catalogueAuditColumns(),
 });
 export type AccomodationList = typeof accomodation_list.$inferSelect;
 export type InsertAccomodationList = typeof accomodation_list.$inferInsert;
@@ -472,6 +492,7 @@ export const package_type = pgTable('package_type_table', {
     .default(sql`gen_random_uuid()`)
     .primaryKey(),
   name: varchar().notNull(),
+  ...catalogueAuditColumns(),
 });
 export type PackageType = typeof package_type.$inferSelect;
 export type InsertPackageType = typeof package_type.$inferInsert;
@@ -486,6 +507,7 @@ export const park = pgTable('park_table', {
   county: varchar(),
   code: varchar(),
   description: varchar(),
+  ...catalogueAuditColumns(),
 });
 export type Park = typeof park.$inferSelect;
 export type InsertPark = typeof park.$inferInsert;
@@ -502,6 +524,7 @@ export const cottages = pgTable('cottages_table', {
   image_1: varchar(),
   image_2: varchar(),
   details_url: varchar(),
+  ...catalogueAuditColumns(),
 });
 export type Cottage = typeof cottages.$inferSelect;
 export type InsertCottage = typeof cottages.$inferInsert;
@@ -521,6 +544,7 @@ export const lodges = pgTable(
     pets: integer(),
     sleeps: integer(),
     infants: integer(),
+    ...catalogueAuditColumns(),
   },
   (table) => ({
     emailIdx: index('lodge_code_idx').on(table.lodge_code),
@@ -532,6 +556,7 @@ export type InsertLodge = typeof lodges.$inferInsert;
 export const cruise_extra_item = pgTable('cruise_extra_item_table', {
   id: uuid().defaultRandom().primaryKey(),
   name: varchar(),
+  ...catalogueAuditColumns(),
 });
 export type CruiseExtraItem = typeof cruise_extra_item.$inferSelect;
 export type InsertCruiseExtraItem = typeof cruise_extra_item.$inferInsert;
@@ -541,6 +566,7 @@ export const deletion_codes = pgTable('deletion_codes', {
   is_used: boolean().default(false),
   code: varchar(),
   created_at: timestamp({ mode: 'string' }).notNull().defaultNow(),
+  ...catalogueActorColumns(),
 });
 export type DeletionCode = typeof deletion_codes.$inferSelect;
 export type InsertDeletionCode = typeof deletion_codes.$inferInsert;
@@ -548,6 +574,7 @@ export type InsertDeletionCode = typeof deletion_codes.$inferInsert;
 export const room_type = pgTable('room_type', {
   id: uuid().defaultRandom().primaryKey(),
   name: varchar(),
+  ...catalogueAuditColumns(),
 });
 export type RoomType = typeof room_type.$inferSelect;
 export type InsertRoomType = typeof room_type.$inferInsert;
@@ -626,6 +653,7 @@ export const airport = pgTable('airport_table', {
   airport_code: varchar().notNull(),
   airport_name: varchar().notNull(),
   country_id: uuid().references(() => country.id),
+  ...catalogueAuditColumns(),
 });
 export const insertAirportSchema = createInsertSchema(airport).omit({ id: true });
 export type Airport = typeof airport.$inferSelect;
@@ -680,6 +708,7 @@ export const flight_relations = relations(flights, ({ one }) => ({
 export const cruise_line = pgTable('cruise_line_table', {
   id: uuid().default(sql`gen_random_uuid()`).primaryKey(),
   name: varchar(),
+  ...catalogueAuditColumns(),
 });
 export type CruiseLine = typeof cruise_line.$inferSelect;
 export type InsertCruiseLine = typeof cruise_line.$inferInsert;
@@ -688,6 +717,7 @@ export const cruise_ship = pgTable('ship_table', {
   id: uuid().default(sql`gen_random_uuid()`).primaryKey(),
   name: varchar(),
   cruise_line_id: uuid().references(() => cruise_line.id, { onDelete: "cascade" }),
+  ...catalogueAuditColumns(),
 });
 export type CruiseShip = typeof cruise_ship.$inferSelect;
 export type InsertCruiseShip = typeof cruise_ship.$inferInsert;
@@ -698,6 +728,7 @@ export const cruise_itenary = pgTable('cruise_itenary_table', {
   itenary: varchar(),
   departure_port: varchar().notNull(),
   date: date().notNull(),
+  ...catalogueAuditColumns(),
 });
 export type CruiseItenary = typeof cruise_itenary.$inferSelect;
 export type InsertCruiseItenary = typeof cruise_itenary.$inferInsert;
@@ -708,6 +739,7 @@ export const cruise_voyage = pgTable('cruise_voyage_table', {
   day_number: numeric(),
   description: varchar(),
   sub_description: varchar(),
+  ...catalogueAuditColumns(),
 });
 export type CruiseVoyage = typeof cruise_voyage.$inferSelect;
 export type InsertCruiseVoyage = typeof cruise_voyage.$inferInsert;
@@ -816,6 +848,8 @@ export const enquiry_table = pgTable('enquiry_table', {
   pre_cruise_stay: integer(),
   post_cruise_stay: integer(),
   status: enquiry_status_enum().default('NEW_LEAD'),
+  /** When the enquiry last moved to LOST; cleared when it leaves LOST. Not backfilled: counts start from go-live. */
+  lost_at: timestamp("lost_at", { withTimezone: true }),
   date_created: timestamp({ withTimezone: true }).defaultNow(),
   date_expiry: timestamp({ withTimezone: true }),
   is_future_deal: boolean().default(false),
@@ -825,7 +859,10 @@ export const enquiry_table = pgTable('enquiry_table', {
   deleted_by: text().references(() => user.id),
   deleted_at: timestamp({ withTimezone: true }),
   email: varchar(),
-});
+}, (table) => [
+  // The Daily Brief reads lost deals by the day they were lost.
+  index("idx_enquiry_lost_at").on(table.lost_at),
+]);
 
 export const insertEnquiryTableSchema = createInsertSchema(enquiry_table).omit({ id: true, date_created: true });
 export type InsertEnquiryTable = z.infer<typeof insertEnquiryTableSchema>;
@@ -922,6 +959,8 @@ export const quote = pgTable('quote_table', {
   lodge_type: varchar(),
   transfer_type: varchar('transfer_type').default('none').notNull(),
   quote_status: quote_status_enum(),
+  /** When the quote last moved to lost; cleared when it leaves lost. Not backfilled. */
+  lost_at: timestamp("lost_at", { withTimezone: true }),
   main_tour_operator_id: uuid().references(() => tour_operator.id),
   date_created: timestamp({ precision: 0, withTimezone: true }).defaultNow(),
   date_expiry: timestamp({ precision: 0, withTimezone: true }),
@@ -954,6 +993,7 @@ export const quote = pgTable('quote_table', {
   // leading transaction_id also serves the inArray(transaction_id) enrich lookups.
   index("idx_quote_transaction_status").on(table.transaction_id, table.quote_status),
   index("idx_quote_main_tour_operator").on(table.main_tour_operator_id),
+  index("idx_quote_lost_at").on(table.lost_at),
   // A share token opens exactly one quote. Partial: most quotes have no token yet.
   uniqueIndex("uq_quote_quote_token").on(table.quote_token).where(sql`${table.quote_token} IS NOT NULL`),
 ]);
@@ -1153,6 +1193,8 @@ export const booking = pgTable('booking_table', {
   adult: integer().notNull().default(0),
   price_per_person: numeric('price_per_person', { precision: 10, scale: 2 }).default("0.00").notNull(),
   booking_status: booking_status_enum(),
+  /** When the booking last moved to LOST; cleared when it leaves LOST. Not backfilled. */
+  lost_at: timestamp("lost_at", { withTimezone: true }),
   main_tour_operator_id: uuid().references(() => tour_operator.id),
   date_created: timestamp({ withTimezone: true }).defaultNow(),
   deletion_code: varchar(),
@@ -1166,6 +1208,7 @@ export const booking = pgTable('booking_table', {
   index("idx_booking_main_tour_operator").on(table.main_tour_operator_id),
   // Forwards and Departures filter bookings by a travel-date range.
   index("idx_booking_travel_date").on(table.travel_date),
+  index("idx_booking_lost_at").on(table.lost_at),
 ]);
 
 export const insertBookingSchema = createInsertSchema(booking).omit({ id: true, date_created: true });
@@ -1843,6 +1886,7 @@ export const tags = pgTable("tags", {
   usageCount: integer("usage_count").notNull().default(0),
   createdAt: timestamp("created_at").defaultNow(),
   lastUsedAt: timestamp("last_used_at").defaultNow(),
+  ...catalogueActorColumns(),
 });
 
 export const insertTagSchema = createInsertSchema(tags);
@@ -3232,6 +3276,34 @@ export type ChannelEventRow = typeof channelEvents.$inferSelect;
 export type InsertChannelEvent = typeof channelEvents.$inferInsert;
 
 // =====================================================================
+// Catalogue changes — who added, edited or deleted a shared catalogue entry
+// (hotel, resort, airport...) and from which agency. Super Admin reads it
+// under Catalogue Changes. Kept forever: the one-week limit is for the audit log only.
+// =====================================================================
+export const catalogueChanges = pgTable("catalogue_changes", {
+  id: uuid("id").default(sql`gen_random_uuid()`).primaryKey(),
+  /** The Data Management page slug, e.g. accommodation-list. */
+  tableKey: varchar("table_key", { length: 40 }).notNull(),
+  entityId: text("entity_id").notNull(),
+  entityLabel: text("entity_label"),
+  /** create | update | delete */
+  action: varchar("action", { length: 10 }).notNull(),
+  /** For updates: { field: { from, to } } of the editable fields only. */
+  changedFields: jsonb("changed_fields"),
+  actorUserId: text("actor_user_id"),
+  actorName: text("actor_name"),
+  /** The actor's agency at the time (null for a platform admin outside any agency). */
+  orgId: uuid("org_id"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  index("idx_catalogue_changes_created").on(t.createdAt.desc()),
+  index("idx_catalogue_changes_table_entity").on(t.tableKey, t.entityId),
+  check("catalogue_changes_action_check", sql`${t.action} IN ('create', 'update', 'delete')`),
+]);
+export type CatalogueChangeRow = typeof catalogueChanges.$inferSelect;
+export type InsertCatalogueChange = typeof catalogueChanges.$inferInsert;
+
+// =====================================================================
 // HR — hr_records is keyed to user.id. The legacy hr_employees /
 // hr_reminders tables were dropped: HR rows are now per real user and
 // branch scoping flows through branch_members.
@@ -3351,6 +3423,38 @@ export const adminAuditLog = pgTable("admin_audit_log", {
 
 export type AdminAuditLog       = typeof adminAuditLog.$inferSelect;
 export type InsertAdminAuditLog = typeof adminAuditLog.$inferInsert;
+
+// ─── Per-agency activity log (what people did in an agency; kept for a few days only) ─
+// Separate from audit_log (referral state markers) and admin_audit_log (platform/team change history).
+// org_id is null only for a failed sign-in with an unknown email (visible to platform admins only).
+// Never holds passwords, tokens or message bodies: ids, labels, channel and counts only.
+
+export const activityLog = pgTable("activity_log", {
+  id:             uuid("id").default(sql`gen_random_uuid()`).primaryKey(),
+  orgId:          uuid("org_id").references(() => organization.id, { onDelete: "cascade" }),
+  actorUserId:    text("actor_user_id").references(() => user.id, { onDelete: "set null" }),
+  actorName:      text("actor_name"),
+  /** Platform admin user id when the action was taken while impersonating the agency. */
+  impersonatedBy: text("impersonated_by"),
+  action:         varchar("action", { length: 60 }).notNull(),
+  entityType:     varchar("entity_type", { length: 40 }),
+  entityId:       text("entity_id"),
+  entityLabel:    text("entity_label"),
+  summary:        text("summary"),
+  metadata:       jsonb("metadata"),
+  ipAddress:      text("ip_address"),
+  userAgent:      text("user_agent"),
+  createdAt:      timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => ({
+  idx_activity_log_org_created:   index("idx_activity_log_org_created").on(table.orgId, table.createdAt.desc()),
+  idx_activity_log_actor_created: index("idx_activity_log_actor_created").on(table.actorUserId, table.createdAt),
+  idx_activity_log_action:        index("idx_activity_log_action").on(table.action),
+  // The retention purge and the unfiltered platform list both range-scan on created_at alone.
+  idx_activity_log_created_at:    index("idx_activity_log_created_at").on(table.createdAt),
+}));
+
+export type ActivityLogRow       = typeof activityLog.$inferSelect;
+export type InsertActivityLogRow = typeof activityLog.$inferInsert;
 
 // ─── SMS credit accounting (free monthly allowance + paid overage) ─────────────
 
@@ -3576,6 +3680,21 @@ export const bookingDepartureChecks = pgTable("booking_departure_checks", {
 
 export type BookingDepartureChecks = typeof bookingDepartureChecks.$inferSelect;
 export type InsertBookingDepartureChecks = typeof bookingDepartureChecks.$inferInsert;
+
+// Daily Brief morning meeting: one shared tick list per agency per UK day. A row = that talking point is covered;
+// unticking deletes the row. point_key is scope-independent (e.g. "win:<bookingId>", "team:<userId>", "target").
+export const dailyBriefMeetingTicks = pgTable("daily_brief_meeting_ticks", {
+  id: uuid("id").default(sql`gen_random_uuid()`).primaryKey(),
+  orgId: uuid("org_id").notNull().references(() => organization.id, { onDelete: "cascade" }),
+  briefDate: date("brief_date", { mode: "string" }).notNull(),
+  pointKey: varchar("point_key", { length: 100 }).notNull(),
+  tickedBy: text("ticked_by").references(() => user.id, { onDelete: "set null" }),
+  tickedAt: timestamp("ticked_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  unique("daily_brief_meeting_ticks_org_date_key").on(table.orgId, table.briefDate, table.pointKey),
+]);
+
+export type DailyBriefMeetingTick = typeof dailyBriefMeetingTicks.$inferSelect;
 
 // Which saved passengers of the client travel on a booking. No rows = everyone saved on the client (default);
 // rows = the explicit list. Deleting a passenger or the booking removes its links.

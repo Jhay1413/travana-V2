@@ -67,6 +67,7 @@ vi.mock("../transaction/transaction.repository", () => ({
 vi.mock("../booking/booking.repository", () => ({ bookingRepository: { findByTransactionId: vi.fn() } }));
 vi.mock("./quote-image.repository", () => ({ quoteImageRepository: { addImages: vi.fn(), getByQuoteId: vi.fn() } }));
 vi.mock("../notification/push-notification.service", () => ({ pushNotificationService: { sendToOrg: vi.fn() } }));
+vi.mock("../../settings/catalogue-history/catalogue-history.record", () => ({ recordCatalogueCreates: vi.fn() }));
 vi.mock("../tag/tag.service", () => ({ tagService: { addQuoteTags: vi.fn(), updateQuoteTags: vi.fn(), detachQuoteTag: vi.fn() } }));
 vi.mock("../task/task.service", () => ({ taskService: { completeByEntity: vi.fn() } }));
 vi.mock("../enquiry/enquiry.repository", () => ({ enquiryTableRepository: { findByTransactionId: vi.fn() } }));
@@ -80,12 +81,14 @@ import { portalPushCooldown } from "./portal-push-cooldown";
 import { newQuoteRepository } from "./quote.repository";
 import { pushNotificationService } from "../notification/push-notification.service";
 import { transactionRepository } from "../transaction/transaction.repository";
+import { activityLogService } from "../activity-log/activity-log.service";
 import { aiEmbeddingsService } from "../ai-embeddings/ai-embeddings.service";
 import { quoteImageRepository } from "./quote-image.repository";
 import { taskService } from "../task/task.service";
 import { enquiryTableRepository } from "../enquiry/enquiry.repository";
 import { orgTourOperatorRepository } from "../tour-operator/org-tour-operator.repository";
 import { tagService } from "../tag/tag.service";
+import { recordCatalogueCreates } from "../../settings/catalogue-history/catalogue-history.record";
 import { bookingRepository } from "../booking/booking.repository";
 
 const TRUSTED = { orgId: null } as const;
@@ -1393,6 +1396,7 @@ describe("newQuoteService.updateQuote — un-ticking not_for_social creates the 
 
   it("true -> false creates a free copy from the post-update quote", async () => {
     arrange({ before: {} });
+    vi.mocked(newQuoteRepository.upsertCruise).mockResolvedValue(["extra-new"]);
 
     await newQuoteService.updateQuote("q1", { not_for_social: false, title: "Saved title" } as never, TRUSTED);
     await flush();
@@ -1429,6 +1433,8 @@ describe("newQuoteService.updateQuote — un-ticking not_for_social creates the 
     // images are not pushed back into the accommodation/lodge libraries for the copy
     expect(newQuoteRepository.saveImagesToAccommodation).not.toHaveBeenCalled();
     expect(tagService.addQuoteTags).toHaveBeenCalledWith(copyId, ["beach"]);
+    // a cruise extra the save created is recorded in the catalogue history
+    expect(recordCatalogueCreates).toHaveBeenCalledWith("cruise-extras", ["extra-new"]);
   });
 
   it("syncs the copy's embedding with the ORIGINAL transaction's org", async () => {
@@ -1627,5 +1633,32 @@ describe("newQuoteService.updateQuote - extra accommodation star_rating", () => 
   it("rejects an out-of-range star_rating on an extra accommodation (400) before any write", async () => {
     await expect(newQuoteService.updateQuote("q1", { extraAccommodations: [{ star_rating: 9 }] } as never, TRUSTED)).rejects.toMatchObject({ statusCode: 400 });
     expect(newQuoteRepository.replaceExtraAccommodations).not.toHaveBeenCalled();
+  });
+});
+
+describe("newQuoteService.updateQuote — deal.lost log", () => {
+  async function markLost(row: Record<string, unknown>) {
+    const record = vi.spyOn(activityLogService, "recordEntity").mockImplementation(() => undefined);
+    vi.mocked(newQuoteRepository.findById).mockResolvedValue({ id: "q1", transaction_id: "t1", quote_status: "quoted", isQuoteCopy: false, isFreeQuote: false, ...row } as never);
+    vi.mocked(newQuoteRepository.update).mockResolvedValue({ id: "q1", transaction_id: "t1", isQuoteCopy: false, isFreeQuote: false, ...row } as never);
+    vi.mocked(newQuoteRepository.findWithDetails).mockResolvedValue({ id: "q1" } as never);
+    vi.mocked(transactionRepository.findById).mockResolvedValue({ id: "t1", status: "on_quote" } as never);
+    await newQuoteService.updateQuote("q1", { quote_status: "lost" } as never, TRUSTED);
+    const logged = record.mock.calls.some((c) => c[1] === "deal.lost");
+    record.mockRestore();
+    return logged;
+  }
+
+  it("logs deal.lost when a main quote moves into lost", async () => {
+    expect(await markLost({})).toBe(true);
+  });
+
+  it("does not log it again for a quote that was already lost", async () => {
+    expect(await markLost({ quote_status: "lost" })).toBe(false);
+  });
+
+  it("does not log it for a quote copy or a free quote, which the Daily Brief does not count as a lost deal", async () => {
+    expect(await markLost({ isQuoteCopy: true })).toBe(false);
+    expect(await markLost({ isFreeQuote: true })).toBe(false);
   });
 });

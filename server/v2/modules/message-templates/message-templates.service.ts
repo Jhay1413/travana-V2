@@ -40,6 +40,7 @@ import {
   type SettingSlot,
   type WhatsappTemplateDraft,
 } from "./message-templates.types";
+import { activityLogService } from "../activity-log/activity-log.service";
 
 // Business rules of the Messages page templates: lineage of edits, versioned names, reconcile with the provider.
 
@@ -431,6 +432,7 @@ export const messageTemplatesService = {
 
     assertSavable({ ...input, name });
     const row = await repo.insert(orgId, fieldsFrom(input, name, language, replaces), "draft", userId);
+    activityLogService.recordEntity({ orgId, userId }, "settings.template.change", { type: "whatsapp-template", id: row.id, label: name }, { summary: `Created the WhatsApp template draft ${name}` });
     return itemForDraft(orgId, input.channelId, row.id);
   },
 
@@ -464,6 +466,7 @@ export const messageTemplatesService = {
       userId,
     );
     if (!row) throw new AppError("Template not found", 404);
+    activityLogService.recordEntity({ orgId, userId }, "settings.template.change", { type: "whatsapp-template", id: draftId, label: name }, { summary: `Edited the WhatsApp template draft ${name}` });
     return itemForDraft(orgId, draft.channelId, row.id);
   },
 
@@ -474,6 +477,7 @@ export const messageTemplatesService = {
       throw new AppError("This template has been sent to Meta and can no longer be removed here", 409);
     }
     await repo.deleteDraft(orgId, draftId);
+    activityLogService.recordFromRequest({ action: "settings.template.change", entityType: "whatsapp-template", entityId: draftId, entityLabel: draft.name, summary: `Deleted the WhatsApp template draft ${draft.name}` });
     return { removed: true };
   },
 
@@ -524,6 +528,7 @@ export const messageTemplatesService = {
       buttons: draft.buttonText && buttonUrl ? [{ type: "URL", text: draft.buttonText, url: buttonUrl }] : undefined,
     });
     await repo.setState(orgId, draftId, { state: "submitted", submittedTemplateId: created.id ?? created.template_id, rejectionReason: null });
+    activityLogService.recordEntity({ orgId, userId }, "settings.template.change", { type: "whatsapp-template", id: draftId, label: draft.name }, { summary: `Sent the WhatsApp template ${draft.name} to Meta for approval` });
     return itemForDraft(orgId, draft.channelId, draftId);
   },
 
@@ -566,6 +571,7 @@ export const messageTemplatesService = {
     const items = await itemsFor(orgId, channelId, provider);
     const item = items.find((i) => i.liveTemplateId === templateId);
     if (!item) throw new AppError("Template not found", 404);
+    activityLogService.recordEntity({ orgId, userId }, "settings.template.change", { type: "whatsapp-template", id: templateId, label: item.name }, { summary: `Changed the details of the WhatsApp template ${item.name}` });
     return item;
   },
 
@@ -583,6 +589,7 @@ export const messageTemplatesService = {
     }
     await whatsappTemplatesService.remove(templateId);
     if (channelId) await repo.removeByName(orgId, channelId, live.name);
+    activityLogService.recordFromRequest({ action: "settings.template.change", entityType: "whatsapp-template", entityId: templateId, entityLabel: live.name, summary: `Removed the WhatsApp template ${live.name}` });
     return { removed: true };
   },
 };

@@ -6,6 +6,7 @@ import { refuseDealWrite } from "../../utils/deal-access";
 import type { InsertEnquiryTable } from "@shared/schema";
 import type { ScopeOrTrusted } from "../../utils/scope-conditions";
 import { pickEditableEnquiryFields } from "./enquiry.types";
+import { activityLogService } from "../activity-log/activity-log.service";
 
 async function assertEnquiryInScope(id: string, scope: ScopeOrTrusted) {
   const ok = await enquiryTableRepository.enquiryInScope(id, scope);
@@ -60,15 +61,23 @@ export const newEnquiryService = {
     }
     // Only the enquiry's own columns plus the deal it hangs off (checked above) reach the insert.
     const fields = pickEditableEnquiryFields(data as unknown as Record<string, unknown>);
-    return enquiryTableRepository.create({ ...fields, transaction_id: data.transaction_id } as InsertEnquiryTable);
+    const created = await enquiryTableRepository.create({ ...fields, transaction_id: data.transaction_id } as InsertEnquiryTable);
+    activityLogService.recordEntity(scope, "enquiry.create", { type: "enquiry", id: created.id }, { summary: "Created an enquiry" });
+    return created;
   },
 
   async updateEnquiry(id: string, data: Partial<InsertEnquiryTable>, relations: any, scope: ScopeOrTrusted) {
     await assertEnquiryWritable(id, scope);
     // Whitelist the editable columns: transaction_id, org / branch, deleted_at, id... can never be set from a body.
     const fields = pickEditableEnquiryFields(data as unknown as Record<string, unknown>) as Partial<InsertEnquiryTable>;
+    // Only a move INTO lost is logged (and stamped lost_at by the repository), not a re-save of a lost enquiry.
+    const wasLost = fields.status === 'LOST' ? (await enquiryTableRepository.findById(id))?.status === 'LOST' : true;
     const enquiry = await enquiryTableRepository.update(id, fields);
     if (!enquiry) throw new AppError("Enquiry not found", 404);
+
+    if (fields.status === 'LOST' && !wasLost) {
+      activityLogService.recordEntity(scope, "deal.lost", { type: "deal", id: enquiry.transaction_id }, { summary: "Marked a deal as lost" });
+    }
 
     if (fields.status === 'LOST' && enquiry.transaction_id) {
       // A deal that holds a LIVE booking (not lost, not cancelled) was won; only the enquiry is lost, so the
@@ -114,6 +123,7 @@ export const newEnquiryService = {
       }
     }
 
+    activityLogService.recordEntity(scope, "enquiry.update", { type: "enquiry", id }, { summary: "Edited an enquiry", metadata: { fields: Object.keys(fields) } });
     return enquiryTableRepository.findWithRelations(id);
   },
 
@@ -137,5 +147,6 @@ export const newEnquiryService = {
         await transactionRepository.update(txn.id, { is_active: false });
       }
     }
+    activityLogService.recordEntity(scope, "enquiry.delete", { type: "enquiry", id }, { summary: "Deleted an enquiry" });
   },
 };

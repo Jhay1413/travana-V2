@@ -28,7 +28,7 @@ import {
 import { sql, eq, and, gt, gte, lt, lte, isNull, isNotNull, ne, desc, inArray } from "drizzle-orm";
 import { userOrgRolesRepository } from "../user-org-roles/user-org-roles.repository";
 import { organizationOverviewCompareRepository } from "./organization-overview-compare.repository";
-import { organizationOverviewTeamRepository } from "./organization-overview-team.repository";
+import { branchCond, organizationOverviewTeamRepository, type BranchFilter } from "./organization-overview-team.repository";
 import { closeRatePercent, perBooking } from "./organization-overview.math";
 import type {
   OrganizationOverviewCore,
@@ -991,7 +991,7 @@ export const organizationOverviewRepository = {
 
   // Org-wide target: shop targets of shop branches plus the agent targets of homeworker
   // branches, so it matches the org-wide KPI commission it is compared against.
-  async getOrgMonthlyTarget(orgId: string | null, when: Date, branchId?: string): Promise<number> {
+  async getOrgMonthlyTarget(orgId: string | null, when: Date, branchId?: BranchFilter): Promise<number> {
     if (!orgId) return 0;
     const { year, month } = ukYearMonth(when);
     // A stored business target wins for the org-wide view; a branch-scoped view always derives.
@@ -1020,7 +1020,7 @@ export const organizationOverviewRepository = {
             ne(branches.branchType, "homeworker"),
             eq(shopTargetTable.year, year),
             eq(shopTargetTable.month, month),
-            branchId ? eq(shopTargetTable.branchId, branchId) : undefined,
+            branchCond(shopTargetTable.branchId, branchId),
           ),
         ),
       db
@@ -1033,7 +1033,7 @@ export const organizationOverviewRepository = {
             eq(branches.branchType, "homeworker"),
             eq(agentTargetTable.year, year),
             eq(agentTargetTable.month, month),
-            branchId ? eq(agentTargetTable.branchId, branchId) : undefined,
+            branchCond(agentTargetTable.branchId, branchId),
           ),
         ),
     ]);

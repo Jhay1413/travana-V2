@@ -1,6 +1,6 @@
 import type { APIRequestContext } from "@playwright/test";
 import { expect, expectLoginOk, test } from "../helpers/fixtures";
-import { seedAgency, seedMember, seedQuote, unique } from "../helpers/seed";
+import { seedAgency, seedMember, seedPlatformAdmin, seedQuote, unique } from "../helpers/seed";
 
 const AIRPORTS = "/api/v2/settings/airports";
 const AIRPORT_FORM_ROUTE = "/api/v2/airports";
@@ -30,15 +30,26 @@ test.describe("shared settings write access", () => {
     expect((await request.delete(`${DESTINATIONS}/00000000-0000-0000-0000-000000000000`)).status()).toBe(403);
   });
 
-  test("an org admin can create, edit and delete reference data", async ({ request }) => {
+  test("a platform admin can create, edit and delete reference data; an org admin cannot", async ({ request }) => {
     const agency = await seedAgency();
-    await expectLoginOk(request, agency.adminEmail);
+    const platform = await seedPlatformAdmin();
+    await expectLoginOk(request, platform.email);
 
     const body = airportBody();
     const created = await request.post(AIRPORTS, { data: body });
     expect(created.status(), await created.text()).toBe(201);
     const id = (await created.json()).data.id as string;
 
+    // The agency owner is refused on every write: the catalogue is shared by all agencies.
+    await expectLoginOk(request, agency.adminEmail);
+    expect((await request.post(AIRPORTS, { data: airportBody() })).status()).toBe(403);
+    expect((await request.patch(`${AIRPORTS}/${id}`, { data: { airport_name: "mine" } })).status()).toBe(403);
+    expect((await request.put(`${AIRPORTS}/${id}`, { data: { airport_name: "mine" } })).status()).toBe(403);
+    expect((await request.delete(`${AIRPORTS}/${id}`)).status()).toBe(403);
+    // Reads stay open to them.
+    expect((await request.get(AIRPORTS)).status()).toBe(200);
+
+    await expectLoginOk(request, platform.email);
     const edited = await request.patch(`${AIRPORTS}/${id}`, { data: { airport_name: `${body.airport_name} edited` } });
     expect(edited.status(), await edited.text()).toBe(200);
 
@@ -80,9 +91,14 @@ test.describe("shared settings write access", () => {
     // Malformed input is a 400, not a database error.
     expect((await request.post(AIRPORT_FORM_ROUTE, { data: { airport_name: "" } })).status()).toBe(400);
 
+    // An agency owner cannot delete it either; only the Super Admin can.
     await expectLoginOk(request, admin);
-    const adminDelete = await request.delete(`${AIRPORT_FORM_ROUTE}/${id}`);
-    expect(adminDelete.status(), await adminDelete.text()).toBe(204);
+    expect((await request.delete(`${AIRPORT_FORM_ROUTE}/${id}`)).status()).toBe(403);
+
+    const platform = await seedPlatformAdmin();
+    await expectLoginOk(request, platform.email);
+    const platformDelete = await request.delete(`${AIRPORT_FORM_ROUTE}/${id}`);
+    expect(platformDelete.status(), await platformDelete.text()).toBe(204);
   });
 
   test.describe("tags are global: rename and delete are admin-only, agents detach from their own quote", () => {
@@ -100,7 +116,7 @@ test.describe("shared settings write access", () => {
       return Object.fromEntries(rows.map((r) => [r.name, r.id]));
     }
 
-    test("an agent gets 403 renaming or deleting a tag; an org admin can do both", async ({ request }) => {
+    test("an agent and an org admin get 403 renaming or deleting a tag; a platform admin can do both", async ({ request }) => {
       const agency = await seedAgency();
       const agent = await seedMember({ orgId: agency.orgId, branchId: agency.branchId, orgRole: "agent" });
       const quoteId = await seedQuote({ userId: agent.id, orgId: agency.orgId, branchId: agency.branchId });
@@ -114,6 +130,11 @@ test.describe("shared settings write access", () => {
       expect((await request.delete(`${TAGS}/${tagId}`)).status()).toBe(403);
 
       await expectLoginOk(request, agency.adminEmail);
+      expect((await request.patch(`${TAGS}/${tagId}`, { data: { name: `${name}-x` } })).status()).toBe(403);
+      expect((await request.delete(`${TAGS}/${tagId}`)).status()).toBe(403);
+
+      const platform = await seedPlatformAdmin();
+      await expectLoginOk(request, platform.email);
       const renamed = await request.patch(`${TAGS}/${tagId}`, { data: { name: `${name}-renamed` } });
       expect(renamed.status(), await renamed.text()).toBe(200);
       const removed = await request.delete(`${TAGS}/${tagId}`);

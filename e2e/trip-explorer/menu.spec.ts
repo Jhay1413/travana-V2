@@ -38,13 +38,14 @@ test.describe("Trip Explorer in the side menu", () => {
     },
   );
 
-  test("the admin menu: six pages on top, then one Settings group with every other admin page", { tag: "@smoke" }, async ({ page }) => {
+  test("the admin menu: Daily Brief and seven pages on top, then one Settings group with every other admin page", { tag: "@smoke" }, async ({ page }) => {
     const w = await shared.use(page);
     await openAdminMenu(page, w.agency.adminEmail);
 
-    // Closed: the seven pages and the Settings button, nothing else.
-    expect(await menuTestIds(page)).toEqual(["nav-home", "nav-pipeline", "nav-trip-explorer", "nav-clients", "nav-departures", "nav-messages", "nav-integrations", "nav-section-settings"]);
+    // Closed: the eight pages and the Settings button, nothing else.
+    expect(await menuTestIds(page)).toEqual(["nav-daily-brief", "nav-home", "nav-pipeline", "nav-trip-explorer", "nav-clients", "nav-departures", "nav-messages", "nav-integrations", "nav-section-settings"]);
     const hrefs: Array<[string, string]> = [
+      ["nav-daily-brief", "/agency/daily-brief"],
       ["nav-home", "/agency/overview"],
       ["nav-pipeline", "/pipeline"],
       ["nav-trip-explorer", "/trip-explorer"],
@@ -59,20 +60,18 @@ test.describe("Trip Explorer in the side menu", () => {
 
     // Settings opens onto its groups, with Tools as a loose item at the end.
     await page.getByTestId("nav-section-settings").click();
-    await expect.poll(async () => (await menuTestIds(page)).slice(6)).toEqual([
+    await expect.poll(async () => (await menuTestIds(page)).slice(8)).toEqual([
       "nav-section-settings",
       "nav-section-organisation",
       "nav-section-sales",
       "nav-section-account-info",
       "nav-section-general",
-      "nav-section-ai-assistant",
-      "nav-section-data-management",
       "nav-tools",
     ]);
     expect(await hrefOf(page, "nav-tools")).toBe("/tools");
   });
 
-  test("every Settings group holds its own pages, and Data Management nests two levels deep", async ({ page }) => {
+  test("every Settings group holds its own pages (AI Assistant, Supplier Scrapers and Data Management are Super Admin only)", async ({ page }) => {
     const w = await shared.use(page);
     await openAdminMenu(page, w.agency.adminEmail);
     await page.getByTestId("nav-section-settings").click();
@@ -81,8 +80,7 @@ test.describe("Trip Explorer in the side menu", () => {
       ["organisation", ["/agency/profile", "/agency/team", "/agency/branches", "/agency/homeworkers", "/hr"]],
       ["sales", ["/agency/targets", "/agency/tour-operators", "/agency/forwards", "/agency/leaderboard"]],
       ["account-info", ["/agency/billing", "/agency/usage"]],
-      ["general", ["/agency/templates", "/agency/texts", "/agency/supplier-scrapers", "/settings/client-duplicates", "/agency/audit"]],
-      ["ai-assistant", ["/settings/bot", "/settings/knowledge-base"]],
+      ["general", ["/agency/texts", "/settings/client-duplicates", "/agency/audit"]],
     ];
     for (const [id, paths] of groups) {
       await page.getByTestId(`nav-section-${id}`).click();
@@ -92,11 +90,12 @@ test.describe("Trip Explorer in the side menu", () => {
     await expect(page.locator('[data-testid="app-sidenav"] a[href="/agency/messages"]')).toHaveCount(1);
     await expect(page.locator('[data-testid="app-sidenav"] a[href="/agency/departures"]')).toHaveCount(1);
 
-    // Settings > Data Management > Destinations > Countries.
-    await page.getByTestId("nav-section-data-management").click();
-    await page.getByTestId("nav-section-catalog-destinations").click();
-    await expect(page.locator('[data-testid="app-sidenav"] a[href="/settings/countries"]')).toBeVisible();
-    await expect(page.locator('[data-testid="app-sidenav"] a[href="/settings/airports"]')).toBeVisible();
+    // Moved to the Super Admin: no AI Assistant group, no Supplier Scrapers, no Data Management for the agency owner.
+    await expect(page.getByTestId("nav-section-ai-assistant")).toHaveCount(0);
+    await expect(page.getByTestId("nav-section-data-management")).toHaveCount(0);
+    for (const path of ["/agency/supplier-scrapers", "/settings/bot", "/settings/knowledge-base", "/settings/countries", "/settings/airports"]) {
+      await expect(page.locator(`[data-testid="app-sidenav"] a[href="${path}"]`), path).toHaveCount(0);
+    }
   });
 
   test("Trip Explorer in the admin menu opens the page and shows as the current item", async ({ page }) => {

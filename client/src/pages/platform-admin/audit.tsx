@@ -1,4 +1,6 @@
 import { useMemo, useState } from "react";
+import { ACTIVITY_LOG_RETENTION_DAYS } from "@shared/activity-log/activity-log.contract";
+import { ActivityLogPanel } from "@/features/activity-log";
 import { useRole } from "@/hooks/use-role";
 import { useAdminAuditLog, useAdminOrgs } from "@/hooks/queries";
 import type { AdminAuditEntry } from "@/features/platform-admin/api/platform-admin.api";
@@ -31,10 +33,69 @@ const formatDateTime = (iso: string | null | undefined) => {
   return `${d.toISOString().slice(0, 10)} ${d.toISOString().slice(11, 19)}`;
 };
 
+type AuditTab = "agency" | "platform";
+
+const TABS: ReadonlyArray<{ key: AuditTab; label: string }> = [
+  { key: "agency", label: "Agency activity" },
+  { key: "platform", label: "Platform actions" },
+];
+
 export default function PlatformAdminAuditPage() {
   const { role } = useRole();
   const allowed = role === "PlatformAdmin";
+  const [tab, setTab] = useState<AuditTab>("agency");
 
+  if (!allowed) {
+    return (
+      <div className="rounded-3xl border border-amber-500/30 bg-amber-500/10 p-8 text-center">
+        <AlertCircle className="mx-auto mb-3 h-8 w-8 text-amber-600" />
+        <div className="font-semibold">Platform Admin only</div>
+        <div className="text-sm text-black/60 dark:text-white/60">
+          You don't have permission to view this page.
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-6">
+      <div role="tablist" aria-label="Audit log" className="flex flex-wrap gap-2">
+        {TABS.map((t) => (
+          <button
+            key={t.key}
+            type="button"
+            role="tab"
+            aria-selected={tab === t.key}
+            onClick={() => setTab(t.key)}
+            className={`min-h-9 cursor-pointer rounded-full border px-4 text-sm font-semibold ${tab === t.key ? "border-[#111827] bg-[#111827] text-white" : "border-[#CBD5E1] bg-white text-[#374151]"}`}
+            data-testid={`tab-audit-${t.key}`}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+      {tab === "agency" ? <AgencyActivityTab /> : <PlatformActionsTab />}
+    </div>
+  );
+}
+
+function AgencyActivityTab() {
+  const { data: orgs = [] } = useAdminOrgs();
+  const agencies = useMemo(() => orgs.map((o) => ({ id: o.id, name: o.name })).sort((a, b) => a.name.localeCompare(b.name)), [orgs]);
+  return (
+    <div className="space-y-5">
+      <div>
+        <h1 className="m-0 text-[28px] font-semibold" data-testid="text-audit-title">Agency activity</h1>
+        <p className="mb-0 mt-1 text-[#4B5563]" data-testid="text-audit-subtitle">
+          What people did in every agency in the last {ACTIVITY_LOG_RETENTION_DAYS} days. Pick an agency to look at one.
+        </p>
+      </div>
+      <ActivityLogPanel agencies={agencies} />
+    </div>
+  );
+}
+
+function PlatformActionsTab() {
   const [orgId, setOrgId]     = useState<string>("");
   const [action, setAction]   = useState<string>("");
   const [search, setSearch]   = useState("");
@@ -61,18 +122,6 @@ export default function PlatformAdminAuditPage() {
       JSON.stringify(e.metadata).toLowerCase().includes(q),
     );
   }, [entries, search, orgsById]);
-
-  if (!allowed) {
-    return (
-      <div className="rounded-3xl border border-amber-500/30 bg-amber-500/10 p-8 text-center">
-        <AlertCircle className="mx-auto mb-3 h-8 w-8 text-amber-600" />
-        <div className="font-semibold">Platform Admin only</div>
-        <div className="text-sm text-black/60 dark:text-white/60">
-          You don't have permission to view this page.
-        </div>
-      </div>
-    );
-  }
 
   return (
     <div className="space-y-6">

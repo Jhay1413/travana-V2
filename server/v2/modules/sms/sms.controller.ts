@@ -32,6 +32,7 @@ import { neonClientRepository } from '../neon-client/neon-client.repository';
 import { userRepository } from '../user/user.repository';
 import { getUserId } from '../../utils/get-user-id';
 import { getScope, hasAnyRole, type OrgRole, type Scope } from '../../utils/scope';
+import { smsAuditService } from "./sms-audit.service";
 
 const BULK_CONFIRM_THRESHOLD = 25;
 const MAX_RECIPIENTS_PER_REQUEST = 500;
@@ -263,6 +264,7 @@ export const smsController = {
     // Strip any org_id supplied by client — orgId is server-controlled.
     const { orgId: _ignored, ...body } = req.body ?? {};
     const row = await smsRepository.createTemplate({ ...body, orgId, createdBy: userId });
+    smsAuditService.templateCreated({ orgId, userId }, row);
     return successResponse(res, row, 'Template created', 201);
   }),
 
@@ -285,6 +287,7 @@ export const smsController = {
         daysChangedOnRowId: 'triggerDaysBefore' in patch ? row.id : undefined,
       });
     }
+    smsAuditService.templateEdited(getScope(req), row, Object.keys(patch));
     return successResponse(res, row, 'Template updated');
   }),
 
@@ -293,6 +296,7 @@ export const smsController = {
     const existing = await smsRepository.findTemplate(req.params.id as string, orgId);
     if (isAutoTrigger(existing?.autoTrigger)) assertMayChangeAutomaticMessages(req);
     await smsRepository.deleteTemplate(req.params.id as string, orgId);
+    smsAuditService.templateDeleted(getScope(req), req.params.id as string, existing?.name);
     return successResponse(res, null, 'Template deleted');
   }),
 
@@ -397,6 +401,8 @@ export const smsController = {
         failed++; results.push({ clientId: c.id, status: 'failed', error: err?.message });
       }
     }
+    // Activity log: channel, purpose and counts only, never the text.
+    smsAuditService.messagesSent(scope, { recipients: clients.length, singleClientId: clients[0]?.id ?? null, purpose: category ?? triggerSource ?? "manual", sent, skipped, failed });
     return successResponse(res, { sent, skipped, failed, total: clients.length, results }, `Sent ${sent}, skipped ${skipped}, failed ${failed}`);
   }),
 

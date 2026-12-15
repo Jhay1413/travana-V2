@@ -65,12 +65,13 @@ function snippet(content: string, max = 160): string {
   return trimmed.length > max ? `${trimmed.slice(0, max)}…` : trimmed;
 }
 
-export function KnowledgeBasePage() {
+/** One agency's knowledge base. Super Admin only (rendered on the agency's page under All Agencies). */
+export function KnowledgeBasePage({ orgId }: { orgId: string }) {
   const { toast } = useToast();
-  const { data: entries, isLoading } = useKnowledgeBase();
-  const createEntry = useCreateKbEntry();
-  const updateEntry = useUpdateKbEntry();
-  const deleteEntry = useDeleteKbEntry();
+  const { data: entries, isLoading } = useKnowledgeBase(orgId);
+  const createEntry = useCreateKbEntry(orgId);
+  const updateEntry = useUpdateKbEntry(orgId);
+  const deleteEntry = useDeleteKbEntry(orgId);
 
   const [editing, setEditing] = useState<KbEntry | null>(null);
   const [creating, setCreating] = useState(false);
@@ -157,6 +158,7 @@ export function KnowledgeBasePage() {
           </p>
         </div>
         <Button
+          data-testid="button-kb-add-entry"
           onClick={() => {
             setEditing(null);
             setCreating(true);
@@ -181,7 +183,7 @@ export function KnowledgeBasePage() {
               <CardHeader className="space-y-2 pb-2">
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
-                    <div className="truncate text-sm font-semibold">{entry.title}</div>
+                    <div className="truncate text-sm font-semibold" data-testid="text-kb-entry-title">{entry.title}</div>
                     <div className="mt-1 flex flex-wrap items-center gap-1.5">
                       {entry.category && (
                         <span className="inline-block rounded-full bg-black/5 px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide text-black/60 dark:bg-white/10 dark:text-white/60">
@@ -297,7 +299,7 @@ export function KnowledgeBasePage() {
             <Button variant="outline" onClick={closeDialog}>
               Cancel
             </Button>
-            <Button onClick={handleSubmit} disabled={createEntry.isPending || updateEntry.isPending}>
+            <Button data-testid="button-kb-save" onClick={handleSubmit} disabled={createEntry.isPending || updateEntry.isPending}>
               {(createEntry.isPending || updateEntry.isPending) && <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />}
               Save
             </Button>

@@ -6,6 +6,7 @@ import { bookingRepository } from "../booking/booking.repository";
 import { quoteImageRepository } from "./quote-image.repository";
 import { quoteImageService } from "./quote-image.service";
 import { tagService } from "../tag/tag.service";
+import { recordCatalogueCreates } from "../../settings/catalogue-history/catalogue-history.record";
 import { pushNotificationService } from "../notification/push-notification.service";
 import { taskService } from "../task/task.service";
 import { enquiryTableRepository } from "../enquiry/enquiry.repository";
@@ -37,6 +38,7 @@ import type {
 } from "@shared/schema";
 import type { PortalStatus, QuoteChildKind, RecentEngagementOptions, SocialStatus, SocialStatusCounts } from "./quote.types";
 import { getLondonDayRange } from "../../utils/london-time";
+import { activityLogService } from "../activity-log/activity-log.service";
 
 type ScopeOrTrusted = Scope | { orgId: null };
 
@@ -268,6 +270,12 @@ interface QuoteSectionsInput {
   linkImagesToInventory?: boolean;
 }
 
+/** Saves the cruise section and records any cruise extras it added to the shared catalogue (history + stamps). */
+async function saveQuoteCruise(quoteId: string, cruiseData: Record<string, unknown>): Promise<void> {
+  const createdExtraIds = await newQuoteRepository.upsertCruise(quoteId, cruiseData);
+  recordCatalogueCreates("cruise-extras", createdExtraIds ?? []);
+}
+
 // Writes every quote-section row (flights, accommodation, transfers, cruise, images…) for a
 // single quote id. Sections write to distinct tables/rows and run concurrently.
 //
@@ -304,7 +312,7 @@ async function writeQuoteSections(quoteId: string, parts: QuoteSectionsInput): P
   if (loungePasses !== undefined) writes.push(newQuoteRepository.replaceLoungePasses(quoteId, loungePasses));
   if (airportParkings !== undefined) writes.push(newQuoteRepository.replaceAirportParkings(quoteId, airportParkings));
   if (extraAccommodations !== undefined) writes.push(newQuoteRepository.replaceExtraAccommodations(quoteId, extraAccommodations));
-  if (cruiseData) writes.push(newQuoteRepository.upsertCruise(quoteId, cruiseData));
+  if (cruiseData) writes.push(saveQuoteCruise(quoteId, cruiseData));
   if (childAges !== undefined) writes.push(newQuoteRepository.replaceChildPassengers(quoteId, "quote", childAges));
 
   if (normalizedImages.length > 0) {
@@ -631,6 +639,7 @@ export const newQuoteService = {
       });
     }
 
+    activityLogService.recordEntity(scope, "quote.create", { type: "quote", id: q.id }, { summary: "Created a quote" });
     return { ...q, skippedImageUrls };
   },
 
@@ -742,7 +751,8 @@ export const newQuoteService = {
     // Fetch the current row when needed for price calculation or to capture the
     // previous status (lost → active transitions) BEFORE writing.
     const isSettingLost = 'quote_status' in quoteData && quoteData.quote_status === 'lost';
-    const needsPrevStatus = 'quote_status' in quoteData && !isSettingLost;
+    // Also read when setting lost, so only a move INTO lost is logged as deal.lost.
+    const needsPrevStatus = 'quote_status' in quoteData;
     const needsPriceCalc = 'sales_price' in quoteData || 'adult' in quoteData || 'child' in quoteData || 'discounts' in quoteData || 'service_charge' in quoteData;
 
     let preUpdateRow: Quote | undefined;
@@ -767,6 +777,12 @@ export const newQuoteService = {
     } else {
       q = preUpdateRow ?? await newQuoteRepository.findById(id);
       if (!q) throw new AppError("Quote not found", 404);
+    }
+
+    // Logged only for what the Daily Brief counts as a lost deal: a main (not copy), non-free quote.
+    const countsAsDealLost = !(preUpdateRow?.isQuoteCopy ?? q.isQuoteCopy) && !(preUpdateRow?.isFreeQuote ?? q.isFreeQuote);
+    if (isSettingLost && prevStatus !== 'lost' && countsAsDealLost) {
+      activityLogService.recordEntity(scope, "deal.lost", { type: "deal", id: q.transaction_id }, { summary: "Marked a deal as lost" });
     }
 
     if (quoteData.quote_status === 'lost' && q.transaction_id) {
@@ -842,7 +858,7 @@ export const newQuoteService = {
     if (loungePasses !== undefined) writes.push(newQuoteRepository.replaceLoungePasses(id, loungePasses));
     if (airportParkings !== undefined) writes.push(newQuoteRepository.replaceAirportParkings(id, airportParkings));
     if (extraAccommodations !== undefined) writes.push(newQuoteRepository.replaceExtraAccommodations(id, extraAccommodations));
-    if (cruiseData) writes.push(newQuoteRepository.upsertCruise(id, cruiseData));
+    if (cruiseData) writes.push(saveQuoteCruise(id, cruiseData));
     if (childAges !== undefined) writes.push(newQuoteRepository.replaceChildPassengers(id, "quote", childAges));
     if (tags !== undefined) writes.push(tagService.updateQuoteTags(id, tags));
 
@@ -879,6 +895,7 @@ export const newQuoteService = {
     // relies on its own query invalidation/refetch instead. Re-fetch the bare
     // row so the response still reflects the is_active/status writes above,
     // without paying for the full detail joins.
+    activityLogService.recordEntity(scope, "quote.update", { type: "quote", id }, { summary: "Edited a quote" });
     return (await newQuoteRepository.findById(id)) ?? q;
   },
 
@@ -933,6 +950,7 @@ export const newQuoteService = {
     } catch (err) {
       console.error('COMPLETE QUOTE TASKS (quote.service delete) - error:', err);
     }
+    activityLogService.recordEntity(scope, "quote.delete", { type: "quote", id }, { summary: "Deleted a quote" });
   },
 
   /**

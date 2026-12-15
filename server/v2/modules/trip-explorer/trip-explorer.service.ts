@@ -40,6 +40,7 @@ import type {
   TripViewRow,
 } from "./trip-explorer.types";
 import { tripFiltersSchema } from "./trip-explorer.validator";
+import { activityLogService } from "../activity-log/activity-log.service";
 
 /** Who may reassign deals in bulk. DEFAULT (owner decision 11 Dec): admins and shop managers. Change it here only. */
 export const REASSIGN_ROLES: readonly OrgRole[] = ["org_admin", "branch_manager", "platform_admin"];
@@ -202,6 +203,7 @@ export const tripExplorerService = {
     );
     const truncated = found.length > TRIP_LIMITS.exportMaxRows;
     const rows = truncated ? found.slice(0, TRIP_LIMITS.exportMaxRows) : found;
+    activityLogService.recordEntity(scope, "export.csv", { type: "trip-explorer" }, { summary: `Exported ${rows.length} Trip Explorer rows to CSV`, metadata: { rows: rows.length, truncated, selected: q.ids.length } });
     return { csv: buildTripCsv(rows.map(toRow), q.columns), filename: `trip-explorer-${londonToday(now)}.csv`, rows: rows.length, truncated };
   },
 

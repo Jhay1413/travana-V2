@@ -1,8 +1,8 @@
-import { and, eq, inArray, sql, type SQL } from "drizzle-orm";
+import { and, eq, inArray, lt, or, sql, type SQL } from "drizzle-orm";
 import { AppError } from "../../utils/error-handler";
 import { db } from "../../config/database";
 import { booking, bookingDepartureChecks, clientTable, org_tour_operator, tour_operator, transaction, user } from "@shared/schema";
-import { balancesConds, departureWhere, destinationExpr, dueNowExpr, ticketsConds, travelThenNameOrder } from "./departures.sql";
+import { balancesConds, departureConds, departureWhere, destinationExpr, dueNowExpr, finalBalanceDateExpr, ticketsConds, travelThenNameOrder } from "./departures.sql";
 import type {
   BalanceCandidate, BalancesPageFilter, CheckStamp, ChecksPatch, ChecksState, DepartureAccess, DepartureChecks, DepartureFilter,
   DepartureRawRow, FacetsRaw, RawPage, StoredChecks, TicketsPageFilter,
@@ -141,6 +141,35 @@ export const departuresRepository = {
       .where(departureWhere(f))
       .orderBy(...travelThenNameOrder());
     return guardMigrated(() => (f.limit ? query.limit(f.limit) : query));
+  },
+
+  /**
+   * The Daily Brief's bounded read: live bookings travelling from `fromYmd` up to (not including) `toExclYmd`, plus
+   * any later booking not ticked fully paid whose final-balance date is on or before `balanceDueByYmd` (overdue included).
+   * Nothing else, so the read never grows with every future departure.
+   */
+  async listBriefRows(f: DepartureAccess & { fromYmd: string; toExclYmd: string; balanceDueByYmd: string }): Promise<DepartureRawRow[]> {
+    const conds = departureConds({ orgId: f.orgId, branchId: f.branchId, fromYmd: f.fromYmd, toExclYmd: null });
+    const where = and(
+      ...conds,
+      or(
+        lt(booking.travel_date, f.toExclYmd),
+        and(sql`${bookingDepartureChecks.fullyPaid} IS NOT TRUE`, sql`${finalBalanceDateExpr()} <= ${f.balanceDueByYmd}::date`),
+      ),
+    ) as SQL;
+    return guardMigrated(() => db
+      .select(rowColumns())
+      .from(booking)
+      .innerJoin(transaction, eq(booking.transaction_id, transaction.id))
+      .innerJoin(clientTable, eq(transaction.client_id, clientTable.id))
+      .leftJoin(tour_operator, eq(tour_operator.id, booking.main_tour_operator_id))
+      .leftJoin(bookingDepartureChecks, eq(bookingDepartureChecks.bookingId, booking.id))
+      .leftJoin(
+        org_tour_operator,
+        and(eq(org_tour_operator.tour_operator_id, booking.main_tour_operator_id), eq(org_tour_operator.org_id, f.orgId)),
+      )
+      .where(where)
+      .orderBy(...travelThenNameOrder()));
   },
 
   /**

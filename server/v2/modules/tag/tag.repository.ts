@@ -2,6 +2,9 @@ import { db } from "../../config/database";
 import { tags, quoteTags, clientTags, bookingTags } from "@shared/schema";
 import { eq, ilike, sql, and, inArray } from "drizzle-orm";
 
+/** True for a row an INSERT ... ON CONFLICT DO UPDATE really inserted (an updated row has a non-zero xmax). */
+const INSERTED = sql<boolean>`(xmax = 0)`;
+
 export const tagRepository = {
   /**
    * Get or create a tag by name (case-insensitive).
@@ -35,9 +38,9 @@ export const tagRepository = {
    *   3. One bulk insert of the missing relation rows (guarded against empty).
    *   4. One atomic UPDATE usage_count += 1 WHERE id IN (…) (guarded against empty).
    */
-  async addTagsToQuote(quoteId: string, tagNames: string[]) {
+  async addTagsToQuote(quoteId: string, tagNames: string[]): Promise<string[]> {
     const validNames = tagNames.map(n => n.trim()).filter(Boolean);
-    if (validNames.length === 0) return;
+    if (validNames.length === 0) return [];
 
     // 1. Bulk upsert all tag rows — returns id+name for every input name.
     const upsertedTags = await db
@@ -47,9 +50,10 @@ export const tagRepository = {
         target: tags.name,
         set: { name: tags.name },
       })
-      .returning({ id: tags.id, name: tags.name });
+      .returning({ id: tags.id, name: tags.name, inserted: INSERTED });
 
     const allTagIds = upsertedTags.map(t => t.id);
+    const createdTagIds = upsertedTags.filter(t => t.inserted).map(t => t.id);
 
     // 2. Find which quote-tag relations already exist.
     const existingRelations = await db
@@ -65,7 +69,7 @@ export const tagRepository = {
     const existingTagIdSet = new Set(existingRelations.map(r => r.tagId));
     const newTagIds = allTagIds.filter(id => !existingTagIdSet.has(id));
 
-    if (newTagIds.length === 0) return;
+    if (newTagIds.length === 0) return createdTagIds;
 
     // 3. Bulk insert the missing relation rows.
     await db
@@ -80,6 +84,8 @@ export const tagRepository = {
         lastUsedAt: new Date(),
       })
       .where(inArray(tags.id, newTagIds));
+
+    return createdTagIds;
   },
 
   /**
@@ -147,7 +153,8 @@ export const tagRepository = {
    * Wrapped in a transaction for atomicity. Diffs the current tags against
    * newTagNames and delegates to the batched add/remove helpers.
    */
-  async replaceQuoteTags(quoteId: string, newTagNames: string[]) {
+  async replaceQuoteTags(quoteId: string, newTagNames: string[]): Promise<string[]> {
+    const createdTagIds: string[] = [];
     await db.transaction(async (tx) => {
       // Get current tags for this quote.
       const currentTagRelations = await tx
@@ -206,8 +213,9 @@ export const tagRepository = {
           .insert(tags)
           .values(validAdd.map(name => ({ name, usageCount: 0 })))
           .onConflictDoUpdate({ target: tags.name, set: { name: tags.name } })
-          .returning({ id: tags.id });
+          .returning({ id: tags.id, inserted: INSERTED });
 
+        createdTagIds.push(...upsertedTags.filter(t => t.inserted).map(t => t.id));
         const allTagIds = upsertedTags.map(t => t.id);
 
         const existingRelations = await tx
@@ -235,6 +243,7 @@ export const tagRepository = {
         }
       }
     });
+    return createdTagIds;
   },
 
   /**
@@ -326,7 +335,8 @@ export const tagRepository = {
    *              + 0-1 (bulk upsert tags) + 0-1 (check existing rels) + 0-1 (insert rels)
    *              + 0-1 (increment) = at most 7 queries regardless of tag count.
    */
-  async replaceBookingTags(bookingId: string, newTagNames: string[]) {
+  async replaceBookingTags(bookingId: string, newTagNames: string[]): Promise<string[]> {
+    const createdTagIds: string[] = [];
     await db.transaction(async (tx) => {
       // 1. Fetch current booking-tag relations (includes tag ids and names).
       const currentTagRelations = await tx
@@ -374,8 +384,9 @@ export const tagRepository = {
           .insert(tags)
           .values(validAdd.map(name => ({ name, usageCount: 0 })))
           .onConflictDoUpdate({ target: tags.name, set: { name: tags.name } })
-          .returning({ id: tags.id });
+          .returning({ id: tags.id, inserted: INSERTED });
 
+        createdTagIds.push(...upsertedTags.filter(t => t.inserted).map(t => t.id));
         const allTagIds = upsertedTags.map(t => t.id);
 
         // Find which booking-tag relations already exist.
@@ -404,6 +415,7 @@ export const tagRepository = {
         }
       }
     });
+    return createdTagIds;
   },
 
   /**

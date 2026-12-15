@@ -10,7 +10,7 @@ import type { BotConfigInput } from "./bot-config.repository";
 export const botConfigController = {
   // GET /api/v2/bot-config
   get: asyncHandler(async (req: Request, res: Response) => {
-    return successResponse(res, await botConfigService.getStatus(getScope(req).orgId), "Bot config");
+    return successResponse(res, await botConfigService.getAgencyStatus(getScope(req).orgId), "Bot config");
   }),
 
   // PUT /api/v2/bot-config

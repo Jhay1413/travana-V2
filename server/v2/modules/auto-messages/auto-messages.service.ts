@@ -39,6 +39,7 @@ import type { SsWhatsappTemplate, WhatsappTemplateSettings } from "../whatsapp-t
 import { RulesUnavailableError, autoMessagesRepository, type RulePatch, type SmsRuleRow } from "./auto-messages.repository";
 import { getAutoMessageDefinition, isBuiltInKey, isReminderKey, listAutoMessageDefinitions } from "./auto-messages.registry";
 import type { AutoMessageDefinition } from "./auto-messages.types";
+import { activityLogService } from "../activity-log/activity-log.service";
 
 // Business logic for the Messages page's "Automatic messages" tab. It is a facade: the five built-in messages keep
 // their template in org_whatsapp_settings and their text in sms_templates rows; auto_message_rules adds the on/off
@@ -423,6 +424,7 @@ async function setSwitch(orgId: string, key: AutoMessageKey, on: boolean, userId
     await customerMessagingRepository.setSwitchActive(orgId, toChange.map((r) => r.id), on);
     for (const r of toChange) r.active = on;
   }
+  activityLogService.recordEntity({ orgId, userId }, "settings.messages.change", { type: "auto-message", id: key }, { summary: `Switched the automatic message ${key} ${on ? "on" : "off"}`, metadata: { on } });
   return getItem(ctx, key);
 }
 
@@ -432,6 +434,7 @@ async function setQuietHours(orgId: string, on: boolean, userId: string | null):
   } catch (err) {
     rulesUnavailable(err);
   }
+  activityLogService.recordEntity({ orgId, userId }, "settings.messages.change", { type: "quiet-hours" }, { summary: `Switched quiet hours ${on ? "on" : "off"}`, metadata: { on } });
   return { on, from: "21:00", to: "08:00" };
 }
 
@@ -536,6 +539,7 @@ async function updateAutoMessage(orgId: string, key: AutoMessageKey, update: Aut
     await customerMessagingService.setAutoChannel(orgId, update.channel);
     ctx.channel = update.channel;
   }
+  activityLogService.recordEntity({ orgId, userId }, "settings.messages.change", { type: "auto-message", id: key }, { summary: `Changed the automatic message ${key}`, metadata: { fields: Object.keys(update) } });
   return getItem(ctx, key);
 }
 

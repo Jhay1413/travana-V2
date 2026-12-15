@@ -4,6 +4,12 @@ vi.mock("../platform-admin/platform-admin-audit.repository", () => ({
   platformAdminAuditRepository: { create: vi.fn(), findOrgHistory: vi.fn() },
 }));
 
+vi.mock("../activity-log/activity-log.service", () => ({
+  activityLogService: { record: vi.fn() },
+  maskEmail: (e: string) => "***@" + e.split("@")[1],
+}));
+
+import { activityLogService } from "../activity-log/activity-log.service";
 import { organizationAuditService } from "./organization-audit.service";
 import { platformAdminAuditRepository } from "../platform-admin/platform-admin-audit.repository";
 
@@ -41,6 +47,30 @@ describe("organizationAuditService.record", () => {
       organizationAuditService.record({ actor, action: "invite.send", orgId: "o1" }),
     ).resolves.toBeUndefined();
 
+    spy.mockRestore();
+  });
+});
+
+describe("organizationAuditService.record activity log mirror", () => {
+  it("also writes the agency's activity log, with the target, the impersonation flag and the request details", async () => {
+    await organizationAuditService.record({ actor: { ...actor, impersonating: true }, action: "member.suspend", orgId: "o1", targetUserId: "u2", metadata: { notified: true } });
+    expect(activityLogService.record).toHaveBeenCalledWith(
+      { orgId: "o1", userId: "a1", impersonating: true, ipAddress: "9.9.9.9", userAgent: "ua" },
+      expect.objectContaining({ action: "member.suspend", entityType: "user", entityId: "u2", metadata: { notified: true } }),
+    );
+  });
+
+  it("masks a typed email before it reaches the activity log, but not the audit table", async () => {
+    await organizationAuditService.record({ actor, action: "invite.send", orgId: "o1", metadata: { email: "jane@agency.com", orgRole: "agent" } });
+    expect(vi.mocked(activityLogService.record).mock.calls[0]![1].metadata).toEqual({ orgRole: "agent", email: "***@agency.com" });
+    expect(vi.mocked(platformAdminAuditRepository.create).mock.calls[0]![0].metadata).toMatchObject({ email: "jane@agency.com" });
+  });
+
+  it("still mirrors when the admin audit write fails", async () => {
+    vi.mocked(platformAdminAuditRepository.create).mockRejectedValue(new Error("db down"));
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    await organizationAuditService.record({ actor, action: "member.remove", orgId: "o1" });
+    expect(activityLogService.record).toHaveBeenCalledTimes(1);
     spy.mockRestore();
   });
 });

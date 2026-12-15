@@ -37,6 +37,7 @@ import {
 } from "lucide-react";
 import axios from "@/api/client/axios-client";
 import { SearchableSelect } from "@/components/ui/searchable-select";
+import { formatUkWhen, useCatalogueStamps, type CatalogueStampSide } from "@/features/catalogue-changes";
 
 // ─── Field & Table Definitions ────────────────────────────────────────────────
 
@@ -407,6 +408,24 @@ const TABLE_DEFS: Record<string, TableDef> = {
 };
 
 const PAGE_SIZE = 25;
+
+/** Date + person + agency of an add or an edit; a dash for rows from before the history started. */
+function StampCell({ side }: { side: CatalogueStampSide | undefined }) {
+  if (!side || !side.at) return <span className="text-black/30 dark:text-white/30">—</span>;
+  return (
+    <div className="leading-tight">
+      <div className="text-xs">{formatUkWhen(side.at)}</div>
+      <div className="truncate text-[11px] text-black/50 dark:text-white/50">
+        {[side.byName, side.orgName].filter(Boolean).join(" · ") || "—"}
+      </div>
+    </div>
+  );
+}
+
+/** "Open" on the Catalogue changes page lands here with ?q=<entry name> so the entry is already filtered. */
+function searchFromUrl(): string {
+  return new URLSearchParams(window.location.search).get("q") ?? "";
+}
 const MAX_IMAGE_SIZE_BYTES = 5 * 1024 * 1024;
 
 // ─── Relation Select ──────────────────────────────────────────────────────────
@@ -813,8 +832,8 @@ export default function SettingsLookupPage() {
 
   const [role, setRole] = useState<Role>("Admin");
   const [query, setQuery] = useState("");
-  const [search, setSearch] = useState("");
-  const [debouncedSearch, setDebouncedSearch] = useState("");
+  const [search, setSearch] = useState(searchFromUrl);
+  const [debouncedSearch, setDebouncedSearch] = useState(searchFromUrl);
   const [page, setPage] = useState(1);
   const [addOpen, setAddOpen] = useState(false);
   const [editRecord, setEditRecord] = useState<Record<string, any> | null>(null);
@@ -834,8 +853,8 @@ export default function SettingsLookupPage() {
 
   // Reset on table change
   useEffect(() => {
-    setSearch("");
-    setDebouncedSearch("");
+    setSearch(searchFromUrl());
+    setDebouncedSearch(searchFromUrl());
     setPage(1);
     setAddOpen(false);
     setEditRecord(null);
@@ -1020,6 +1039,12 @@ export default function SettingsLookupPage() {
 
   const rows = data?.rows ?? [];
   const total = data?.total ?? 0;
+  // Tour operators keep their own overlay and are not in the catalogue history.
+  const hasHistory = !!def && tableSlug !== "tour-operators";
+  const { data: stamps } = useCatalogueStamps(
+    tableSlug,
+    hasHistory ? rows.map((r) => String(r.id ?? "")).filter(Boolean) : [],
+  );
   const totalPages = data?.totalPages ?? 1;
   const currentPage = data?.page ?? 1;
 
@@ -1110,6 +1135,12 @@ export default function SettingsLookupPage() {
                         {col.label}
                       </th>
                     ))}
+                    {hasHistory && (
+                      <>
+                        <th className="py-3 px-3 text-left text-xs font-semibold text-black/50 dark:text-white/50">Added</th>
+                        <th className="py-3 px-3 text-left text-xs font-semibold text-black/50 dark:text-white/50">Last edited</th>
+                      </>
+                    )}
                     <th className="py-3 px-3 text-right text-xs font-semibold text-black/50 dark:text-white/50">Actions</th>
                   </tr>
                 </thead>
@@ -1117,7 +1148,7 @@ export default function SettingsLookupPage() {
                   {rows.length === 0 ? (
                     <tr>
                       <td
-                        colSpan={def.displayColumns.length + 2}
+                        colSpan={def.displayColumns.length + 2 + (hasHistory ? 2 : 0)}
                         className="py-12 text-center text-sm text-black/40 dark:text-white/40"
                       >
                         {debouncedSearch
@@ -1139,6 +1170,16 @@ export default function SettingsLookupPage() {
                             {col.render ? col.render(row) : renderCellValue(col.key, row[col.key])}
                           </td>
                         ))}
+                        {hasHistory && (
+                          <>
+                            <td className="py-3 px-3 max-w-[200px]" data-testid={`cell-added-${row.id}`}>
+                              <StampCell side={stamps?.[String(row.id)]?.created} />
+                            </td>
+                            <td className="py-3 px-3 max-w-[200px]" data-testid={`cell-edited-${row.id}`}>
+                              <StampCell side={stamps?.[String(row.id)]?.updated} />
+                            </td>
+                          </>
+                        )}
                         <td className="py-3 px-3">
                           <div className="flex items-center justify-end gap-1">
                             <Button

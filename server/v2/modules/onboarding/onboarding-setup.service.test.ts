@@ -8,6 +8,7 @@ vi.mock("../branch/branch.repository", () => ({
 }));
 vi.mock("../branch/branch.service", () => ({ branchService: { create: vi.fn() } }));
 vi.mock("../invite/invite.service", () => ({ inviteService: { send: vi.fn() } }));
+vi.mock("../activity-log/activity-log.service", () => ({ activityLogService: { recordFromRequest: vi.fn() } }));
 const TX = vi.hoisted(() => ({ tx: true }));
 vi.mock("./onboarding-setup.repository", () => ({
   onboardingSetupRepository: {
@@ -27,6 +28,7 @@ import { organizationRepository } from "../organization/organization.repository"
 import { branchRepository } from "../branch/branch.repository";
 import { branchService } from "../branch/branch.service";
 import { inviteService } from "../invite/invite.service";
+import { activityLogService } from "../activity-log/activity-log.service";
 import { onboardingSetupRepository } from "./onboarding-setup.repository";
 import { AppError } from "../../utils/error-handler";
 
@@ -394,5 +396,43 @@ describe("getState branches[].isPlaceholder", () => {
     expect(await flags()).toEqual([false, false]);
     vi.mocked(organizationRepository.findById).mockResolvedValue(org({ onboarding: { status: "pending", version: 1 } }));
     expect(await flags()).toEqual([false, false]);
+  });
+});
+
+describe("saveShop - activity log", () => {
+  const fields = { name: "York", phone: "0190", address: "2 Coney St", email: "york@acme.com" };
+
+  it("logs a created branch once, after the lock's transaction has committed", async () => {
+    const order: string[] = [];
+    vi.mocked(onboardingSetupRepository.withOrgLock).mockImplementation(async (_o, fn) => {
+      const out = await fn(TX as never);
+      order.push("commit");
+      return out;
+    });
+    vi.mocked(activityLogService.recordFromRequest).mockImplementation(() => { order.push("log"); });
+    vi.mocked(branchRepository.findAllByOrg).mockResolvedValue([]);
+
+    const out = await onboardingSetupService.saveShop("org1", fields);
+
+    expect(out.status).toBe("created");
+    expect(activityLogService.recordFromRequest).toHaveBeenCalledTimes(1);
+    expect(activityLogService.recordFromRequest).toHaveBeenCalledWith(
+      expect.objectContaining({ action: "settings.branch.create", entityId: "b-new", entityLabel: "York" }), { orgId: "org1" },
+    );
+    expect(order).toEqual(["commit", "log"]);
+  });
+
+  it("logs nothing when the shop already existed and was only updated", async () => {
+    vi.mocked(branchRepository.findAllByOrg).mockResolvedValue([branch("b1", "York", false)]);
+    const out = await onboardingSetupService.saveShop("org1", fields);
+    expect(out.status).toBe("updated");
+    expect(activityLogService.recordFromRequest).not.toHaveBeenCalled();
+  });
+
+  it("logs nothing when the transaction fails", async () => {
+    vi.mocked(branchRepository.findAllByOrg).mockResolvedValue([]);
+    vi.mocked(branchService.create).mockRejectedValue(new Error("plan limit"));
+    await expect(onboardingSetupService.saveShop("org1", fields)).rejects.toThrow("plan limit");
+    expect(activityLogService.recordFromRequest).not.toHaveBeenCalled();
   });
 });

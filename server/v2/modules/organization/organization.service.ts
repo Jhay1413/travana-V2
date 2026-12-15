@@ -4,6 +4,7 @@ import { orgTourOperatorRepository } from '../tour-operator/org-tour-operator.re
 import { tourOperatorCommissionSeed } from '@shared/tour-operator-seed';
 import { planRepository } from '../plan/plan.repository';
 import type { InsertOrganization } from '@shared/schema';
+import { activityLogService } from '../activity-log/activity-log.service';
 
 type OrgUpdate = Partial<InsertOrganization>;
 
@@ -53,6 +54,10 @@ export const organizationService = {
 
     const org = await organizationRepository.update(id, data);
     if (!org) throw new AppError('Organization not found', 404);
+    activityLogService.recordFromRequest(
+      { action: 'settings.agency.update', entityType: 'organization', entityId: id, entityLabel: org.name, summary: 'Edited the agency profile', metadata: { fields: Object.keys(data) } },
+      { orgId: id },
+    );
     return org;
   },
 

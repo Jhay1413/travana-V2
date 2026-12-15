@@ -6,6 +6,7 @@ import type { Transaction, TaskPriority, InsertTransaction, InsertEnquiryTable, 
 import { tourOperatorFields } from "./tour-operator-fields";
 import { eq, desc, and, sql, inArray, count, or, lt, lte, isNull, gte, getTableColumns, type SQL, type Column } from "drizzle-orm";
 import { randomUUID } from "crypto";
+import { lostAtPatch } from "../../utils/lost-at";
 import type { Scope } from "../../utils/scope";
 import { buildTransactionRecordScopeConds, buildTransactionScopeConds } from "../../utils/scope-conditions";
 import type { NextTask, PipelineCandidateItem, PipelineFilters, PipelineQuickCounts, PipelineSqlSort, PipelineTotals } from "./transaction.types";
@@ -880,6 +881,27 @@ export const transactionRepository = {
     });
   },
 
+  /** Is the deal's enquiry (on_enquiry) or are its non-copy, non-free quotes (on_quote) already lost? Lets a repeat "mark lost" be told apart from a real move. */
+  async isLost(id: string, status: string): Promise<boolean> {
+    if (status === "on_enquiry") {
+      const [row] = await db
+        .select({ id: enquiry_table.id })
+        .from(enquiry_table)
+        .where(and(eq(enquiry_table.transaction_id, id), eq(enquiry_table.status, "LOST")))
+        .limit(1);
+      return Boolean(row);
+    }
+    if (status === "on_quote") {
+      const [row] = await db
+        .select({ id: quote.id })
+        .from(quote)
+        .where(and(eq(quote.transaction_id, id), eq(quote.isQuoteCopy, false), isNull(quote.deleted_at), sql`(${quote.isFreeQuote} IS NOT TRUE)`, eq(quote.quote_status, "lost")))
+        .limit(1);
+      return Boolean(row);
+    }
+    return false;
+  },
+
   /** Atomically flip the lost flag on the transaction's enquiry (when
    *  on_enquiry) or non-copy, non-free quotes (when on_quote), bumping a
    *  stale/missing expiry when the deal is being restored (lost === false).
@@ -894,6 +916,7 @@ export const transactionRepository = {
           .update(enquiry_table)
           .set({
             status: lost ? "LOST" : "ACTIVE",
+            ...lostAtPatch(enquiry_table.status, enquiry_table.lost_at, "LOST", lost ? "LOST" : "ACTIVE"),
             ...(lost ? {} : { date_expiry: bumpStaleExpirySql(enquiry_table.date_expiry) }),
           })
           .where(eq(enquiry_table.transaction_id, id))
@@ -905,6 +928,7 @@ export const transactionRepository = {
           .update(quote)
           .set({
             quote_status: lost ? "lost" : "quoted",
+            ...lostAtPatch(quote.quote_status, quote.lost_at, "lost", lost ? "lost" : "quoted"),
             ...(lost ? {} : { date_expiry: bumpStaleExpirySql(quote.date_expiry) }),
           })
           .where(and(

@@ -25,7 +25,7 @@ export default function AgencyDataPage() {
         <ClipboardList className="mx-auto mb-3 h-8 w-8 text-black/40 dark:text-white/40" />
         <div className="text-sm font-medium">Coming soon</div>
         <div className="mt-1 text-xs text-black/50 dark:text-white/50">
-          Use the admin lookup tables under <span className="font-mono">/admin/lookup</span> in the meantime.
+          The shared lookup lists are managed by the Travana Super Admin team.
         </div>
       </div>
     </div>

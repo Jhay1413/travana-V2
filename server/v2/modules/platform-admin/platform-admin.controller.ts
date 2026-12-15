@@ -12,6 +12,9 @@ import {
 import { platformAdminCreditsService } from './platform-admin-credits.service';
 import { platformAdminUsageService, type UsageLimitsPatch, type ModelPricingPatch } from './platform-admin-usage.service';
 import { socialSettingsService } from '../social-settings/social-settings.service';
+import { platformAdminAiService } from './platform-admin-ai.service';
+import type { BotConfigInput } from '../bot-config/bot-config.repository';
+import type { KbCreateInput, KbUpdateInput } from '../knowledge-base/knowledge-base.repository';
 import { userOrgRolesService } from '../user-org-roles/user-org-roles.service';
 
 function getStrParam(req: Request, key: string): string {
@@ -245,6 +248,49 @@ export const platformAdminController = {
     const { accountIds } = req.body as { accountIds: number[] };
     const data = await socialSettingsService.setAllowList(getStrParam(req, 'id'), accountIds, getUserId(req));
     successResponse(res, data, 'OnlySocials accounts updated');
+  }),
+
+  // AI Assistant for one agency (Super Admin only; the agency's own scope is never used).
+  getOrgBotConfig: asyncHandler(async (req: Request, res: Response) => {
+    successResponse(res, await platformAdminAiService.getBotConfig(getStrParam(req, 'id')), 'Bot config');
+  }),
+
+  updateOrgBotConfig: asyncHandler(async (req: Request, res: Response) => {
+    const data = await platformAdminAiService.updateBotConfig(getStrParam(req, 'id'), req.body as BotConfigInput, getUserId(req));
+    successResponse(res, data, 'Bot config saved');
+  }),
+
+  enableOrgBot: asyncHandler(async (req: Request, res: Response) => {
+    const { mode } = (req.body ?? {}) as { mode?: string };
+    successResponse(res, await platformAdminAiService.enableBot(getStrParam(req, 'id'), mode), 'AI auto-reply enabled');
+  }),
+
+  disableOrgBot: asyncHandler(async (req: Request, res: Response) => {
+    successResponse(res, await platformAdminAiService.disableBot(getStrParam(req, 'id')), 'AI auto-reply disabled');
+  }),
+
+  setOrgBotMode: asyncHandler(async (req: Request, res: Response) => {
+    const { mode } = req.body as { mode: string };
+    successResponse(res, await platformAdminAiService.setBotMode(getStrParam(req, 'id'), mode), 'Mode updated');
+  }),
+
+  listOrgKnowledge: asyncHandler(async (req: Request, res: Response) => {
+    successResponse(res, await platformAdminAiService.listKnowledge(getStrParam(req, 'id')), 'Knowledge base entries');
+  }),
+
+  createOrgKnowledge: asyncHandler(async (req: Request, res: Response) => {
+    const row = await platformAdminAiService.createKnowledge(getStrParam(req, 'id'), req.body as KbCreateInput, getUserId(req));
+    successResponse(res, row, 'Entry created', 201);
+  }),
+
+  updateOrgKnowledge: asyncHandler(async (req: Request, res: Response) => {
+    const row = await platformAdminAiService.updateKnowledge(getStrParam(req, 'id'), getStrParam(req, 'entryId'), req.body as KbUpdateInput);
+    successResponse(res, row, 'Entry updated');
+  }),
+
+  removeOrgKnowledge: asyncHandler(async (req: Request, res: Response) => {
+    await platformAdminAiService.removeKnowledge(getStrParam(req, 'id'), getStrParam(req, 'entryId'));
+    successResponse(res, { ok: true }, 'Entry deleted');
   }),
 
   getUsageOverview: asyncHandler(async (req: Request, res: Response) => {

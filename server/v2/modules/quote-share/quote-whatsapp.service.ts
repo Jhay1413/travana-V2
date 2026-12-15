@@ -11,6 +11,7 @@ import { organizationRepository } from "../organization/organization.repository"
 import { buildPublicQuoteMessage, normalisePhone, resolveQuoteToken } from "../sms/sms.service";
 import { quoteMessageService } from "../quote-message/quote-message.service";
 import { quoteShareService } from "./quote-share.service";
+import { activityLogService } from "../activity-log/activity-log.service";
 import { createRecentSendGuard } from "../../utils/recent-send-guard";
 import {
   isWindowClosed,
@@ -214,5 +215,23 @@ export const quoteWhatsappService = {
     }
     sendGuard.record(guardKey);
     return { status: "sent", conversationId };
+  },
+
+  /**
+   * `send` plus the activity-log line, for the Quote page's own WhatsApp button. (The Messages-page sender calls `send`
+   * and logs its own line, so the log is not written inside `send`.) Channel, outcome and quote id only, never the text.
+   */
+  async sendAndLog(quoteId: string, clientId: string, userId: string, scope: Scope): Promise<SendQuoteWhatsappResult> {
+    const result = await quoteWhatsappService.send(quoteId, clientId, userId, scope);
+    activityLogService.recordEntity(
+      scope,
+      "message.quote_link",
+      { type: "client", id: clientId },
+      {
+        summary: `Sent a quote link by WhatsApp${result.status === "sent" ? "" : " (opened on their own phone)"}`,
+        metadata: { channel: "whatsapp", purpose: "quote_link", outcome: result.status, quoteId },
+      },
+    );
+    return result;
   },
 };

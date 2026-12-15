@@ -19,6 +19,7 @@ import type {
   TeamSalesResponse,
 } from "./organization-overview-team.types";
 import type { TeamRosterEntry } from "./organization-overview.types";
+import { activityLogService } from "../activity-log/activity-log.service";
 
 const DEFAULT_TREND_MONTHS = 6;
 
@@ -65,6 +66,7 @@ export const organizationOverviewTeamService = {
   async exportTeamSalesCsv(scope: Scope, branchId?: string, now: Date = new Date()): Promise<{ csv: string; filename: string }> {
     const data = await organizationOverviewTeamService.getTeamSales(scope, branchId, now);
     const branchName = branchId ? (await branchService.getById(branchId, scope)).name : null;
+    activityLogService.recordEntity(scope, "export.csv", { type: "team-sales" }, { summary: "Exported team sales to CSV" });
     return { csv: buildTeamSalesCsv(data), filename: teamSalesFilename(ukDateString(now), branchName) };
   },
 

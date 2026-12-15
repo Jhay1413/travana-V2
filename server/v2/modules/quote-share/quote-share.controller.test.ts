@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import type { Request, Response } from "express";
 
 vi.mock("./quote-share.service", () => ({ quoteShareService: {} }));
-vi.mock("./quote-whatsapp.service", () => ({ quoteWhatsappService: { send: vi.fn() } }));
+vi.mock("./quote-whatsapp.service", () => ({ quoteWhatsappService: { sendAndLog: vi.fn() } }));
 
 vi.mock("../whatsapp-templates/whatsapp-settings.service", () => ({ whatsappSettingsService: { getQuote: vi.fn(), saveQuote: vi.fn() } }));
 
@@ -27,11 +27,11 @@ beforeEach(() => vi.clearAllMocks());
 
 describe("POST /quote-share/:id/send-whatsapp", () => {
   it("returns the sent result in the standard envelope", async () => {
-    vi.mocked(quoteWhatsappService.send).mockResolvedValue({ status: "sent", conversationId: "conv1" });
+    vi.mocked(quoteWhatsappService.sendAndLog).mockResolvedValue({ status: "sent", conversationId: "conv1" });
     const res = mockRes();
     await quoteShareController.sendWhatsapp(req(), res as unknown as Response, vi.fn());
     await vi.waitFor(() => expect(res.json).toHaveBeenCalled());
-    expect(quoteWhatsappService.send).toHaveBeenCalledWith(Q, C, "u1", expect.objectContaining({ orgId: "o1" }));
+    expect(quoteWhatsappService.sendAndLog).toHaveBeenCalledWith(Q, C, "u1", expect.objectContaining({ orgId: "o1" }));
     expect(res.status).toHaveBeenCalledWith(200);
     expect(res.json).toHaveBeenCalledWith({
       success: true,
@@ -42,7 +42,7 @@ describe("POST /quote-share/:id/send-whatsapp", () => {
 
   it("returns a fallback with text and quoteUrl", async () => {
     const fb = { status: "fallback" as const, reason: "window_closed" as const, text: "t", quoteUrl: "u" };
-    vi.mocked(quoteWhatsappService.send).mockResolvedValue(fb);
+    vi.mocked(quoteWhatsappService.sendAndLog).mockResolvedValue(fb);
     const res = mockRes();
     await quoteShareController.sendWhatsapp(req(), res as unknown as Response, vi.fn());
     expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ success: true, data: fb }));
@@ -52,12 +52,12 @@ describe("POST /quote-share/:id/send-whatsapp", () => {
     const res = mockRes();
     await quoteShareController.sendWhatsapp(req({ user: undefined }), res as unknown as Response, vi.fn());
     expect(res.status).toHaveBeenCalledWith(401);
-    expect(quoteWhatsappService.send).not.toHaveBeenCalled();
+    expect(quoteWhatsappService.sendAndLog).not.toHaveBeenCalled();
   });
 
   it("forwards service errors to next()", async () => {
     const err = new Error("boom");
-    vi.mocked(quoteWhatsappService.send).mockRejectedValue(err);
+    vi.mocked(quoteWhatsappService.sendAndLog).mockRejectedValue(err);
     const next = vi.fn();
     await quoteShareController.sendWhatsapp(req(), mockRes() as unknown as Response, next);
     await vi.waitFor(() => expect(next).toHaveBeenCalledWith(err));

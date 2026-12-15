@@ -9,6 +9,7 @@ import {
 import type { EnquiryTable, InsertEnquiryTable } from "@shared/schema";
 import { eq, desc, sql, and, isNull, type SQL } from "drizzle-orm";
 import { buildTransactionScopeConds, buildTransactionRecordScopeConds, buildTransactionWriteScopeConds, type ScopeOrTrusted } from "../../utils/scope-conditions";
+import { lostAtPatch } from "../../utils/lost-at";
 
 export const enquiryTableRepository = {
   async findById(id: string): Promise<EnquiryTable | undefined> {
@@ -87,7 +88,11 @@ export const enquiryTableRepository = {
   },
 
   async update(id: string, data: Partial<InsertEnquiryTable>): Promise<EnquiryTable | undefined> {
-    const [result] = await db.update(enquiry_table).set(data).where(and(eq(enquiry_table.id, id), isNull(enquiry_table.deleted_at))).returning();
+    const [result] = await db
+      .update(enquiry_table)
+      .set({ ...data, ...lostAtPatch(enquiry_table.status, enquiry_table.lost_at, "LOST", data.status) })
+      .where(and(eq(enquiry_table.id, id), isNull(enquiry_table.deleted_at)))
+      .returning();
     return result;
   },
 

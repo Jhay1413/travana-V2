@@ -18,6 +18,8 @@ import { resolveAccountBlock } from "./resolve-account-block";
 import { requireActiveAccount } from "./require-active-account";
 import { authProfileSchema } from "./auth-profile.validator";
 import passwordResetRoutes from "../../modules/user/password-reset.routes";
+import { activityLogService } from "../../modules/activity-log/activity-log.service";
+import { requestInfoOf } from "../../modules/activity-log/activity-log.request-context";
 
 export async function resolveOrgAndBranchForUser(
   user: {
@@ -107,12 +109,15 @@ export async function loginHandler(req: Request, res: Response): Promise<void> {
 
     const foundUser = await authStorage.getUserByEmail(email);
     if (!foundUser || !foundUser.password) {
+      // Activity log: unknown email (org null, masked address) or an account with no password. Fire-and-forget.
+      void activityLogService.recordFailedSignIn(email, requestInfoOf(req), foundUser?.id ?? null);
       res.status(401).json({ message: "Invalid email or password" });
       return;
     }
 
     const valid = await bcrypt.compare(password, foundUser.password);
     if (!valid) {
+      void activityLogService.recordFailedSignIn(email, requestInfoOf(req), foundUser.id);
       res.status(401).json({ message: "Invalid email or password" });
       return;
     }
@@ -150,6 +155,10 @@ export async function loginHandler(req: Request, res: Response): Promise<void> {
         return;
       }
       const ctx = preCtx ?? (await resolveOrgAndBranchForUser(foundUser, req.session));
+      activityLogService.record(
+        { orgId: ctx.orgId, userId: foundUser.id, ...requestInfoOf(req) },
+        { action: "auth.sign_in", entityType: "user", entityId: foundUser.id, entityLabel: foundUser.name, summary: "Signed in" },
+      );
       res.json({ ...sanitizeUser(foundUser), ...ctx });
     });
   } catch (error) {

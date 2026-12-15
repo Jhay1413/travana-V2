@@ -4,6 +4,7 @@ import { geoInferenceAiService, type InferredGeo } from './geo-inference.ai.serv
 import { tourOperatorLinkService } from '../tour-operator/tour-operator-link.service';
 import { findSeedCommission } from '@shared/tour-operator-seed';
 import { resolveCountryName, type ResolvedCountry } from './country-catalogue';
+import { recordCatalogueCreates } from '../../settings/catalogue-history/catalogue-history.record';
 
 interface CruiseItineraryDayInput {
   day?: number | string;
@@ -81,6 +82,9 @@ export const jsonMapperService = {
   // else that calls this has to change; without an orgId no link is made.
   async mapJsonToIds(input: JsonMappingInput, orgId?: string | null, userId?: string | null, canWrite = false) {
     const warnings: string[] = [];
+    // Rows this call creates in the shared catalogue get their history line + created-by stamps.
+    const actor = { userId: userId ?? null, orgId: orgId || null };
+    const recordCreate = (slug: string, id: string) => recordCatalogueCreates(slug, [id], actor);
     let countryId = '';
     let destinationId = '';
     let resortId = '';
@@ -151,7 +155,7 @@ export const jsonMapperService = {
       if (!p) {
         p = (async () => {
           let b = await jsonMapperRepository.findBoardBasisByType(name!);
-          if (!b) { b = await jsonMapperRepository.createBoardBasis(name!.trim()); warnings.push(`Created new board basis: "${name}"`); }
+          if (!b) { b = await jsonMapperRepository.createBoardBasis(name!.trim()); recordCreate('board-basis', b.id); warnings.push(`Created new board basis: "${name}"`); }
           return b.id;
         })();
         boardCache.set(key, p);
@@ -167,7 +171,7 @@ export const jsonMapperService = {
       if (!p) {
         p = (async () => {
           let r = await jsonMapperRepository.findRoomTypeByName(name!);
-          if (!r) { r = await jsonMapperRepository.createRoomType(name!.trim()); warnings.push(`Created new room type: "${name}"`); }
+          if (!r) { r = await jsonMapperRepository.createRoomType(name!.trim()); recordCreate('room-types', r.id); warnings.push(`Created new room type: "${name}"`); }
           return r.id;
         })();
         roomCache.set(key, p);
@@ -187,6 +191,7 @@ export const jsonMapperService = {
           if (rec) return rec.id;
           // Not found → create it (both columns are NOT NULL, so fall back name↔code).
           const created = await jsonMapperRepository.createAirport(code?.trim() || lookup, name?.trim() || code?.trim() || lookup);
+          recordCreate('airports', created.id);
           warnings.push(`Created new airport: "${name?.trim() || lookup}"`);
           return created.id;
         })();
@@ -235,6 +240,7 @@ export const jsonMapperService = {
             return found;
           }
           const created = await jsonMapperRepository.createCountry(key);
+          recordCreate('countries', created.id);
           warnings.push(`Created new country: "${key}"${tagText}`);
           return created;
         })();
@@ -315,14 +321,14 @@ export const jsonMapperService = {
           if (destination && cId) {
             let d = await jsonMapperRepository.findDestinationByName(destination, cId);
             if (d) { if (destinationInferred) warnings.push(`Matched existing destination: "${destination}"${tag(true)}`); }
-            else { d = await jsonMapperRepository.createDestination(destination, cId); warnings.push(`Created new destination: "${destination}"${tag(destinationInferred)}`); }
+            else { d = await jsonMapperRepository.createDestination(destination, cId); recordCreate('destinations', d.id); warnings.push(`Created new destination: "${destination}"${tag(destinationInferred)}`); }
             dId = d.id;
           } else if (destination) { warnings.push('Cannot create destination without country'); }
 
           if (resort && dId) {
             let r = await jsonMapperRepository.findResortByName(resort, dId);
             if (r) { if (resortInferred) warnings.push(`Matched existing resort: "${resort}"${tag(true)}`); }
-            else { r = await jsonMapperRepository.createResort(resort, dId); warnings.push(`Created new resort: "${resort}"${tag(resortInferred)}`); }
+            else { r = await jsonMapperRepository.createResort(resort, dId); recordCreate('resorts', r.id); warnings.push(`Created new resort: "${resort}"${tag(resortInferred)}`); }
             rId = r.id;
           } else if (resort) { warnings.push('Cannot create resort without destination'); }
 
@@ -338,6 +344,7 @@ export const jsonMapperService = {
             } else {
               const na = await jsonMapperRepository.createAccommodation(accName, rId);
               aId = na.id;
+              recordCreate('accommodation-list', na.id);
               warnings.push(`Created new accommodation: "${accName}"${resortInferred ? ' (in an inferred resort)' : ''}`);
             }
           } else { warnings.push('Cannot create accommodation without resort'); }
@@ -422,7 +429,7 @@ export const jsonMapperService = {
       let parkRecord = await jsonMapperRepository.findParkByName(input.parkName);
       if (!parkRecord && input.parkCode) parkRecord = await jsonMapperRepository.findParkByCode(input.parkCode);
       if (parkRecord) { parkId = parkRecord.id; }
-      else { parkRecord = await jsonMapperRepository.createPark(input.parkName, input.parkCode || undefined); parkId = parkRecord.id; warnings.push(`Created new park: "${input.parkName}"`); }
+      else { parkRecord = await jsonMapperRepository.createPark(input.parkName, input.parkCode || undefined); parkId = parkRecord.id; recordCreate('parks', parkRecord.id); warnings.push(`Created new park: "${input.parkName}"`); }
     }
 
     if (!lodgeId && input.lodgeName) {
@@ -437,6 +444,7 @@ export const jsonMapperService = {
     if (!lodgeId && parkId && (input.lodgeCode || input.lodgeName)) {
       const newLodge = await jsonMapperRepository.createLodge(parkId, input.lodgeCode, input.lodgeName);
       lodgeId = newLodge.id;
+      recordCreate('lodges', newLodge.id);
       warnings.push(`Created new lodge: "${input.lodgeName || input.lodgeCode}"`);
     }
 
@@ -448,12 +456,12 @@ export const jsonMapperService = {
 
     if (input.cruiseLine) {
       let line = await cruiseSettingsRepository.findLineByName(input.cruiseLine);
-      if (!line) { line = await cruiseSettingsRepository.createLine({ name: input.cruiseLine.trim() }); warnings.push(`Created new cruise line: "${input.cruiseLine}"`); }
+      if (!line) { line = await cruiseSettingsRepository.createLine({ name: input.cruiseLine.trim() }); recordCreate('cruise-lines', line.id); warnings.push(`Created new cruise line: "${input.cruiseLine}"`); }
       cruiseLineId = line.id;
 
       if (input.shipName && cruiseLineId) {
         let ship = await cruiseSettingsRepository.findShipByName(input.shipName, cruiseLineId);
-        if (!ship) { ship = await cruiseSettingsRepository.createShip({ name: input.shipName.trim(), cruise_line_id: cruiseLineId }); warnings.push(`Created new ship: "${input.shipName}"`); }
+        if (!ship) { ship = await cruiseSettingsRepository.createShip({ name: input.shipName.trim(), cruise_line_id: cruiseLineId }); recordCreate('cruise-ships', ship.id); warnings.push(`Created new ship: "${input.shipName}"`); }
         shipId = ship.id;
 
         if (input.cruiseDate && shipId) {
@@ -466,6 +474,7 @@ export const jsonMapperService = {
               departure_port: input.embarkation?.trim() || 'Unknown',
               itenary: input.cruiseTitle?.trim() || null,
             });
+            recordCreate('cruise-itineraries', itin.id);
             warnings.push(`Created new cruise voyage: "${input.shipName} – ${input.cruiseDate}"`);
           }
           cruiseItineraryId = itin.id;
@@ -476,7 +485,10 @@ export const jsonMapperService = {
               const dayNo = Number(day?.day);
               if (!Number.isFinite(dayNo)) continue;
               const existingDay = await cruiseSettingsRepository.findVoyageByDay(cruiseItineraryId, dayNo);
-              if (!existingDay) await cruiseSettingsRepository.createVoyage(cruiseItineraryId, dayNo, day?.description || '', day?.subDescription || '');
+              if (!existingDay) {
+                const voyage = await cruiseSettingsRepository.createVoyage(cruiseItineraryId, dayNo, day?.description || '', day?.subDescription || '');
+                recordCreate('cruise-voyages', voyage.id);
+              }
             }
           }
         }

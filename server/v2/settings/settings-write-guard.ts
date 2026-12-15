@@ -5,9 +5,15 @@ import type { OrgRole } from '../utils/scope';
 export const ADMIN_ROLES: OrgRole[] = ['org_admin', 'platform_admin'];
 
 /**
+ * The shared catalogue (hotels, resorts, airports...) belongs to every agency, so only the Super Admin
+ * may edit or delete it. An impersonating platform admin is an agency owner for the request and is refused too.
+ */
+export const CATALOGUE_ADMIN_ROLES: OrgRole[] = ['platform_admin'];
+
+/**
  * Everyday screens (quote, booking and enquiry forms) quick-add a missing
  * destination, resort, accommodation etc. These exact writes stay open to the
- * staff who use those forms; everything else needs an admin role.
+ * staff who use those forms; everything else needs the platform admin role.
  */
 export const EVERYDAY_WRITER_ROLES: OrgRole[] = ['org_admin', 'platform_admin', 'branch_manager', 'agent', 'homeworker'];
 
@@ -37,7 +43,7 @@ export function settingsWriteGuard(req: Request, res: Response, next: NextFuncti
   }
   const roles = (req.orgRoles && req.orgRoles.length > 0 ? req.orgRoles : [req.orgRole ?? '']) as OrgRole[];
   const everyday = EVERYDAY_WRITES.some((w) => w.methods.includes(req.method) && w.path.test(req.path));
-  const allowed = everyday ? EVERYDAY_WRITER_ROLES : ADMIN_ROLES;
+  const allowed = everyday ? EVERYDAY_WRITER_ROLES : CATALOGUE_ADMIN_ROLES;
   if (!roles.some((r) => allowed.includes(r))) {
     res.status(403).json({ message: 'You do not have permission to perform this action' });
     return;

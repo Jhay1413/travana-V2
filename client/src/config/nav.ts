@@ -2,8 +2,6 @@ import {
   Activity,
   Anchor,
   BedDouble,
-  BookOpen,
-  Bot,
   Briefcase,
   Building2,
   CircleDollarSign,
@@ -12,12 +10,12 @@ import {
   Contact,
   CopyCheck,
   Database,
-  FileText,
   Forward,
   Gauge,
   Globe,
   Handshake,
   HeartHandshake,
+  History,
   Hotel,
   Inbox,
   Kanban,
@@ -40,6 +38,7 @@ import {
   Shield,
   Ship,
   Sparkles,
+  Sunrise,
   Tag,
   Target,
   Tent,
@@ -126,9 +125,9 @@ const BRANCH_MANAGER_NAV: NavConfig = [
 
 // Platform-wide reference data (global catalog shared across all agencies),
 // grouped under one "Data Management" dropdown. Each link renders the generic
-// lookup CRUD page (/settings/:tableSlug). Shared by platform_admin and
-// org_admin navs so both stay in sync, except the tour operator catalogue,
-// which only platform admins curate (org admins use /agency/tour-operators).
+// lookup CRUD page (/settings/:tableSlug). Super Admin (platform_admin) only:
+// agency owners and staff add entries from the forms instead. Agencies use
+// /agency/tour-operators for their own operator list.
 const PLATFORM_DATA_MANAGEMENT_SECTION: NavSection = {
   id: "data-management",
   label: "Data Management",
@@ -192,21 +191,12 @@ const PLATFORM_DATA_MANAGEMENT_SECTION: NavSection = {
   ],
 };
 
-function withoutPath(entry: NavItem | NavSection, path: string): Array<NavItem | NavSection> {
-  if (isNavItem(entry)) return entry.path === path ? [] : [entry];
-  return [{ ...entry, items: entry.items.flatMap((child) => withoutPath(child, path)) }];
-}
-
-const DATA_MANAGEMENT_SECTION: NavSection = {
-  ...PLATFORM_DATA_MANAGEMENT_SECTION,
-  items: PLATFORM_DATA_MANAGEMENT_SECTION.items.flatMap((entry) => withoutPath(entry, "/settings/tour-operators")),
-};
-
-// The seven everyday pages sit on top; every other admin page is grouped under "Settings".
+// The eight everyday pages (Daily Brief first) sit on top; every other admin page is grouped under "Settings".
 const ORG_ADMIN_NAV: NavConfig = [
   {
     id: "overview",
     items: [
+      { path: "/agency/daily-brief", label: "Daily Brief", icon: Sunrise },
       { path: "/agency/overview", label: "Home", icon: LayoutGrid },
       { path: "/pipeline", label: "Pipeline", icon: Kanban },
       { path: "/trip-explorer", label: "Trip Explorer", icon: Compass },
@@ -258,23 +248,11 @@ const ORG_ADMIN_NAV: NavConfig = [
         label: "General",
         icon: Settings2,
         items: [
-          { path: "/agency/templates", label: "Templates", icon: FileText },
           { path: "/agency/texts", label: "Texts", icon: Type },
-          { path: "/agency/supplier-scrapers", label: "Supplier Scrapers", icon: Link2 },
           { path: "/settings/client-duplicates", label: "Duplicate Clients", icon: CopyCheck },
           { path: "/agency/audit", label: "Audit Log", icon: Activity },
         ],
       },
-      {
-        id: "ai-assistant",
-        label: "AI Assistant",
-        icon: Bot,
-        items: [
-          { path: "/settings/bot", label: "Bot Settings", icon: Bot },
-          { path: "/settings/knowledge-base", label: "Knowledge Base", icon: BookOpen },
-        ],
-      },
-      DATA_MANAGEMENT_SECTION,
       { path: "/tools", label: "Tools", icon: Wrench },
     ],
   },
@@ -290,6 +268,8 @@ const PLATFORM_ADMIN_NAV: NavConfig = [
       { path: "/platform-admin/usage", label: "AI + Usage", icon: Gauge },
       { path: "/settings/client-duplicates", label: "Duplicate Clients", icon: CopyCheck },
       { path: "/platform-admin/audit-log", label: "Audit Log", icon: Activity },
+      { path: "/platform-admin/supplier-scrapers", label: "Supplier Scrapers", icon: Link2 },
+      { path: "/platform-admin/catalogue-changes", label: "Catalogue Changes", icon: History },
     ],
   },
   PLATFORM_DATA_MANAGEMENT_SECTION,

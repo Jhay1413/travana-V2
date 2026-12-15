@@ -25,6 +25,7 @@ import notificationRoutes from '../modules/notification/notification.routes';
 import dashboardRoutes from '../modules/dashboard/dashboard.routes';
 import branchOverviewRoutes from '../modules/branch-overview/branch-overview.routes';
 import organizationOverviewRoutes from '../modules/organization-overview/organization-overview.routes';
+import dailyBriefRoutes from '../modules/daily-brief/daily-brief.routes';
 import reportsRoutes from '../modules/reports/reports.routes';
 import favoriteRoutes from '../modules/favorite/favorite.routes';
 import taskRoutes from '../modules/task/task.routes';
@@ -100,12 +101,17 @@ import trainingRoutes from '../modules/training/training.routes';
 import internalChatRoutes from '../modules/internal-chat/internal-chat.routes';
 import realtimeRoutes from '../realtime/realtime.routes';
 import usageRoutes from '../modules/usage/usage.routes';
+import activityLogRoutes from '../modules/activity-log/activity-log.routes';
+import { activityRequestContext } from '../modules/activity-log/activity-log.request-context';
 
 const router = Router();
 // restrictReferralAgent is default-deny for referral agents (Affiliate Hub only), see referral-gate.ts.
 const auth = [isAuthenticated, orgBranchScope, restrictReferralAgent] as const;
 // Homeworkers get everything an agent can, except social posting and the inbox.
 const noHomeworker = denyOrgRole(['homeworker']);
+
+// Gives services the caller's IP and browser for the activity log without passing the request down.
+router.use(activityRequestContext);
 
 router.use('/files',              fileRoutes);
 router.use('/onboarding',         onboardingRoutes);
@@ -135,6 +141,7 @@ router.use('/notifications',      ...auth, notificationRoutes);
 router.use('/dashboard',          ...auth, dashboardRoutes);
 router.use('/branch-overview',    ...auth, branchOverviewRoutes);
 router.use('/organization-overview', ...auth, organizationOverviewRoutes);
+router.use('/daily-brief',        ...auth, dailyBriefRoutes);
 router.use('/reports',            ...auth, reportsRoutes);
 router.use('/favorites',          ...auth, favoriteRoutes);
 router.use('/tasks',              ...auth, taskRoutes);
@@ -210,6 +217,8 @@ router.use('/training',           ...auth, trainingRoutes);
 router.use('/internal-chat',      ...auth, internalChatRoutes);
 router.use('/realtime',           ...auth, realtimeRoutes);
 router.use('/usage',              ...auth, usageRoutes);
+// Per-agency audit log: agency owners (own agency) and platform admins (all); the router itself refuses everyone else.
+router.use('/activity-log',       ...auth, activityLogRoutes);
 
 // v2 error handler — must be LAST so it catches errors from every v2 route above.
 // Without this, v2 errors bubble to the global v1 errorHandler, whose `instanceof

@@ -22,7 +22,7 @@ import {
   type SupplierScraper,
 } from "@/features/supplier-scraper";
 
-export default function AgencySupplierScrapersPage() {
+export default function PlatformAdminSupplierScrapersPage() {
   const { data, isLoading } = useSupplierScrapers();
   const deleteMutation = useDeleteSupplierScraper();
   const { toast } = useToast();

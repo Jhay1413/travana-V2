@@ -26,6 +26,12 @@ import {
   usageOverviewQuerySchema,
   upsertModelPricingSchema,
   setSocialAccountsSchema,
+  orgBotConfigUpdateSchema,
+  orgBotEnableSchema,
+  orgBotModeSchema,
+  orgKnowledgeCreateSchema,
+  orgKnowledgeUpdateSchema,
+  orgKnowledgeEntryParamsSchema,
 } from './platform-admin.validator';
 
 const router = Router();
@@ -84,6 +90,17 @@ router.put(   '/model-pricing/:model',                requirePlatformAdmin, vali
 // Social Posts: which OnlySocials accounts this agency may publish to
 router.get(   '/organizations/:id/social-accounts',   requirePlatformAdmin, validate(orgIdParamSchema),            platformAdminController.getSocialAccounts);
 router.put(   '/organizations/:id/social-accounts',   requirePlatformAdmin, validate(setSocialAccountsSchema),     platformAdminController.setSocialAccounts);
+
+// AI Assistant per agency (bot persona, rules, auto-reply, knowledge base): Super Admin only.
+router.get(   '/organizations/:id/bot-config',                requirePlatformAdmin, validate(orgIdParamSchema),            platformAdminController.getOrgBotConfig);
+router.put(   '/organizations/:id/bot-config',                requirePlatformAdmin, validate(orgBotConfigUpdateSchema),    platformAdminController.updateOrgBotConfig);
+router.post(  '/organizations/:id/bot-config/enable',         requirePlatformAdmin, validate(orgBotEnableSchema),          platformAdminController.enableOrgBot);
+router.post(  '/organizations/:id/bot-config/disable',        requirePlatformAdmin, validate(orgIdParamSchema),            platformAdminController.disableOrgBot);
+router.put(   '/organizations/:id/bot-config/mode',           requirePlatformAdmin, validate(orgBotModeSchema),            platformAdminController.setOrgBotMode);
+router.get(   '/organizations/:id/knowledge-base',            requirePlatformAdmin, validate(orgIdParamSchema),            platformAdminController.listOrgKnowledge);
+router.post(  '/organizations/:id/knowledge-base',            requirePlatformAdmin, validate(orgKnowledgeCreateSchema),    platformAdminController.createOrgKnowledge);
+router.put(   '/organizations/:id/knowledge-base/:entryId',   requirePlatformAdmin, validate(orgKnowledgeUpdateSchema),    platformAdminController.updateOrgKnowledge);
+router.delete('/organizations/:id/knowledge-base/:entryId',   requirePlatformAdmin, validate(orgKnowledgeEntryParamsSchema), platformAdminController.removeOrgKnowledge);
 
 // Audit log
 router.get(   '/audit-log',                    requirePlatformAdmin, validate(auditLogQuerySchema),           platformAdminController.listAudit);

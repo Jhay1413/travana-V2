@@ -4,6 +4,7 @@ import { channelsRepository } from "./channels.repository";
 import { CONNECTABLE_TYPES } from "./channels.types";
 import type { ConnectTokenCreate, DelegateConnectCreate, SsChannel } from "./channels.types";
 import type { EventContext } from "./channels-activity.types";
+import { activityLogService } from "../activity-log/activity-log.service";
 
 // Lower-case and drop types SendSeven cannot connect; 400 if none remain.
 function connectableTypes(input: string[]): string[] {
@@ -67,16 +68,21 @@ export const channelsService = {
     if (opts.reconnectOf && opts.ctx) {
       noteReconnect(opts.reconnectOf, allowed, opts.ctx);
     }
+    activityLogService.recordFromRequest({ action: "settings.integration.change", entityType: "channel", entityId: opts.reconnectOf ?? null, summary: opts.reconnectOf ? "Started reconnecting a channel" : "Started connecting a channel", metadata: { channelTypes: allowed, reconnect: Boolean(opts.reconnectOf) } });
     return result;
   },
   channelHealth: () => channelsRepository.channelHealth(),
-  delegateConnect: async (body: DelegateConnectCreate) =>
-    channelsRepository.delegateConnect({ ...body, channel_types: connectableTypes(body.channel_types) }),
+  delegateConnect: async (body: DelegateConnectCreate) => {
+    const result = await channelsRepository.delegateConnect({ ...body, channel_types: connectableTypes(body.channel_types) });
+    activityLogService.recordFromRequest({ action: "settings.integration.change", entityType: "channel", summary: "Sent a channel connection link to someone else" });
+    return result;
+  },
   deleteChannel: async (id: string, ctx?: EventContext) => {
     // Looked up first (once deleted, SendSeven no longer says what it was called), but never for longer than a few
     // seconds: the delete goes ahead without the lookup, and then no event is written.
     const channel = ctx ? await findChannel(id, DISCONNECT_LOOKUP_TIMEOUT_MS) : undefined;
     const result = await channelsRepository.deleteChannel(id);
+    activityLogService.recordFromRequest({ action: "settings.integration.change", entityType: "channel", entityId: id, entityLabel: channel?.name ?? null, summary: `Disconnected the channel ${channel?.name ?? ""}`.trim(), metadata: { channelType: channel?.channel_type ?? null } });
     if (ctx && channel) {
       await channelsActivityService.record(ctx, { kind: "disconnected", channelType: channel.channel_type, channelId: id, channelName: channel.name ?? null });
     }

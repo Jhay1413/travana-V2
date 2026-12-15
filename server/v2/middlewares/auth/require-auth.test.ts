@@ -18,6 +18,11 @@ vi.mock("../../modules/user-org-roles/user-org-roles.repository", () => ({
   userOrgRolesRepository: { findRolesByUserAndOrg: vi.fn() },
 }));
 
+vi.mock("../../modules/activity-log/activity-log.service", () => ({
+  activityLogService: { record: vi.fn(), recordFailedSignIn: vi.fn().mockResolvedValue(undefined), recordSignOut: vi.fn() },
+}));
+
+import { activityLogService } from "../../modules/activity-log/activity-log.service";
 import { resolveOrgAndBranchForUser, loginHandler, currentUserHandler, updateProfileHandler } from "./require-auth";
 import { authStorage } from "./storage";
 import { branchMemberRepository } from "../../modules/branch-member/branch-member.repository";
@@ -95,6 +100,51 @@ const baseUser = {
 function stubLoginUser(found: Record<string, unknown> | undefined) {
   vi.mocked(authStorage.getUserByEmail).mockResolvedValue(found as never);
 }
+
+describe("loginHandler activity log", () => {
+  it("logs a failed sign-in for an unknown email, with the typed email (the service masks it)", async () => {
+    stubLoginUser(undefined);
+    const { req } = loginReq({ email: " Nobody@Example.com ", password: "x" });
+    const res = mockRes();
+    await loginHandler(req, res as unknown as Response);
+    expect(res.status).toHaveBeenCalledWith(401);
+    expect(activityLogService.recordFailedSignIn).toHaveBeenCalledWith("nobody@example.com", expect.objectContaining({ ipAddress: null }), null);
+    expect(activityLogService.record).not.toHaveBeenCalled();
+  });
+
+  it("logs a failed sign-in for a wrong password", async () => {
+    stubLoginUser(baseUser);
+    const { req } = loginReq({ email: "a@b.com", password: "wrong" });
+    const res = mockRes();
+    await loginHandler(req, res as unknown as Response);
+    expect(res.status).toHaveBeenCalledWith(401);
+    expect(activityLogService.recordFailedSignIn).toHaveBeenCalledWith("a@b.com", expect.anything(), "u1"); // the already-found user id is passed on
+  });
+
+  it("logs a successful sign-in against the user's agency, and never the password", async () => {
+    stubLoginUser(baseUser);
+    vi.mocked(branchMemberRepository.findActiveContextByUserId).mockResolvedValue(undefined as never);
+    vi.mocked(userOrgRolesRepository.findRolesByUserAndOrg).mockResolvedValue(["agent"] as never);
+    const { req } = loginReq({ email: "a@b.com", password: "correct-horse" });
+    const res = { status: vi.fn(), json: vi.fn(), clearCookie: vi.fn() };
+    res.status.mockReturnValue(res);
+    await loginHandler(req, res as unknown as Response);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(activityLogService.record).toHaveBeenCalledTimes(1);
+    const [ctx, entry] = vi.mocked(activityLogService.record).mock.calls[0]!;
+    expect(ctx).toMatchObject({ orgId: "org1", userId: "u1" });
+    expect(entry).toMatchObject({ action: "auth.sign_in", entityId: "u1" });
+    expect(JSON.stringify([ctx, entry])).not.toContain("correct-horse");
+  });
+
+  it("does not log a sign-in that was refused for account standing", async () => {
+    stubLoginUser({ ...baseUser, banned: true });
+    const { req } = loginReq({ email: "a@b.com", password: "correct-horse" });
+    await loginHandler(req, mockRes() as unknown as Response);
+    expect(activityLogService.record).not.toHaveBeenCalled();
+    expect(activityLogService.recordFailedSignIn).not.toHaveBeenCalled();
+  });
+});
 
 describe("loginHandler account standing", () => {
   it("refuses a banned user with 403 ACCOUNT_DEACTIVATED after the password check", async () => {

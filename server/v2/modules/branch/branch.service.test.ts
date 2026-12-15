@@ -15,10 +15,12 @@ vi.mock("../branch-member/branch-member.repository", () => ({
   branchMemberRepository: { findActiveContextByUserId: vi.fn() },
 }));
 vi.mock("../plan/plan.service", () => ({ planService: { assertCanAddBranch: vi.fn() } }));
+vi.mock("../activity-log/activity-log.service", () => ({ activityLogService: { recordFromRequest: vi.fn() } }));
 
 import { branchService } from "./branch.service";
 import { branchRepository } from "./branch.repository";
 import { branchMemberRepository } from "../branch-member/branch-member.repository";
+import { activityLogService } from "../activity-log/activity-log.service";
 import { listBranchesSchema, updateBranchSchema } from "./branch.validator";
 
 const ADMIN = { orgId: "o1", orgRole: "org_admin" as const, orgRoles: ["org_admin" as const], userId: "admin1" };
@@ -195,5 +197,24 @@ describe("branch validators", () => {
     expect(listBranchesSchema.safeParse({ query: { type: "homeworker" } }).success).toBe(true);
     expect(listBranchesSchema.safeParse({ query: {} }).success).toBe(true);
     expect(listBranchesSchema.safeParse({ query: { type: "other" } }).success).toBe(false);
+  });
+});
+
+describe("branchService.create - activity log", () => {
+  beforeEach(() => {
+    vi.mocked(branchRepository.countByOrg).mockResolvedValue(1);
+    vi.mocked(branchRepository.createAtomic).mockResolvedValue({ id: "b9", name: "York" } as never);
+  });
+
+  it("logs the creation for a plain request", async () => {
+    await branchService.create({ name: "York" }, "o1");
+    expect(activityLogService.recordFromRequest).toHaveBeenCalledWith(
+      expect.objectContaining({ action: "settings.branch.create", entityId: "b9" }), { orgId: "o1" },
+    );
+  });
+
+  it("does not log inside a caller's transaction (the caller logs after its commit)", async () => {
+    await branchService.create({ name: "York" }, "o1", {} as never);
+    expect(activityLogService.recordFromRequest).not.toHaveBeenCalled();
   });
 });

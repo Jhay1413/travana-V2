@@ -7,16 +7,18 @@ import { greetingText } from "../lib/greeting";
 import { useNow } from "../state/use-now";
 
 interface PageHeadProps {
-  showBranchSelect: boolean;
   branches: Array<{ id: string; name: string }>;
   selectedBranch: string;
   onBranchChange: (value: string) => void;
-  /** Omit to hide the Export button (no organisation in context). */
-  onExport?: () => void;
-  exporting?: boolean;
 }
 
-export function PageHead({ showBranchSelect, branches, selectedBranch, onBranchChange, onExport, exporting }: PageHeadProps) {
+const BRANCH_BOX = "h-11 w-[190px] rounded-[10px] border border-social-border bg-card px-3 text-[13px] shadow-none";
+
+/**
+ * Header: greeting, then the branch control and the Brief link.
+ * Several branches → a dropdown that scopes every figure; one branch → its name only; none → nothing.
+ */
+export function PageHead({ branches, selectedBranch, onBranchChange }: PageHeadProps) {
   const now = useNow();
   const { data: me } = useCurrentUser();
   return (
@@ -30,13 +32,9 @@ export function PageHead({ showBranchSelect, branches, selectedBranch, onBranchC
         </p>
       </div>
       <div className="flex flex-wrap items-center gap-2.5">
-        {showBranchSelect && (
+        {branches.length > 1 && (
           <Select value={selectedBranch} onValueChange={onBranchChange}>
-            <SelectTrigger
-              className="h-11 w-[190px] rounded-[10px] border-social-border bg-card px-3 text-[13px] shadow-none"
-              data-testid="select-admin-dashboard-branch"
-              aria-label="Branch"
-            >
+            <SelectTrigger className={BRANCH_BOX} data-testid="select-admin-dashboard-branch" aria-label="Branch">
               <SelectValue />
             </SelectTrigger>
             <SelectContent align="end">
@@ -51,23 +49,22 @@ export function PageHead({ showBranchSelect, branches, selectedBranch, onBranchC
             </SelectContent>
           </Select>
         )}
-        {onExport && (
-          <button
-            type="button"
-            onClick={onExport}
-            disabled={exporting}
-            className="h-11 rounded-[10px] border border-social-border bg-card px-[18px] text-[13px] font-semibold disabled:opacity-60 xl:text-[14px]"
-            data-testid="button-admin-export"
+        {branches.length === 1 && (
+          <div
+            className={`${BRANCH_BOX} flex items-center truncate`}
+            data-testid="text-admin-dashboard-branch"
+            aria-label="Branch"
+            title={branches[0].name}
           >
-            Export
-          </button>
+            {branches[0].name}
+          </div>
         )}
         <Link
-          href="/pipeline"
+          href="/agency/daily-brief"
           className="inline-flex h-11 items-center justify-center rounded-[10px] bg-social-orange px-[18px] text-[13px] font-semibold text-admin-on-accent transition hover:bg-social-orange/90 xl:text-[14px]"
-          data-testid="link-admin-add-booking"
+          data-testid="link-admin-brief"
         >
-          Add booking
+          Brief
         </Link>
       </div>
     </div>

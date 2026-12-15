@@ -554,6 +554,13 @@
       "when": 1796986635172,
       "tag": "0078_lowly_eternity",
       "breakpoints": true
+    },
+    {
+      "idx": 79,
+      "version": "7",
+      "when": 1797324901855,
+      "tag": "0079_fat_devos",
+      "breakpoints": true
     }
   ]
 }

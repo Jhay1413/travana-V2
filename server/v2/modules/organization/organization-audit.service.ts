@@ -1,5 +1,7 @@
 import type { RequestActor } from '../../utils/request-actor';
 import { platformAdminAuditRepository, type OrgAuditHistoryRow } from '../platform-admin/platform-admin-audit.repository';
+import { activityActionLabel } from '@shared/activity-log/activity-log.contract';
+import { activityLogService, maskEmail } from '../activity-log/activity-log.service';
 
 export type OrgAuditAction =
   | 'member.role.change'
@@ -53,6 +55,18 @@ export const organizationAuditService = {
     } catch (err) {
       console.error('[organization-audit] audit write failed:', err);
     }
+    // Activity log mirror (the agency's own audit page). Fire-and-forget; a typed email is masked, never stored whole.
+    const { email, ...rest } = entry.metadata ?? {};
+    activityLogService.record(
+      { orgId: entry.orgId || null, userId: entry.actor.userId, impersonating: entry.actor.impersonating, ipAddress: entry.actor.ipAddress, userAgent: entry.actor.userAgent },
+      {
+        action: entry.action,
+        entityType: entry.targetUserId ? 'user' : null,
+        entityId: entry.targetUserId ?? null,
+        summary: activityActionLabel(entry.action),
+        metadata: typeof email === 'string' ? { ...rest, email: maskEmail(email) } : rest,
+      },
+    );
   },
 
   /** Newest-first target-related audit rows (action `targets.*`) for one organisation. */

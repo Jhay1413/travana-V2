@@ -28,6 +28,7 @@ import {
   type MonthlyTotalsRaw,
   type OperatorCommissionRaw,
 } from "./forwards.types";
+import { activityLogService } from "../activity-log/activity-log.service";
 
 export const DEFAULT_UPCOMING_DAYS = 14;
 
@@ -321,6 +322,7 @@ export const forwardsService = {
 
   async exportCsv(scope: Scope, now: Date = new Date()): Promise<{ csv: string; filename: string }> {
     const overview = await forwardsService.getOverview(scope, now);
+    activityLogService.recordEntity(scope, "export.csv", { type: "forwards" }, { summary: "Exported Forwards to CSV" });
     return { csv: buildForwardsCsv(overview), filename: `forwards-${londonToday(now)}.csv` };
   },
 };

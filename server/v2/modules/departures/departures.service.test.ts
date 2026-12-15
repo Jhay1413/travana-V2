@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 vi.mock("./departures.repository", () => ({
   departuresRepository: {
     listRows: vi.fn(),
+    listBriefRows: vi.fn(),
     listBalanceCandidates: vi.fn(),
     findTicketsPage: vi.fn(),
     findBalancesPage: vi.fn(),
@@ -482,5 +483,43 @@ describe("list limit", () => {
     vi.mocked(repo.listRows).mockResolvedValue([]);
     await departuresService.list(admin, undefined, undefined, NOW);
     expect(vi.mocked(repo.listRows).mock.calls[0][0]).not.toHaveProperty("limit");
+  });
+});
+
+describe("departuresService.briefRows (the Daily Brief's bounded read)", () => {
+  beforeEach(() => {
+    vi.mocked(repo.listBriefRows).mockResolvedValue([raw()]);
+    vi.mocked(bookingChecklistSync.syncMany).mockResolvedValue(0);
+  });
+
+  it("asks only for today up to today + days, plus balances due by the given date, never an open-ended list", async () => {
+    const out = await departuresService.briefRows(admin, { days: 7, balanceDueByYmd: "2026-10-25" }, new Date("2026-10-20T10:00:00Z"));
+    expect(repo.listBriefRows).toHaveBeenCalledWith({ orgId: "o1", branchId: null, fromYmd: "2026-10-20", toExclYmd: "2026-10-28", balanceDueByYmd: "2026-10-25" });
+    expect(repo.listRows).not.toHaveBeenCalled();
+    expect(out).toHaveLength(1);
+  });
+
+  it("narrows to one shop, and refuses a shop of another agency", async () => {
+    await departuresService.briefRows(admin, { days: 7, balanceDueByYmd: "2026-10-25" }, NOW, "b9");
+    expect(branchService.assertBranchInOrg).toHaveBeenCalledWith("b9", "o1");
+    expect(repo.listBriefRows).toHaveBeenCalledWith(expect.objectContaining({ branchId: "b9" }));
+  });
+
+  it("syncs the derived ticks at most once per agency per 10 minutes, not on every call", async () => {
+    const later = (min: number) => new Date(Date.UTC(2027, 0, 1, 10, min));
+    const scope = { ...(admin as object), orgId: "o-sync" } as never;
+    await departuresService.briefRows(scope, { days: 7, balanceDueByYmd: "2027-01-03" }, later(0));
+    await departuresService.briefRows(scope, { days: 7, balanceDueByYmd: "2027-01-03" }, later(1));
+    await departuresService.briefRows(scope, { days: 7, balanceDueByYmd: "2027-01-03" }, later(9));
+    expect(bookingChecklistSync.syncMany).toHaveBeenCalledTimes(1);
+    expect(bookingChecklistSync.syncMany).toHaveBeenCalledWith(["bk1"]);
+    await departuresService.briefRows(scope, { days: 7, balanceDueByYmd: "2027-01-03" }, later(11));
+    expect(bookingChecklistSync.syncMany).toHaveBeenCalledTimes(2);
+  });
+
+  it("reads again after a sync only when it changed something", async () => {
+    vi.mocked(bookingChecklistSync.syncMany).mockResolvedValue(2);
+    await departuresService.briefRows({ ...(admin as object), orgId: "o-changed" } as never, { days: 7, balanceDueByYmd: "2027-02-03" }, new Date("2027-02-01T10:00:00Z"));
+    expect(repo.listBriefRows).toHaveBeenCalledTimes(2);
   });
 });

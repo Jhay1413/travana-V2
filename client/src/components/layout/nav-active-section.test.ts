@@ -15,8 +15,12 @@ describe("opening the menu for a deep link", () => {
     expect(openFor(admin, "/agency/forwards").sort()).toEqual(["sales", "settings"]);
   });
 
-  it("opens Settings, Data Management and Destinations for Airports", () => {
-    expect(openFor(admin, "/settings/airports").sort()).toEqual(["catalog-destinations", "data-management", "settings"]);
+  it("opens Data Management and Destinations for Airports in the Super Admin menu", () => {
+    expect(openFor(sectionsFor("platform_admin"), "/settings/airports").sort()).toEqual(["catalog-destinations", "data-management"]);
+  });
+
+  it("opens nothing for Airports in the agency owner menu (Data Management moved to the Super Admin)", () => {
+    expect(openFor(admin, "/settings/airports")).toEqual([]);
   });
 
   it("opens only Settings for a page that sits directly in it", () => {
@@ -31,7 +35,7 @@ describe("opening the menu for a deep link", () => {
 
   it("works the same inside a multi-role menu", () => {
     const multi = getNavForRoles(["org_admin", "agent"]);
-    for (const path of ["/agency/forwards", "/settings/airports"]) {
+    for (const path of ["/agency/forwards", "/agency/audit"]) {
       const open = openFor(multi, path);
       const all = multi.flatMap((s) => collectIds(s));
       expect(open.length).toBeGreaterThan(0);
@@ -42,9 +46,10 @@ describe("opening the menu for a deep link", () => {
   it("a sub-section's parent chain never includes siblings", () => {
     const parents = buildSectionParentMap(admin);
     expect(parents.get("sales")).toBe("settings");
-    expect(parents.get("catalog-destinations")).toBe("data-management");
-    expect(parents.get("data-management")).toBe("settings");
     expect(parents.get("settings")).toBeNull();
+    const platformParents = buildSectionParentMap(sectionsFor("platform_admin"));
+    expect(platformParents.get("catalog-destinations")).toBe("data-management");
+    expect(platformParents.get("data-management")).toBeNull();
   });
 });
 

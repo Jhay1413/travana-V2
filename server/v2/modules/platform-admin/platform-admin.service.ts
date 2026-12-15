@@ -6,6 +6,7 @@ import { platformAdminRepository, type ListUsersFilters } from './platform-admin
 import { userAccessService } from '../user/user-access.service';
 import { organizationSeatService } from '../organization/organization-seat.service';
 import { planRepository } from '../plan/plan.repository';
+import { activityLogService } from '../activity-log/activity-log.service';
 import {
   platformAdminAuditRepository,
   type AuditFilters,
@@ -193,6 +194,11 @@ export const platformAdminService = {
       targetOrgId: orgId,
       metadata: { orgName: org.name },
     });
+    // Activity log mirror: the agency sees when Super Admin opened it.
+    activityLogService.record(
+      { orgId, userId: actor.userId, impersonating: true, ipAddress: actor.ipAddress, userAgent: actor.userAgent },
+      { action: 'auth.impersonate_start', entityType: 'organization', entityId: orgId, entityLabel: org.name, summary: 'Super Admin opened the agency' },
+    );
     return org;
   },
 
@@ -203,6 +209,12 @@ export const platformAdminService = {
       targetOrgId: orgId ?? undefined,
       metadata: {},
     });
+    if (orgId) {
+      activityLogService.record(
+        { orgId, userId: actor.userId, impersonating: true, ipAddress: actor.ipAddress, userAgent: actor.userAgent },
+        { action: 'auth.impersonate_stop', entityType: 'organization', entityId: orgId, summary: 'Super Admin left the agency' },
+      );
+    }
   },
 
   async listAuditLog(filters: AuditFilters) {

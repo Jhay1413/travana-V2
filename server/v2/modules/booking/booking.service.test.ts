@@ -93,6 +93,7 @@ vi.mock("../wallet/wallet.service", () => ({
   walletService: { applyBookingCredit: vi.fn(), adjustBookingCredit: vi.fn() },
 }));
 vi.mock("../sms/sms.service", () => ({ fireAutoTriggerForClient: vi.fn() }));
+vi.mock("../../settings/catalogue-history/catalogue-history.record", () => ({ recordCatalogueCreates: vi.fn() }));
 vi.mock("../quote/quote-price-per-person.service", () => ({ refreshBookingPricePerPerson: vi.fn(), refreshQuotePricePerPerson: vi.fn() }));
 
 import { bookingService } from "./booking.service";
@@ -100,6 +101,7 @@ import { bookingRepository } from "./booking.repository";
 import { newQuoteRepository } from "../quote/quote.repository";
 import { quoteImageRepository } from "../quote/quote-image.repository";
 import { transactionRepository } from "../transaction/transaction.repository";
+import { activityLogService } from "../activity-log/activity-log.service";
 import { neonClientRepository } from "../neon-client/neon-client.repository";
 import { referralService } from "../referral/referral.service";
 import { walletService } from "../wallet/wallet.service";
@@ -927,5 +929,23 @@ describe("bookingService.updateBooking - hidden sections (null = delete, absent 
     vi.mocked(bookingChecklistSync.syncBooking).mockClear();
     await bookingService.updateBooking("b1", { title: "Crete" } as never, TRUSTED);
     expect(bookingChecklistSync.syncBooking).not.toHaveBeenCalled();
+  });
+});
+
+describe("bookingService.updateBooking — deal.lost log", () => {
+  it("logs deal.lost when a booking moves into LOST, and not when it was already LOST or another field changes", async () => {
+    const record = vi.spyOn(activityLogService, "recordEntity").mockImplementation(() => undefined);
+    vi.mocked(bookingRepository.update).mockResolvedValue({ id: "b1", transaction_id: "t1" } as never);
+
+    vi.mocked(bookingRepository.findById).mockResolvedValue({ id: "b1", booking_status: "BOOKED" } as never);
+    await bookingService.updateBooking("b1", { booking_status: "LOST" } as never, TRUSTED);
+    expect(record).toHaveBeenCalledWith(TRUSTED, "deal.lost", { type: "deal", id: "t1" }, expect.anything());
+
+    record.mockClear();
+    vi.mocked(bookingRepository.findById).mockResolvedValue({ id: "b1", booking_status: "LOST" } as never);
+    await bookingService.updateBooking("b1", { booking_status: "LOST" } as never, TRUSTED);
+    await bookingService.updateBooking("b1", { title: "Renamed" } as never, TRUSTED);
+    expect(record.mock.calls.some((c) => c[1] === "deal.lost")).toBe(false);
+    record.mockRestore();
   });
 });

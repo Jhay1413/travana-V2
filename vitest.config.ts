@@ -13,6 +13,8 @@ export default defineConfig({
     include: ["server/**/*.test.ts", "shared/**/*.test.ts", "client/**/*.test.ts", "scripts/**/*.test.ts", "e2e/**/*.test.ts"],
     // Integration tests need a live Postgres — run them via `npm run test:integration`.
     exclude: ["**/node_modules/**", "**/*.integration.test.ts"],
+    // Keeps the activity log (called fire-and-forget by many services) away from any database in unit tests.
+    setupFiles: ["./server/v2/test/unit-setup.ts"],
   },
   resolve: {
     alias: {
