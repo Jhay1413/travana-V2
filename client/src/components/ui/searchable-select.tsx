@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { Check, ChevronsUpDown, Plus, Search } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useCatalogueAddAllowed } from "@/components/ui/catalogue-add-context";
 import { Button } from "@/components/ui/button";
 import { useFixedDropdownPosition } from "@/hooks/use-fixed-dropdown-position";
 import { useCloseOnOutsideOrEscape } from "@/hooks/use-close-on-outside-or-escape";
@@ -79,6 +80,7 @@ export function SearchableSelect({
   disabled,
   selectedFirst = false,
 }: SearchableSelectProps) {
+  const canAddNew = useCatalogueAddAllowed();
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
   const [highlightedIndex, setHighlightedIndex] = useState(0);
@@ -269,7 +271,7 @@ export function SearchableSelect({
               ))
             )}
           </div>
-          {onAddNew && (
+          {onAddNew && canAddNew && (
             <div className="border-t border-black/10 p-1 dark:border-white/10">
               <button
                 type="button"

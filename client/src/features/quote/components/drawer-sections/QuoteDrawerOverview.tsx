@@ -19,7 +19,8 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import type { TypeSwitchWarning } from "@/features/quote/lib/holiday-kind-rules";
-import { usePackageTypes, useTourOperators } from "@/hooks/queries";
+import { usePackageTypes } from "@/hooks/queries";
+import { useQuoteFormSources } from "@/features/quote/lib/form-sources";
 import { findOperator, operatorSelectOptions, OperatorRateHint, useOperatorNames } from "@/features/tour-operator";
 import { fmControlClass, fmInputClass, fmLabelClass } from "@/features/quote/components/fm-classes";
 import { commissionForOperator, operatorCommissionPct } from "@/features/quote/lib/pricing";
@@ -37,6 +38,8 @@ interface QuoteDrawerOverviewProps {
    * to switch straight away. Cancel keeps the old type; the data is only removed when the form is saved.
    */
   typeSwitchWarning?: (nextPackageTypeId: string) => TypeSwitchWarning | null;
+  /** The deal finder form has no lead source (it belongs to an agency's customer). */
+  showLeadSource?: boolean;
 }
 
 /**
@@ -44,9 +47,10 @@ interface QuoteDrawerOverviewProps {
  * then Holiday Type / Tour Operator / Lead Source in one row. Shared by the
  * quote and booking forms — both carry these fields under the same names.
  */
-export function QuoteDrawerOverview({ titleLabel = "Quote title", showQuoteLink = true, typeSwitchWarning }: QuoteDrawerOverviewProps) {
+export function QuoteDrawerOverview({ titleLabel = "Quote title", showQuoteLink = true, typeSwitchWarning, showLeadSource = true }: QuoteDrawerOverviewProps) {
   const { control, setValue, getValues } = useFormContext<SharedHolidayFormValues>();
   const { data: packageTypesData } = usePackageTypes();
+  const { useTourOperators } = useQuoteFormSources();
   const { data: tourOperatorsData } = useTourOperators();
   const operatorNames = useOperatorNames();
   const [pendingSwitch, setPendingSwitch] = useState<{ nextId: string; warning: TypeSwitchWarning } | null>(null);
@@ -146,6 +150,7 @@ export function QuoteDrawerOverview({ titleLabel = "Quote title", showQuoteLink 
             </FormItem>
           )}
         />
+        {showLeadSource && (
         <FormField
           control={control}
           name="leadSource"
@@ -168,6 +173,7 @@ export function QuoteDrawerOverview({ titleLabel = "Quote title", showQuoteLink 
             </FormItem>
           )}
         />
+        )}
       {showQuoteLink && <QuoteLinkField />}
     </div>
     <AlertDialog open={pendingSwitch !== null} onOpenChange={(o) => { if (!o) setPendingSwitch(null); }}>

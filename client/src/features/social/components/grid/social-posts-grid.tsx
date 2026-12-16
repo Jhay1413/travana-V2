@@ -7,6 +7,7 @@ import type { EnrichedQuote } from "@/features/quote/types";
 import { usePostActions } from "@/features/social/api/use-post-actions";
 import { useGeneralPostsInfinite, useGeneralPostStatusCounts } from "@/features/social/api/use-social-post-queries";
 import { buildBoardItems, mergeStatusCounts } from "@/features/social/lib/general-post";
+import { parseScheduleDeepLink, withoutScheduleParam } from "@/features/social/lib/schedule-deep-link";
 import { derivePostStatus } from "@/features/social/lib/post-status";
 import { SocialPostEditorDialog } from "../editor";
 import { CreatePostMenu } from "../create/create-post-menu";
@@ -118,6 +119,20 @@ export function SocialPostsGrid({ createOpen, onCreateOpenChange, onCountsChange
     observer.observe(node);
     return () => observer.disconnect();
   }, [hasMore, isFetchingMore, loadMore, items.length]);
+
+  // Deep link /social-posts?schedule=<postId> (from Community Posts): open that general post's editor, where it is scheduled.
+  // The post is fetched by id once on mount (stale and unmounted responses are dropped inside openGeneralById);
+  // the parameter is removed from the URL straight away so a refresh does not reopen it.
+  const deepLinkId = useRef<string | null>(parseScheduleDeepLink(window.location.search));
+  const openByIdRef = useRef(editor.openGeneralById);
+  openByIdRef.current = editor.openGeneralById;
+  useEffect(() => {
+    const id = deepLinkId.current;
+    if (!id) return;
+    const rest = withoutScheduleParam(window.location.search);
+    setLocation(`${window.location.pathname}${rest}`, { replace: true });
+    void openByIdRef.current(id);
+  }, [setLocation]);
 
   // A draft is scheduled from the full editor; only "Change time…" on a scheduled post uses the quick dialog.
   const openSchedule = (quote: EnrichedQuote) => {

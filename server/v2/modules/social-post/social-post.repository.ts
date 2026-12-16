@@ -14,9 +14,11 @@ import {
   user,
   branchMembers,
   branches,
+  community_posts,
 } from "@shared/schema";
 import type { TravelDeal, InsertTravelDeal } from "@shared/schema";
 import type {
+  CommunitySourceWarning,
   GeneralPostFilters,
   GeneralPostListRow,
   GeneralPostStatus,
@@ -24,7 +26,7 @@ import type {
   NewGeneralPost,
   OrganizationBranding,
 } from "./social-post.types";
-import { and, asc, desc, eq, gte, isNotNull, isNull, lte, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, gte, isNotNull, isNull, lte, sql, type AnyColumn, type SQL } from "drizzle-orm";
 
 /** Derived status of a general post (never stored): same semantics as the free-quote board filter. */
 function buildGeneralStatusCondition(status: GeneralPostStatus): SQL {
@@ -44,7 +46,7 @@ function buildGeneralStatusCondition(status: GeneralPostStatus): SQL {
  * their agency; agents and branch managers also to their own shop (fail closed with no shop); the shop/homeworker
  * partition is layered on. Org admins and social media managers are agency-wide.
  */
-function buildGeneralScopeConds(scope: ScopeOrTrusted): SQL[] {
+export function buildGeneralScopeConds(scope: ScopeOrTrusted): SQL[] {
   const conds: SQL[] = [isNull(travel_deal.quote_id)];
   if (scope.orgId === null) return conds;
   const s = scope as Scope;
@@ -58,6 +60,36 @@ function buildGeneralScopeConds(scope: ScopeOrTrusted): SQL[] {
   return conds;
 }
 
+const ZERO_UUID = "00000000-0000-0000-0000-000000000000";
+
+/**
+ * "Added by MY shop": the exact slot the unique index guards (agency + shop, a missing shop being its own slot), for every
+ * role. Null when the caller has no agency, so nothing ever matches (a platform admin outside any agency sees no copies).
+ */
+export function communityCopySlotCond(scope: ScopeOrTrusted): SQL | null {
+  if (scope.orgId === null) return null;
+  const s = scope as Scope;
+  if (!s.orgId) return null;
+  return and(
+    eq(travel_deal.org_id, s.orgId),
+    sql`coalesce(${travel_deal.branch_id}, ${ZERO_UUID}::uuid) = coalesce(${s.branchId ?? null}::uuid, ${ZERO_UUID}::uuid)`,
+  ) ?? null;
+}
+
+/** Correlated subquery: the id of the caller's shop copy of `communityPostId` (a community_posts.id column), or NULL. */
+export function communityCopyIdSql(communityPostId: AnyColumn, scope: ScopeOrTrusted): SQL<string | null> {
+  const slot = communityCopySlotCond(scope);
+  if (!slot) return sql<string | null>`NULL`;
+  return sql<string | null>`(SELECT ${travel_deal.id} FROM ${travel_deal} WHERE ${and(eq(travel_deal.community_post_id, communityPostId), slot)} ORDER BY ${travel_deal.created_at} ASC, ${travel_deal.id} ASC LIMIT 1)`;
+}
+
+/** Correlated EXISTS: the caller's shop already has a copy of `communityPostId`. */
+export function communityCopyExistsSql(communityPostId: AnyColumn, scope: ScopeOrTrusted): SQL {
+  const slot = communityCopySlotCond(scope);
+  if (!slot) return sql`false`;
+  return sql`EXISTS (SELECT 1 FROM ${travel_deal} WHERE ${and(eq(travel_deal.community_post_id, communityPostId), slot)})`;
+}
+
 function buildGeneralFilterConds(filters: Pick<GeneralPostFilters, "search" | "from" | "to">): SQL[] {
   const conds: SQL[] = [];
   const term = filters.search?.trim().toLowerCase();
@@ -69,6 +101,29 @@ function buildGeneralFilterConds(filters: Pick<GeneralPostFilters, "search" | "f
   if (filters.to) conds.push(lte(travel_deal.postSchedule, new Date(filters.to)));
   return conds;
 }
+
+/** Columns of a general-post card (list and single read). Joined with user, branches and community_posts. */
+const generalListColumns = {
+  id: travel_deal.id,
+  title: travel_deal.title,
+  post: travel_deal.post,
+  post_images: travel_deal.post_images,
+  onlySocialsId: travel_deal.onlySocialsId,
+  postSchedule: travel_deal.postSchedule,
+  only_socials_targets: travel_deal.only_socials_targets,
+  created_at: travel_deal.created_at,
+  created_by: travel_deal.created_by,
+  creator_name: user.name,
+  branch_id: travel_deal.branch_id,
+  branch_name: branches.name,
+  community_post_id: travel_deal.community_post_id,
+  // Only a community copy can carry a warning: its source was withdrawn/hidden, or its content changed after the copy was made.
+  communitySourceWarning: sql<CommunitySourceWarning | null>`(CASE
+    WHEN ${community_posts.id} IS NULL THEN NULL
+    WHEN ${community_posts.status} <> 'active' THEN 'withdrawn'
+    WHEN date_trunc('milliseconds', ${community_posts.content_updated_at}) > COALESCE(${travel_deal.community_source_content_at}, ${travel_deal.created_at}) THEN 'changed'
+    ELSE NULL END)`,
+};
 
 export const socialPostRepository = {
   async create(data: InsertTravelDeal): Promise<TravelDeal> {
@@ -97,9 +152,27 @@ export const socialPostRepository = {
         org_id: data.orgId,
         branch_id: data.branchId,
         created_by: data.createdBy,
+        ...(data.postImages !== undefined ? { post_images: data.postImages } : {}),
+        ...(data.communityPostId ? { community_post_id: data.communityPostId, community_source_content_at: data.communitySourceContentAt ?? null } : {}),
       })
       .returning();
     return result;
+  },
+
+  /**
+   * The caller's own copy of a community post: the one in THEIR shop slot (agency + shop; a caller with no shop is the
+   * agency's shop-less slot), whatever their role. Null when they have no agency (e.g. a platform admin outside any agency).
+   */
+  async findCommunityCopyForSlot(communityPostId: string, scope: ScopeOrTrusted): Promise<TravelDeal | null> {
+    const slot = communityCopySlotCond(scope);
+    if (!slot) return null;
+    const [row] = await db
+      .select()
+      .from(travel_deal)
+      .where(and(eq(travel_deal.community_post_id, communityPostId), slot))
+      .orderBy(asc(travel_deal.created_at), asc(travel_deal.id))
+      .limit(1);
+    return row ?? null;
   },
 
   /** The general post with this id when the caller may see it, else null (other agency, other shop, or not a general post). */
@@ -107,6 +180,19 @@ export const socialPostRepository = {
     const [row] = await db
       .select()
       .from(travel_deal)
+      .where(and(eq(travel_deal.id, id), ...buildGeneralScopeConds(scope)))
+      .limit(1);
+    return row ?? null;
+  },
+
+  /** One general post as a card row when the caller may see it, else null (other agency, other shop, or not a general post). */
+  async findGeneralRowInScope(id: string, scope: ScopeOrTrusted): Promise<GeneralPostListRow | null> {
+    const [row] = await db
+      .select(generalListColumns)
+      .from(travel_deal)
+      .leftJoin(user, eq(travel_deal.created_by, user.id))
+      .leftJoin(branches, eq(travel_deal.branch_id, branches.id))
+      .leftJoin(community_posts, eq(travel_deal.community_post_id, community_posts.id))
       .where(and(eq(travel_deal.id, id), ...buildGeneralScopeConds(scope)))
       .limit(1);
     return row ?? null;
@@ -121,23 +207,11 @@ export const socialPostRepository = {
     );
     const [rows, [count]] = await Promise.all([
       db
-        .select({
-          id: travel_deal.id,
-          title: travel_deal.title,
-          post: travel_deal.post,
-          post_images: travel_deal.post_images,
-          onlySocialsId: travel_deal.onlySocialsId,
-          postSchedule: travel_deal.postSchedule,
-          only_socials_targets: travel_deal.only_socials_targets,
-          created_at: travel_deal.created_at,
-          created_by: travel_deal.created_by,
-          creator_name: user.name,
-          branch_id: travel_deal.branch_id,
-          branch_name: branches.name,
-        })
+        .select(generalListColumns)
         .from(travel_deal)
         .leftJoin(user, eq(travel_deal.created_by, user.id))
         .leftJoin(branches, eq(travel_deal.branch_id, branches.id))
+        .leftJoin(community_posts, eq(travel_deal.community_post_id, community_posts.id))
         .where(where)
         .orderBy(desc(travel_deal.created_at), desc(travel_deal.id))
         .limit(filters.limit)

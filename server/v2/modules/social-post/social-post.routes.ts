@@ -5,6 +5,7 @@ import { validate } from "../../middlewares/validation.middleware";
 import {
   createGeneralPostSchema,
   deleteGeneralPostSchema,
+  generalPostIdSchema,
   generalPostStatusCountsSchema,
   listGeneralPostsSchema,
   presignGeneralPostImagesSchema,
@@ -31,6 +32,7 @@ const upload = multer({
 router.post("/", validate(createGeneralPostSchema), socialPostController.createGeneralPost);
 router.get("/general", validate(listGeneralPostsSchema), socialPostController.listGeneralPosts);
 router.get("/general/status-counts", validate(generalPostStatusCountsSchema), socialPostController.getGeneralPostStatusCounts);
+router.get("/general/:id", validate(generalPostIdSchema), socialPostController.getGeneralPost);
 router.post("/general/uploads/presign", validate(presignGeneralPostImagesSchema), socialPostController.presignGeneralPostImages);
 
 router.post("/generate", socialPostController.generatePost);

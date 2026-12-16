@@ -20,11 +20,11 @@ import { useToast } from "@/hooks/use-toast";
 import { errorMessage } from "@/features/social/lib/error-message";
 import { toOnlySocialsBody, onlySocialsPlainLength } from "@shared/social-post-body";
 import { useSocialAccounts } from "@/features/social/api/use-social-settings-queries";
-import { Clock, Send, Sparkles } from "lucide-react";
+import { AlertTriangle, Clock, Send, Sparkles } from "lucide-react";
 import { editorHtmlToPost, postToEditorHtml } from "@/lib/post-editor-html";
 import { browserTimezoneLabel, combineLocal, scheduleToLocal, splitLocal } from "@/features/social/lib/schedule-time";
 import { buildSaveTextPayload, shouldPreSaveText } from "./save-payload";
-import { buildCreateGeneralPayload, generalEmptyReason, isGeneralDeal, GENERAL_POST_LABEL } from "@/features/social/lib/general-post";
+import { buildCreateGeneralPayload, communitySourceWarningText, generalEmptyReason, isGeneralDeal, GENERAL_POST_LABEL } from "@/features/social/lib/general-post";
 import { PostContentForm } from "./post-content-form";
 import { InternalNameField } from "./internal-name-field";
 import { createOnce } from "@/features/social/lib/create-once";
@@ -449,6 +449,12 @@ export function SocialPostEditorDialog({
                   />
                 </div>
                 <div className="flex flex-1 flex-col gap-4 p-6 md:overflow-y-auto">
+                  {communitySourceWarningText(travelDeal.communitySourceWarning) && (
+                    <p role="alert" className="flex items-center gap-1.5 text-xs font-medium text-amber-700" data-testid="warning-community-source">
+                      <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      {communitySourceWarningText(travelDeal.communitySourceWarning)}
+                    </p>
+                  )}
                   {isGeneral && <InternalNameField value={internalName} onChange={setInternalName} />}
                   <PostContentForm
                     postRef={postRef}

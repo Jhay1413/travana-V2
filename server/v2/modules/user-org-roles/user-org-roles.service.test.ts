@@ -41,6 +41,14 @@ describe("primaryRole — role ranking", () => {
   });
 });
 
+describe("userOrgRolesService.addRole — deal finder", () => {
+  it("refuses to give a deal finder any agency role", async () => {
+    vi.mocked(userOrgRolesRepository.findUserRole).mockResolvedValueOnce("deal_finder");
+    await expect(userOrgRolesService.addRole("df1", "o1", "agent", ACTOR)).rejects.toMatchObject({ statusCode: 400 });
+    expect(userOrgRolesRepository.addRole).not.toHaveBeenCalled();
+  });
+});
+
 describe("userOrgRolesService.addRole — homeworker exclusivity", () => {
   it("rejects homeworker + agent", async () => {
     vi.mocked(userOrgRolesRepository.findRolesByUserAndOrg).mockResolvedValue(["homeworker"] as never);

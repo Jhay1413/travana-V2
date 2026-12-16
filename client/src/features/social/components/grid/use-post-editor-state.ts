@@ -1,7 +1,7 @@
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useToast } from "@/hooks/use-toast";
 import type { EnrichedQuote } from "@/features/quote/types";
-import type { GeneralPostItem, TravelDeal } from "@/features/social/api/social-post.api";
+import { socialPostApi, type GeneralPostItem, type TravelDeal } from "@/features/social/api/social-post.api";
 import { generalItemToDeal, newGeneralDeal } from "@/features/social/lib/general-post";
 import { useGeneratePost } from "@/features/social/api/use-social-post-mutations";
 import { useFetchTravelDeal } from "@/features/social/api/use-social-post-queries";
@@ -35,6 +35,14 @@ export function usePostEditorState() {
   const [isGenerating, setIsGenerating] = useState(false);
   // Date a post was dropped on (calendar); pre-fills the editor's schedule date.
   const [scheduleDate, setScheduleDate] = useState<string | undefined>(undefined);
+
+  // A response that lands after the grid is gone must not open anything.
+  useEffect(
+    () => () => {
+      requestRef.current += 1;
+    },
+    [],
+  );
 
   const close = useCallback(() => {
     requestRef.current += 1;
@@ -120,6 +128,26 @@ export function usePostEditorState() {
     setPreviewDeal(generalItemToDeal(post));
   }, []);
 
+  /**
+   * Opens the editor on a general post fetched by id (the `?schedule=` deep link). Uses the same stale check as
+   * openEditor: if anything else opened or closed the editor meanwhile, the late response is dropped. A failure
+   * (404 for a deleted post or one outside the caller's scope) shows a toast.
+   */
+  const openGeneralById = useCallback(
+    async (id: string): Promise<void> => {
+      const token = ++requestRef.current;
+      try {
+        const post = await socialPostApi.getGeneral(id);
+        if (requestRef.current !== token) return;
+        openGeneral(post);
+      } catch (err) {
+        if (requestRef.current !== token) return;
+        toast({ title: "Could not find that post", description: errorMessage(err, "It may have been deleted."), variant: "destructive" });
+      }
+    },
+    [openGeneral, toast],
+  );
+
   const onRegenerate = useCallback(async (): Promise<void> => {
     if (!previewQuote) return;
     const token = ++requestRef.current;
@@ -154,6 +182,7 @@ export function usePostEditorState() {
     openEditor,
     openNewGeneral,
     openGeneral,
+    openGeneralById,
     /** Id of the quote currently being generated, for per-card spinners. */
     generatingQuoteId: isGenerating ? (previewQuote?.id ?? null) : null,
   };

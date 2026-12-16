@@ -4,6 +4,8 @@ import { AlertCircle, Loader2, Search } from "lucide-react";
 import { useRole } from "@/hooks/use-role";
 import { useAdminOrgs, useAdminUsers } from "@/hooks/queries";
 import { Input } from "@/components/ui/input";
+import { DealFindersAdminTab } from "@/features/community";
+import { cn } from "@/lib/utils";
 import {
   Select,
   SelectContent,
@@ -16,7 +18,44 @@ const ALL_ORGS = "__ALL_ORGS__";
 
 const formatDate = (iso: string | null | undefined) => (iso ? new Date(iso).toISOString().slice(0, 10) : "");
 
+type UsersTab = "users" | "deal-finders";
+
+const TABS: { value: UsersTab; label: string }[] = [
+  { value: "users", label: "All users" },
+  { value: "deal-finders", label: "Deal finders" },
+];
+
 export default function PlatformAdminUsersPage() {
+  const { role } = useRole();
+  const [tab, setTab] = useState<UsersTab>("users");
+  if (role !== "PlatformAdmin") return <AllUsersTab />;
+
+  return (
+    <div className="space-y-6">
+      <div className="flex gap-2" role="tablist" aria-label="Users">
+        {TABS.map((t) => (
+          <button
+            key={t.value}
+            type="button"
+            role="tab"
+            aria-selected={tab === t.value}
+            onClick={() => setTab(t.value)}
+            className={cn(
+              "rounded-full border px-4 py-1.5 text-sm font-semibold transition-colors",
+              tab === t.value ? "border-black bg-black text-white" : "border-black/10 bg-white text-black/60 hover:bg-black/5",
+            )}
+            data-testid={`tab-users-${t.value}`}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+      {tab === "users" ? <AllUsersTab /> : <DealFindersAdminTab />}
+    </div>
+  );
+}
+
+function AllUsersTab() {
   const { role } = useRole();
   const allowed = role === "PlatformAdmin";
   const [, navigate] = useLocation();

@@ -1,4 +1,4 @@
-import { PutObjectCommand, DeleteObjectCommand, GetObjectCommand } from "@aws-sdk/client-s3";
+import { PutObjectCommand, DeleteObjectCommand, GetObjectCommand, CopyObjectCommand, HeadObjectCommand } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import path from "path";
 import { randomUUID } from "crypto";
@@ -52,6 +52,12 @@ export const DEAL_IMAGE_KEY_PREFIXES = ["quote-images/", "booking-images/", "hub
 export const SOCIAL_MEDIA_KEY_PREFIX = "social-media/";
 
 /**
+ * Photos the ingest API copied for community posts ("community-posts/<postId>/..."). Servable through the proxy and
+ * usable on a social post (see isAcceptableSocialImageUrl); not a deal gallery prefix, so a quote can never delete them.
+ */
+export const COMMUNITY_POST_KEY_PREFIX = "community-posts/";
+
+/**
  * Every S3 key prefix the app serves through the proxy (`/api/v2/files/img?key=`): the deal image prefixes,
  * tour operator logos, and training assets, thumbnails and videos (played through the same proxy, see
  * training-upload.service.ts). Anything else in the bucket (client files, HR documents, note and ticket
@@ -60,6 +66,7 @@ export const SOCIAL_MEDIA_KEY_PREFIX = "social-media/";
 export const PUBLIC_IMAGE_KEY_PREFIXES = [
   ...DEAL_IMAGE_KEY_PREFIXES,
   SOCIAL_MEDIA_KEY_PREFIX,
+  COMMUNITY_POST_KEY_PREFIX,
   "tour-operator-logos/",
   "training-assets/",
   "training-thumbnails/",
@@ -140,7 +147,7 @@ export function isAcceptableImageUrl(url: unknown): url is string {
 export function isAcceptableSocialImageUrl(url: unknown): url is string {
   if (typeof url === "string" && url.startsWith(PROXY_PREFIX)) {
     const key = s3KeyFromStoredUrl(url);
-    if (key !== null && keyHasAnyPrefix(key, [SOCIAL_MEDIA_KEY_PREFIX])) return true;
+    if (key !== null && keyHasAnyPrefix(key, [SOCIAL_MEDIA_KEY_PREFIX, COMMUNITY_POST_KEY_PREFIX])) return true;
   }
   return isAcceptableImageUrl(url);
 }
@@ -246,6 +253,40 @@ export async function uploadBufferToS3(
     }),
   );
 
+  return buildImageProxyUrl(key);
+}
+
+/** Where a copy may read from: deal galleries and social uploads (not logos or training files). */
+export const COPYABLE_IMAGE_KEY_PREFIXES = [...DEAL_IMAGE_KEY_PREFIXES, SOCIAL_MEDIA_KEY_PREFIX] as const;
+/** The same size cap the external photo downloader uses. */
+export const COPY_IMAGE_MAX_BYTES = 8 * 1024 * 1024;
+
+/** True when `key` is a plain public key under a prefix photos may be copied from. */
+export function isCopyableImageKey(key: unknown): key is string {
+  return isPublicImageKey(key) && keyHasAnyPrefix(key, COPYABLE_IMAGE_KEY_PREFIXES);
+}
+
+/**
+ * Copies one existing public image inside the bucket to a fresh key under `keyPrefix/` and returns the new stable proxy
+ * URL. The source key must be a public image key (anything else is refused with 400); the source object is left alone.
+ */
+export async function copyPublicImageToPrefix(sourceKey: string, keyPrefix: string): Promise<string> {
+  if (!isCopyableImageKey(sourceKey)) throw new AppError("Image is not available", 400);
+  // Look at the object first: it must really be an allowed image type and no bigger than a downloaded photo may be.
+  const head = await s3Client.send(new HeadObjectCommand({ Bucket: S3_BUCKET, Key: sourceKey }));
+  const contentType = (head.ContentType ?? "").split(";")[0].trim().toLowerCase();
+  const size = head.ContentLength ?? 0;
+  if (!(ALLOWED_IMAGE_MIME_TYPES as readonly string[]).includes(contentType) || size <= 0 || size > COPY_IMAGE_MAX_BYTES) {
+    throw new AppError("Image is not available", 400);
+  }
+  const key = buildImageKey(keyPrefix, path.basename(sourceKey), "");
+  await s3Client.send(
+    new CopyObjectCommand({
+      Bucket: S3_BUCKET,
+      CopySource: `${S3_BUCKET}/${sourceKey.split("/").map(encodeURIComponent).join("/")}`,
+      Key: key,
+    }),
+  );
   return buildImageProxyUrl(key);
 }
 

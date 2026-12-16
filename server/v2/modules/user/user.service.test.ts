@@ -227,3 +227,27 @@ describe("userService.createUser - privileged fields", () => {
     expect(userRepository.createHrRecord).toHaveBeenCalledWith("o1", "x");
   });
 });
+
+describe("userService.updateUser — deal_finder role is locked", () => {
+  it("refuses turning a user into a deal finder, even for a platform admin", async () => {
+    vi.mocked(userRepository.findById).mockResolvedValue({ id: "u3", orgId: "o1", role: "Agent" } as never);
+    await expect(
+      userService.updateUser("u3", { role: "deal_finder" } as never, PLATFORM_ADMIN_SCOPE),
+    ).rejects.toMatchObject({ statusCode: 403 });
+    expect(userRepository.update).not.toHaveBeenCalled();
+  });
+
+  it("refuses turning a deal finder into anything else", async () => {
+    vi.mocked(userRepository.findById).mockResolvedValue({ id: "df1", orgId: null, role: "deal_finder" } as never);
+    await expect(
+      userService.updateUser("df1", { role: "Agent" } as never, PLATFORM_ADMIN_SCOPE),
+    ).rejects.toMatchObject({ statusCode: 403 });
+    expect(userRepository.update).not.toHaveBeenCalled();
+  });
+
+  it("still lets a platform admin edit other fields of a deal finder", async () => {
+    vi.mocked(userRepository.findById).mockResolvedValue({ id: "df1", orgId: null, role: "deal_finder" } as never);
+    vi.mocked(userRepository.update).mockResolvedValue({ id: "df1" } as never);
+    await expect(userService.updateUser("df1", { firstName: "Ada" } as never, PLATFORM_ADMIN_SCOPE)).resolves.toMatchObject({ id: "df1" });
+  });
+});

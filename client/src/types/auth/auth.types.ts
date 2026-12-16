@@ -5,9 +5,10 @@ export type OrgRole =
   | "agent"
   | "homeworker"
   | "referral_agent"
-  | "social_media_manager";
+  | "social_media_manager"
+  | "deal_finder";
 
-export type Role = "PlatformAdmin" | "Admin" | "Manager" | "Agent" | "Homeworker" | "Referer" | "SocialMediaManager";
+export type Role = "PlatformAdmin" | "Admin" | "Manager" | "Agent" | "Homeworker" | "Referer" | "SocialMediaManager" | "DealFinder";
 
 export interface AuthUser {
   id: string;

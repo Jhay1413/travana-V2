@@ -28,6 +28,7 @@ import {
   type QuoteSectionKey,
 } from "@/features/quote/lib/quote-form-sections";
 import { formSectionDomId } from "@/features/quote/lib/quote-section-ids";
+import { capImportedUrls, imageLimitNote, quoteFormVariantRules, withoutHiddenSections } from "@/features/quote/lib/form-variant";
 import {
   holidayFieldFlags,
   shouldSeedFlightExtra,
@@ -66,7 +67,8 @@ import {
   QuoteDrawerCostingsSection,
 } from "@/features/quote/components/drawer-sections";
 import { countExtras } from "@/features/quote/lib/form-extras";
-import { useAirports, useTourOperators, usePackageTypes, lookupKeys } from "@/hooks/queries";
+import { usePackageTypes, lookupKeys } from "@/hooks/queries";
+import { useQuoteFormSources } from "@/features/quote/lib/form-sources";
 import { useToast } from "@/hooks/use-toast";
 import { collectFormErrorFields, summarizeFormErrors, scrollToFirstFormError } from "@/lib/form-errors";
 
@@ -89,9 +91,13 @@ export function QuoteRHFForm({
   title = "Add quote",
   subtitle,
   note,
-  socialPost = false,
+  socialPost: socialPostProp = false,
   initialSection,
+  variant = "quote",
 }: QuoteRHFFormProps) {
+  // The deal-finder variant implies social-post behaviour and drops what only an agency needs; "quote" changes nothing.
+  const rules = quoteFormVariantRules(variant, socialPostProp);
+  const socialPost = rules.socialPost;
   // Flight Only has no nights field, so the "nights at least 1" rule must not block saving it.
   const flightOnlyRef = useRef(false);
   const baseResolver = zodResolver(quoteFormSchema);
@@ -122,13 +128,18 @@ export function QuoteRHFForm({
 
   // The JSON importer replaces the imported-URL images wholesale; saved and
   // picked-file entries keep their place in the order.
+  // The deal-finder variant holds at most rules.maxImages photos: an import keeps the first ones and says so.
+  const maxImages = rules.maxImages;
+  const droppedPhotosRef = useRef(0);
   const setImageUrlsFromJson = useCallback((updater: (prev: string[]) => string[]) => {
     setImageItems((prev) => {
       const kept = prev.filter((i) => i.kind !== "url");
       const nextUrls = updater(prev.flatMap((i) => (i.kind === "url" ? [i.url] : [])));
-      return [...kept, ...nextUrls.map(urlImageItem)];
+      const capped = capImportedUrls(nextUrls, kept.length, maxImages);
+      if (capped.dropped > 0) droppedPhotosRef.current = capped.dropped;
+      return [...kept, ...capped.urls.map(urlImageItem)];
     });
-  }, []);
+  }, [maxImages]);
   const skipLodgeResetRef = useRef(false);
 
   const { setValue, control } = form;
@@ -167,6 +178,7 @@ export function QuoteRHFForm({
 
   // ── Lookup data ──────────────────────────────────────────────────────────
   const { data: packageTypesData } = usePackageTypes();
+  const { useAirports, useTourOperators, mapToIds } = useQuoteFormSources();
   const { data: airportsData } = useAirports();
   const { data: tourOperatorsData } = useTourOperators();
 
@@ -352,13 +364,16 @@ export function QuoteRHFForm({
   // Used by the Import Deal flow: stage the current images for deletion and
   // build the deps object the importer needs.
   const prepareJsonImport = (): JsonImportDeps => {
-    // Clear all existing images and stage them for deletion before importing new ones
-    setDeletedImageIds((prev) => [
-      ...prev,
-      ...imageItems.flatMap((i) => (i.kind === "existing" ? [i.id] : [])),
-    ]);
-    // Drop saved + picked-file entries; the importer repopulates the URL ones.
-    setImageItems((prev) => prev.filter((i) => i.kind === "url"));
+    // The deal-finder variant keeps the saved and picked photos and adds the imported ones after them.
+    if (!rules.keepSavedImagesOnImport) {
+      // Clear all existing images and stage them for deletion before importing new ones
+      setDeletedImageIds((prev) => [
+        ...prev,
+        ...imageItems.flatMap((i) => (i.kind === "existing" ? [i.id] : [])),
+      ]);
+      // Drop saved + picked-file entries; the importer repopulates the URL ones.
+      setImageItems((prev) => prev.filter((i) => i.kind === "url"));
+    }
 
     return {
       form,
@@ -367,6 +382,7 @@ export function QuoteRHFForm({
       queryClient,
       lookupKeys,
       toast,
+      mapToIds,
       setImageUrls: setImageUrlsFromJson,
       skipLodgeResetRef,
       fallbackFieldMapper: (data, setIfPresent) => {
@@ -378,6 +394,13 @@ export function QuoteRHFForm({
   // ── Captured-page import ──────────────────────────────────────────────────
   // Shared with the booking form — see useDealCaptureImport.
   const dealImport = useDealCaptureImport(prepareJsonImport);
+
+  // Say so once when an import had more photos than the form may hold.
+  useEffect(() => {
+    if (droppedPhotosRef.current === 0 || maxImages === null) return;
+    droppedPhotosRef.current = 0;
+    toast({ title: "Photos trimmed", description: imageLimitNote(maxImages) });
+  }, [imageItems, maxImages, toast]);
 
   // ── Side menu + footer state ──────────────────────────────────────────────
   const tags = useWatch({ control, name: "tags" });
@@ -405,7 +428,7 @@ export function QuoteRHFForm({
       (holidayKind === "hotel-only" && flightExtra ? 1 : 0),
     tagCount: (tags ?? []).length,
   };
-  const sectionState = quoteSectionState(holidayKind, { cruiseOnly }, sectionInputs);
+  const sectionState = withoutHiddenSections(quoteSectionState(holidayKind, { cruiseOnly }, sectionInputs), rules.hiddenSections);
   const navItems = sectionState.map((s) => ({ key: formSectionDomId(s.key), label: s.label, done: s.done, optional: s.optional }));
   const bodyRef = useRef<HTMLDivElement>(null);
   const { current, jump } = useScrollSpy(bodyRef, navItems.map((n) => n.key));
@@ -500,7 +523,7 @@ export function QuoteRHFForm({
             items={navItems}
             current={current}
             onJump={jump}
-            footer={
+            footer={rules.showProfitFooter ? (
               <>
                 <div style={{ fontSize: 12, color: "#6B7686" }}>Your profit</div>
                 <div style={{ fontSize: 24, fontWeight: 600, color: profit < 0 ? "#B91C1C" : "#047857" }} data-testid="form-profit">
@@ -510,14 +533,14 @@ export function QuoteRHFForm({
                   {margin === null ? "Add the total price" : `${margin.toFixed(1)}% margin`}
                 </div>
               </>
-            }
+            ) : undefined}
           />
 
           <div style={{ position: "relative", flex: 1, minWidth: 0, display: "flex" }}>
             <div className="fm-q__body" ref={bodyRef}>
-              <QuoteDrawerOverview typeSwitchWarning={askBeforeTypeChange} />
+              <QuoteDrawerOverview typeSwitchWarning={askBeforeTypeChange} showLeadSource={rules.showLeadSource} />
               <QuoteDrawerTravelSection
-                showCruiseStay={isCruise}
+                showCruiseStay={isCruise && rules.showCruiseStay}
                 showFlightExtras={!isHotTubBreak && fieldFlags.showFlightExtras}
                 showNights={fieldFlags.showNights}
                 showTransfer={fieldFlags.showTransfer}
@@ -536,6 +559,7 @@ export function QuoteRHFForm({
               {showFlights && <QuoteDrawerFlightsSection returnDateFromNights={!isFlightOnly} />}
               {/* Cruise pre/post-stay rows are managed by an effect inside the
                   extras section, so it must stay mounted for cruises. */}
+              {!rules.hiddenSections.has("extras") && (
               <FormSection id={formSectionDomId("extras")} title="Extras" icon={<PackagePlus size={16} color="#D97706" aria-hidden="true" />} data-testid="drawer-section-extras">
                 <QuoteExtrasSection
                   control={control as unknown as Control<ExtrasFormValues>}
@@ -545,15 +569,18 @@ export function QuoteRHFForm({
                   allowFlightExtra={fieldFlags.offerFlightExtra}
                 />
               </FormSection>
+              )}
               <QuoteImagesSection
                 items={imageItems}
                 setItems={setImageItems}
                 setDeletedImageIds={setDeletedImageIds}
               />
-              <QuoteDrawerCostingsSection />
+              <QuoteDrawerCostingsSection priceOnly={rules.priceOnlyCostings} />
+              {!rules.hiddenSections.has("tags") && (
               <FormSection id={formSectionDomId("tags")} title="Tags" icon={<Tag size={16} color="#D97706" aria-hidden="true" />} data-testid="drawer-section-tags">
                 <QuoteTagsSection quoteId={quoteId} />
               </FormSection>
+              )}
             </div>
 
             {/* ── IMPORT LOADER (covers the body while a JSON/URL import runs) ─ */}
@@ -578,6 +605,7 @@ export function QuoteRHFForm({
               <span data-testid="form-footer-status" style={{ color: errorCount > 0 ? "#B91C1C" : "#6B7686", fontWeight: 500 }}>
                 {footerStatus(doneCount, totalCount, errorCount)}
               </span>
+              {rules.showFooterChecks && (
               <FormField
                 control={control}
                 name="is_test"
@@ -588,6 +616,7 @@ export function QuoteRHFForm({
                   </label>
                 )}
               />
+              )}
               {!socialPost && (
                 <FormField
                   control={control}

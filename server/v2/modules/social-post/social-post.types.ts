@@ -1,4 +1,4 @@
-import type { OnlySocialsTarget, PostImage } from "@shared/schema";
+import type { OnlySocialsTarget, PostImage, TravelDeal } from "@shared/schema";
 
 export interface OnlySocialsMediaContent {
   id: number;
@@ -129,7 +129,29 @@ export interface NewGeneralPost {
   orgId: string;
   branchId: string | null;
   createdBy: string | null;
+  /** Photos the post starts with (a copy of a community post); omitted = none saved. */
+  postImages?: PostImage[] | null;
+  /** The community post this one is a copy of; omitted = not a copy. */
+  communityPostId?: string | null;
+  /** The source's content_updated_at as read when the copy was made (what a later change is compared with). */
+  communitySourceContentAt?: Date | null;
 }
+
+/** Result of copying a community post into an agency's social posts. */
+export interface CommunityCopyResult {
+  deal: TravelDeal;
+  /** True when the shop already had a copy: nothing was created. */
+  alreadyAdded: boolean;
+  /** True when the AI could not write part of the text (fixed wording used) or the text could not be built (blank draft). */
+  generationFailed: boolean;
+}
+
+/**
+ * Set on a copy of a community post when its source has moved on since the copy was made:
+ * "changed" = the scraper changed the deal content afterwards, "withdrawn" = the source was withdrawn or hidden.
+ * The copy itself is never touched.
+ */
+export type CommunitySourceWarning = "changed" | "withdrawn";
 
 export interface GeneralPostFilters {
   /** 0-based page index. */
@@ -163,6 +185,10 @@ export interface GeneralPostListRow {
   creator_name: string | null;
   branch_id: string | null;
   branch_name: string | null;
+  /** The community post this card was copied from; null for every other general post. */
+  community_post_id: string | null;
+  /** Null unless this is a community copy whose source changed or was withdrawn. */
+  communitySourceWarning: CommunitySourceWarning | null;
 }
 
 /** A general-post card as the API returns it. */

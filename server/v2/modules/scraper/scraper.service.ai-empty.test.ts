@@ -56,7 +56,7 @@ describe("AI-empty streaks through importFromPage (real fallback service)", () =
     vi.spyOn(scraperService, "resolveByKey").mockImplementation(
       async () => ({ id: "s1", supplierKey: "acme", supplierName: "Acme", config: structuredClone(config), credentials: {} }) as never,
     );
-    return scraperService.importFromPage({ url: "https://www.acme.test/deal/" + urlSuffix, title: "Acme deal", text, supplierKey: "acme" }, { orgId } as never);
+    return scraperService.importFromPage({ url: "https://www.acme.test/deal/" + urlSuffix, title: "Acme deal", text, supplierKey: "acme" }, { orgId: orgId === "" ? null : orgId });
   };
   const streak = (): AiEmptyEntry | undefined => config.aiEmpty?.room_type;
   const logged = (): string => JSON.stringify((console.log as unknown as { mock: { calls: unknown[] } }).mock.calls);
@@ -117,6 +117,17 @@ describe("AI-empty streaks through importFromPage (real fallback service)", () =
     const sent = JSON.stringify(create.mock.calls[0][0]);
     expect(sent).not.toContain("- room_type:"); // the paused optional field is simply not planned
     expect(sent).toContain("- accommodation:");
+  });
+
+  it("an import with no org (a Deal finder) still asks the AI, skips the agency usage check and meters nothing", async () => {
+    modelSays(NOT_STATED);
+    await importPage(1, page(), "1", "");
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(checkAiAllowed).not.toHaveBeenCalled();
+    expect(recordAiUsage).not.toHaveBeenCalled();
+    // Callers with no agency count together as ONE pseudo-agency, so they alone can never pause or graduate a rule.
+    await importPage(2, page(), "2", "");
+    expect(streak()?.orgKeys).toHaveLength(1);
   });
 
   it("one agency alone never pauses a field, however many pages it imports", async () => {

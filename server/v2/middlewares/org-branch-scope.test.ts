@@ -247,3 +247,28 @@ describe("orgBranchScope last-activity hook", () => {
     expect(userActivityService.touch).not.toHaveBeenCalled();
   });
 });
+
+describe("orgBranchScope deal finder", () => {
+  it("403s a deal finder and never scopes it, even with an org id and an active membership on the row", async () => {
+    vi.mocked(branchMemberRepository.findActiveContextByUserId).mockResolvedValue({
+      orgId: "org1", branchId: "b1", orgRole: "agent", branchType: "shop", ownerUserId: null,
+    } as never);
+    const { req, res, next } = await runBlocked({ role: "deal_finder", orgId: "org1" });
+    expect(next).not.toHaveBeenCalled();
+    expect(res.status).toHaveBeenCalledWith(403);
+    expect(req.orgId).toBeUndefined();
+    expect(branchMemberRepository.findActiveContextByUserId).not.toHaveBeenCalled();
+  });
+
+  it("403s a deal finder with no org at all", async () => {
+    const { res, next } = await runBlocked({ role: "deal_finder", orgId: null, orgRole: null });
+    expect(next).not.toHaveBeenCalled();
+    expect(res.status).toHaveBeenCalledWith(403);
+  });
+
+  it("still 401s a banned deal finder first", async () => {
+    const { res, next } = await runBlocked({ role: "deal_finder", banned: true });
+    expect(next).not.toHaveBeenCalled();
+    expect(res.status).toHaveBeenCalledWith(401);
+  });
+});

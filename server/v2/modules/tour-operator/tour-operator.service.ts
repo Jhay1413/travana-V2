@@ -79,6 +79,11 @@ async function requireRow(orgId: string, linkId: string, scope: Scope): Promise<
 }
 
 export const tourOperatorService = {
+  /** The whole global catalogue (id, name, code, logo), for pickers used outside any agency (Deal finders). */
+  async listActiveCatalogue(): Promise<Pick<TourOperatorLookup, "id" | "name" | "code" | "logo_url">[]> {
+    return tourOperatorRepository.listActiveCatalogue();
+  },
+
   /** Dropdown options for the quote/booking/pipeline forms. No credentials. */
   async listOptions(scope: Scope, includeInactive: boolean): Promise<TourOperatorOption[]> {
     requireOptionReader(scope);

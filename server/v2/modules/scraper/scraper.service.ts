@@ -105,6 +105,15 @@ export interface UpsertSupplierScraperInput {
 // scoped by organisation.
 
 // What the user's browser captured from a rendered deal page.
+/**
+ * The only caller facts the capture-import path reads: which agency to meter AI use against. `orgId: null` is a caller
+ * with no agency (a Deal finder): nothing is metered and no agency limit is checked. A full Scope fits this shape.
+ */
+export interface ScraperCallContext {
+  orgId: string | null;
+  userId?: string | null;
+}
+
 export interface ImportPageInput {
   url: string;
   title?: string;
@@ -389,7 +398,8 @@ interface AiFallbackArgs {
   spec: ExtractionSpec;
   input: ImportPageInput;
   title: string;
-  orgId: string;
+  /** Null for a caller with no agency (a Deal finder): nothing is metered and no agency usage limit is checked. */
+  orgId: string | null;
   supplierName: string;
   validation: ValidationResult;
   revalidate: () => ValidationResult;
@@ -450,8 +460,9 @@ async function runAiFieldFallback(args: AiFallbackArgs): Promise<{ validation: V
 
     // Metered: skip when the org is over its AI limit. A failing check must not
     // take the import's own safety net down, so it fails OPEN.
+    // No org (a Deal finder import) = Travana pays and nothing is metered: there is no ledger to check.
     try {
-      const check = await usageService.checkAiAllowed(orgId);
+      const check = orgId ? await usageService.checkAiAllowed(orgId) : { allowed: true };
       if (!check.allowed) return unchanged;
     } catch (err) {
       console.error('[scraper] AI usage check failed (continuing):', err instanceof Error ? err.name : 'error');
@@ -463,11 +474,12 @@ async function runAiFieldFallback(args: AiFallbackArgs): Promise<{ validation: V
       plan,
     );
     const report: { status?: FallbackAiStatus } = {};
-    const context = { supplierName, orgId, report };
+    // No org = nothing is recorded against any agency (the AI services meter only when given an org id).
+    const context = { supplierName, orgId: orgId ?? undefined, report };
     const [raw, days] = await Promise.all([
       plan.fields.length > 0 ? extractionFallbackAiService.extractFields(slice, plan, context) : Promise.resolve({}),
       plan.itinerary && slice.itineraryWindow
-        ? itineraryExtractionAiService.extractItineraryFromSection(slice.itineraryWindow, supplierName, orgId)
+        ? itineraryExtractionAiService.extractItineraryFromSection(slice.itineraryWindow, supplierName, orgId ?? undefined)
         : Promise.resolve([]),
     ]);
     // "Asked" comes from the service's real outcome: no key / usage / timeout / bad reply is 'unavailable' (a
@@ -553,7 +565,7 @@ interface RepairMaintenanceArgs {
   repair: RepairInput;
   aiFilled: string[];
   capture: RepairCapture;
-  orgId: string;
+  orgId: string | null;
   config: ScraperConfig;
   // Values the regex spec produced BEFORE the AI fallback, for the monitored (auto-repaired) fields.
   preFallback: Record<string, unknown>;
@@ -595,7 +607,8 @@ async function maintainRepairState(args: RepairMaintenanceArgs): Promise<void> {
     const key = deriveSubkey(REPAIR_KEY_PURPOSE);
     const keys: RepairKeys = {
       captureKey: repairHash(key, 'capture', canonicaliseCapturePath(args.capture.url)),
-      orgKey: repairHash(key, 'org', args.orgId),
+      // Callers with no agency (Deal finders) count together as one "agency" for the distinct-agency rules.
+      orgKey: repairHash(key, 'org', args.orgId ?? 'no-org'),
     };
     const ruleHash = (rule: FieldRule): string => repairHash(key, 'rule', ruleIdentity(rule));
     const now = new Date().toISOString();
@@ -819,6 +832,12 @@ export const scraperService = {
     return rows.map(toView);
   },
 
+  /** Active suppliers for a picker: key and name only (no config, credentials or tenant data). */
+  async listActiveOptions(): Promise<{ supplierKey: string; supplierName: string }[]> {
+    const rows = await scraperRepository.findAllActive();
+    return rows.map((row) => ({ supplierKey: row.supplier_key, supplierName: row.supplier_name }));
+  },
+
   async getById(id: string, scope: Scope): Promise<SupplierScraperView> {
     const row = await scraperRepository.findById(id);
     if (!row) throw new AppError('Supplier scraper not found', 404);
@@ -978,7 +997,7 @@ export const scraperService = {
   },
 
   // Resolves a specific supplier the user chose from the dropdown.
-  async resolveByKey(supplierKey: string, scope: Scope): Promise<ResolvedScraper> {
+  async resolveByKey(supplierKey: string, scope: ScraperCallContext): Promise<ResolvedScraper> {
     const row = await scraperRepository.findBySupplierKey(supplierKey);
     if (!row) throw new AppError(`No supplier scraper "${supplierKey}" for this organization`, 404);
     if (!row.is_active) throw new AppError(`Supplier scraper "${row.supplier_name}" is disabled`, 400);
@@ -986,7 +1005,7 @@ export const scraperService = {
   },
 
   // Finds the org's active scraper whose deep-link pattern matches the URL.
-  async resolveForUrl(url: string, scope: Scope): Promise<ResolvedScraper> {
+  async resolveForUrl(url: string, scope: ScraperCallContext): Promise<ResolvedScraper> {
     let host: string;
     let pathname: string;
     try {
@@ -1025,7 +1044,7 @@ export const scraperService = {
   // its domain, ready for the spec to be learned below.
   async resolveOrCreateForCapture(
     url: string,
-    scope: Scope,
+    scope: ScraperCallContext,
     userId?: string,
   ): Promise<{ resolved: ResolvedScraper; created: boolean }> {
     try {
@@ -1085,7 +1104,7 @@ export const scraperService = {
 
   async importFromPage(
     input: ImportPageInput,
-    scope: Scope,
+    scope: ScraperCallContext,
     userId?: string,
   ): Promise<{
     quote: ScrapedQuoteJson;
@@ -1289,7 +1308,7 @@ export const scraperService = {
 
     // A picked flights section the text parsers couldn't read (or that holds a
     // connection) gets a verified AI pass; it never fails the import.
-    const aiContext = { supplierName: resolved.supplierName, orgId: scope.orgId };
+    const aiContext = { supplierName: resolved.supplierName, orgId: scope.orgId ?? undefined };
     await flightExtractionAiService.refineQuoteFlights(quote, spec, flightsSection, aiContext);
     await flightExtractionAiService.refineDirectionFlights(quote, spec, directionSections, aiContext);
     // Likewise a picked itinerary section that was found but yielded no days.
@@ -1347,7 +1366,7 @@ export const scraperService = {
       spec,
       input,
       title,
-      orgId: scope.orgId,
+      orgId: scope.orgId || null,
       supplierName: resolved.supplierName,
       validation: firstValidation,
       revalidate: runValidation,
@@ -1398,7 +1417,7 @@ export const scraperService = {
         repair,
         aiFilled,
         capture: { url: input.url, title, text: input.text, headings: input.headings, flightsText: input.flightsText, deepText: input.deepText },
-        orgId: scope.orgId,
+        orgId: scope.orgId || null,
         config: resolved.config,
         preFallback,
         firstIssues: firstValidation.issues,

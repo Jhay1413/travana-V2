@@ -23,6 +23,10 @@ describe("SOCIAL_ROLES", () => {
     expect(SOCIAL_ROLES).not.toContain("homeworker");
     expect(SOCIAL_ROLES).not.toContain("referral_agent");
   });
+  it("includes the branch manager and agency owner who get Social Posts and Community Posts", () => {
+    expect(SOCIAL_ROLES).toContain("branch_manager");
+    expect(SOCIAL_ROLES).toContain("org_admin");
+  });
 });
 
 describe("omitHomeworkerDeniedTabs", () => {

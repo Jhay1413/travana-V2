@@ -53,6 +53,18 @@ export function commissionForOperator(
 }
 
 /**
+ * The deal finder's per-person price: the total price alone (no discount, service charge or extras, which that form
+ * does not show) divided by adults plus children, 2 d.p. Null with no price or nobody travelling.
+ * The Community card and the form's "per person" line both read this, so they cannot disagree.
+ */
+export function totalPerTraveller(price: unknown, adults: unknown, children: unknown): number | null {
+  const total = num(price);
+  const travellers = num(adults) + num(children);
+  if (total <= 0 || travellers <= 0) return null;
+  return round2(total / travellers);
+}
+
+/**
  * Price per person = (price − discount + service charge) / (adults + children).
  * The single source of truth for this arithmetic — used by both the manual
  * price/discount/service-charge edit handlers (via `recomputePricing` below)

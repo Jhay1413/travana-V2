@@ -425,6 +425,18 @@ describe("mapJsonToIds - tour operator (global catalogue + org link)", () => {
     expect(ensureLink).not.toHaveBeenCalled();
   });
 
+  it("with no org (a Deal finder) an existing catalogue operator resolves, an unknown one is left blank with a neutral warning", async () => {
+    repo.findCatalogueOperatorByName.mockResolvedValue({ id: "op1", name: "TUI" });
+    expect((await jsonMapperService.mapJsonToIds({ tourOperator: "TUI" }, null, "u1", false)).tourOperatorId).toBe("op1");
+    expect(isLinked).not.toHaveBeenCalled();
+
+    repo.findCatalogueOperatorByName.mockResolvedValue(null);
+    const result = await jsonMapperService.mapJsonToIds({ tourOperator: "Brand New Tours" }, null, "u1", false);
+    expect(result.tourOperatorId).toBe("");
+    expect(result.warnings).toContain("\"Brand New Tours\" isn't in the tour operator list, so it was left blank.");
+    expect(repo.createCatalogueOperator).not.toHaveBeenCalled();
+  });
+
   it("a non-writer gets the id only when the org already has the link", async () => {
     repo.findCatalogueOperatorByName.mockResolvedValue({ id: "op1", name: "TUI" });
     isLinked.mockResolvedValue(true);

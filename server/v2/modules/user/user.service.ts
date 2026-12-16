@@ -3,6 +3,7 @@ import { AppError } from "../../utils/error-handler";
 import type { User, InsertUser } from "./user.types";
 import { hasAnyRole, type Scope } from "../../utils/scope";
 import { randomUUID } from "crypto";
+import { DEAL_FINDER_ROLE } from "@shared/schema";
 
 function effectiveOrgId(scope: Scope): string | null {
   return scope.orgRole === "platform_admin" ? null : (scope.orgId || null);
@@ -115,7 +116,12 @@ export const userService = {
     if (!isSelf && !isPlatformAdmin) {
       throw new AppError("You can only edit your own profile", 403);
     }
-    await loadScopedUser(id, scope);
+    const target = await loadScopedUser(id, scope);
+    // Deal finders are made and managed only through the Super Admin Deal finders endpoints: a role can never be
+    // turned into or out of deal_finder here (platform admins included).
+    if (data.role !== undefined && data.role !== target.role && (data.role === DEAL_FINDER_ROLE || target.role === DEAL_FINDER_ROLE)) {
+      throw new AppError("The Deal finder role cannot be assigned or removed here", 403);
+    }
     assertNoPrivilegedFields(data, scope);
 
     const scopedData = isSelf && !isPlatformAdmin ? restrictToSelfEditableFields(data) : data;

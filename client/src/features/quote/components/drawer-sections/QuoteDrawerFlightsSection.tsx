@@ -8,7 +8,7 @@ import { DatePicker } from "@/components/ui/date-picker";
 import { FormSection } from "@/components/shared/form-shell";
 import { formSectionDomId } from "@/features/quote/lib/quote-section-ids";
 import { fmControlClass, fmInputClass, fmLabelClass, fmSubheadingClass, fmSmallButtonClass } from "@/features/quote/components/fm-classes";
-import { useAirports, useMostUsedDepartureAirportIds } from "@/hooks/queries";
+import { useQuoteFormSources } from "@/features/quote/lib/form-sources";
 import { buildDepartureAirportOptions } from "@/features/airport/lib/departure-options";
 import {
   AirportSelectField,
@@ -227,6 +227,7 @@ function FlightLegFields({
 export function QuoteFlightLegs() {
   const { control } = useFormContext<SharedHolidayFormValues>();
   const countryId = useWatch({ control, name: "country" });
+  const { useAirports, useMostUsedDepartureAirportIds } = useQuoteFormSources();
   const { data: airportsData } = useAirports();
   const airportOptions = ((airportsData || []) as AirportRow[]).map((a) => ({
     value: a.id,
@@ -256,6 +257,7 @@ export function QuoteDrawerFlightsSection({ returnDateFromNights = true }: { /**
       "outboundArriveTime",
     ],
   });
+  const { useAirports } = useQuoteFormSources();
   const { data: airportsData } = useAirports();
   const airports: AirportRow[] = airportsData || [];
   const airportName = (id: string | undefined) => airports.find((a) => a.id === id)?.airport_name ?? "";

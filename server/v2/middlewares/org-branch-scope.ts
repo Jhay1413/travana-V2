@@ -7,6 +7,7 @@ import { getUserId } from '../../utils/get-user-id';
 import { accountBlock, isOrgSuspendedFor, rejectBlockedSession, rejectOrgSuspended } from './auth/account-standing';
 import { organizationRepository } from '../modules/organization/organization.repository';
 import { resolveAccountBlock } from './auth/resolve-account-block';
+import { DEAL_FINDER_ROLE } from '@shared/schema';
 import { userActivityService } from '../modules/user/user-activity.service';
 
 async function resolveOrgScope(req: Request, res: Response, next: NextFunction): Promise<void> {
@@ -29,6 +30,13 @@ async function resolveOrgScope(req: Request, res: Response, next: NextFunction):
   const banBlock = accountBlock(dbUser, null);
   if (banBlock) {
     rejectBlockedSession(req, res, banBlock);
+    return;
+  }
+
+  // A Deal finder belongs to no agency: every staff mount is closed to it, even when an org id or a membership is
+  // somehow present on the row (it must never be scoped as an agency member, or as cross-tenant).
+  if (dbUser.role === DEAL_FINDER_ROLE) {
+    res.status(403).json({ message: 'Deal finder accounts cannot use this area' });
     return;
   }
 

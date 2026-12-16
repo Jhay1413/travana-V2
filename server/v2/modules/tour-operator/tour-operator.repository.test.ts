@@ -76,3 +76,10 @@ describe("tourOperatorRepository writes", () => {
     expect(renderWhere(0).params).toEqual(["op1"]);
   });
 });
+
+describe("tourOperatorRepository.listActiveCatalogue", () => {
+  it("lists the catalogue A-Z without credentials or any agency link", async () => {
+    setRows([{ id: "op1", name: "Jet2", code: null, logo_url: null }]);
+    expect(await tourOperatorRepository.listActiveCatalogue()).toEqual([{ id: "op1", name: "Jet2", code: null, logo_url: null }]);
+  });
+});

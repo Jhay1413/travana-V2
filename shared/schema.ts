@@ -1232,6 +1232,64 @@ export type OnlySocialsTarget = { accountId: number; platform: string };
 /** One gallery/URL photo remembered on a draft post: its place in the list and whether it is in the post. */
 export type PostImage = { url: string; selected: boolean };
 
+/** One photo of a community post: our stored copy and the scraper's original address. */
+export type CommunityPostImage = { url: string; sourceUrl: string };
+/** user.role of a Deal finder account: belongs to no agency and can only reach Community Posts. */
+export const DEAL_FINDER_ROLE = "deal_finder";
+/** community_posts.source of a deal a Deal finder added in the app (external_id = the post id). */
+export const COMMUNITY_POST_SOURCE_DEAL_FINDER = "deal-finder";
+export const COMMUNITY_POST_STATUSES = ["active", "hidden", "withdrawn"] as const;
+export type CommunityPostStatus = (typeof COMMUNITY_POST_STATUSES)[number];
+
+/**
+ * Platform-wide deal posts pushed by the external AI scraper (the same feed for every agency). Deal data only: no
+ * post text comes from the scraper. Agencies copy one into their own social posts (travel_deal.community_post_id).
+ */
+export const community_posts = pgTable("community_posts", {
+  id: uuid("id").default(sql`gen_random_uuid()`).primaryKey(),
+  source: varchar("source").notNull().default("ai-scraper"),
+  external_id: varchar("external_id").notNull(),
+  title: varchar("title").notNull(),
+  subtitle: varchar("subtitle"),
+  destination: varchar("destination"),
+  country: varchar("country"),
+  hotel_name: varchar("hotel_name"),
+  tour_operator: varchar("tour_operator"),
+  departure_airport: varchar("departure_airport"),
+  board_basis: varchar("board_basis"),
+  nights: integer("nights"),
+  travel_date: date("travel_date", { mode: "string" }),
+  price: numeric("price", { precision: 10, scale: 2 }),
+  /** 'pp' (per person) or 'total'. */
+  price_basis: varchar("price_basis"),
+  currency: varchar("currency").notNull().default("GBP"),
+  deal_url: varchar("deal_url"),
+  hashtags: text("hashtags").array().notNull().default(sql`ARRAY[]::text[]`),
+  images: jsonb("images").$type<CommunityPostImage[]>().notNull().default(sql`'[]'::jsonb`),
+  status: varchar("status").$type<CommunityPostStatus>().notNull().default("active"),
+  /** The photo addresses the scraper asked for, as sent (change detection compares this, not the copies that succeeded). */
+  source_image_urls: text("source_image_urls").array().notNull().default(sql`ARRAY[]::text[]`),
+  /** Set when the scraper withdraws the post; a later delivery older than this stays ignored. */
+  withdrawn_at: timestamp("withdrawn_at", { withTimezone: true }),
+  /** Moves only when the deal content actually changes (not on a re-send of the same data). */
+  content_updated_at: timestamp("content_updated_at", { withTimezone: true }).notNull().defaultNow(),
+  /** The scraper's own last-changed time, used to ignore a stale (older) delivery. */
+  source_updated_at: timestamp("source_updated_at", { withTimezone: true }),
+  raw_payload: jsonb("raw_payload"),
+  /** The Deal finder who added the post; null for scraper posts (and when that account is deleted). */
+  created_by: text("created_by").references(() => user.id, { onDelete: "set null" }),
+  /** The full quote-form values a Deal finder saved, so Edit reopens the same form. Null for scraper posts. */
+  form_values: jsonb("form_values").$type<Record<string, unknown>>(),
+  created_at: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updated_at: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  unique("uq_community_posts_source_external").on(t.source, t.external_id),
+  index("idx_community_posts_status_travel_date").on(t.status, t.travel_date),
+  index("idx_community_posts_created_by_status").on(t.created_by, t.status),
+]);
+export type CommunityPost = typeof community_posts.$inferSelect;
+export type InsertCommunityPost = typeof community_posts.$inferInsert;
+
 export const travel_deal = pgTable('travel_deal', {
   id: uuid("id").default(sql`gen_random_uuid()`).primaryKey(),
   title: varchar().notNull(),
@@ -1256,8 +1314,17 @@ export const travel_deal = pgTable('travel_deal', {
   org_id: uuid("org_id").references(() => organization.id, { onDelete: "cascade" }),
   branch_id: uuid("branch_id").references(() => branches.id, { onDelete: "set null" }),
   created_by: text("created_by").references(() => user.id, { onDelete: "set null" }),
+  /** The community post this general post was copied from; null for every other post. */
+  community_post_id: uuid("community_post_id").references(() => community_posts.id, { onDelete: "set null" }),
+  /** The source's content_updated_at as read when this copy was made; the source changing after it means "changed". */
+  community_source_content_at: timestamp("community_source_content_at", { withTimezone: true }),
   created_at: timestamp({ withTimezone: true }).defaultNow(),
-});
+}, (t) => [
+  // Once per shop: a shop-less caller (branch_id null) counts as one slot of its own (NULLs are distinct in a plain unique index).
+  uniqueIndex("uq_travel_deal_community_per_shop")
+    .on(t.org_id, sql`coalesce(${t.branch_id}, '00000000-0000-0000-0000-000000000000'::uuid)`, t.community_post_id)
+    .where(sql`${t.community_post_id} IS NOT NULL`),
+]);
 export type TravelDeal = typeof travel_deal.$inferSelect;
 export type InsertTravelDeal = typeof travel_deal.$inferInsert;
 

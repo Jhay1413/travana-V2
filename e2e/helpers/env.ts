@@ -15,6 +15,9 @@ export const BROWSER_LOG = path.join(E2E_STATE_DIR, "browser-violations.log");
 /** Written by the server's preload: proof that a refused canary connection really was refused. Not a violation. */
 export const CANARY_FILE = path.join(E2E_STATE_DIR, "outbound-canary.json");
 
+/** HMAC secret of the Community Posts ingest API in the test server (not a real secret). */
+export const E2E_COMMUNITY_INGEST_SECRET = "e2e-community-ingest-secret-not-real";
+
 /** The disposable Postgres from docker-compose.test.yml. Fixed on purpose: the guard rejects anything else. */
 export const TEST_DATABASE_URL = "postgres://postgres:postgres@localhost:55432/travana_test";
 /**
@@ -88,6 +91,8 @@ export function buildServerEnv(parent: Record<string, string | undefined> = proc
     PUBLIC_BASE_URL: BASE_URL,
     // Emails are only printed to the server log. RESEND_API_KEY is deliberately never set.
     EMAIL_PROVIDER: "console",
+    // Community Posts ingest: the scraper's signing secret (a made-up value; helpers/community.ts signs with the same one).
+    COMMUNITY_INGEST_SECRET: E2E_COMMUNITY_INGEST_SECRET,
     E2E_OUTBOUND_LOG: OUTBOUND_LOG,
     E2E_OUTBOUND_CANARY: CANARY_FILE,
     // The two-host run only: the portal and public quote page live on their own host name (same server, same port).

@@ -77,6 +77,8 @@ export const DEFAULT_PERMISSIONS: PermissionMatrix = {
     billing: "none", branding: "none", permissions: "none", audit: "none",
     platform_admin: "none",
   },
+  // No agency and no access to any agency module; only the Community Posts page, which is not a permission module.
+  DealFinder: {},
 };
 
 export const ROLE_LABEL: Record<Role, string> = {
@@ -87,6 +89,7 @@ export const ROLE_LABEL: Record<Role, string> = {
   Homeworker: "Homeworker",
   Referer: "Referral Agent",
   SocialMediaManager: "Social Media Manager",
+  DealFinder: "Deal Finder",
 };
 
 export const ROLE_DESCRIPTION: Record<Role, string> = {
@@ -97,9 +100,10 @@ export const ROLE_DESCRIPTION: Record<Role, string> = {
   Homeworker: "Independent agent — sees only their own clients",
   Referer: "Submits referrals and tracks commission",
   SocialMediaManager: "Creates and schedules the agency's social media posts",
+  DealFinder: "Adds deals to Community Posts. Belongs to no agency",
 };
 
-const ALL_ROLES: Role[] = ["PlatformAdmin", "Admin", "Manager", "Agent", "Homeworker", "Referer", "SocialMediaManager"];
+const ALL_ROLES: Role[] = ["PlatformAdmin", "Admin", "Manager", "Agent", "Homeworker", "Referer", "SocialMediaManager", "DealFinder"];
 export const VISIBLE_ROLES: Role[] = ["Admin", "Manager", "Agent", "Homeworker", "Referer", "SocialMediaManager"];
 export const ALL_MODULES: Module[] = [
   "clients", "quotes", "bookings", "enquiries", "pipeline", "tickets",

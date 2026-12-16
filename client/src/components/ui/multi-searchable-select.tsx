@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { Check, ChevronsUpDown, Plus, Search, X } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useCatalogueAddAllowed } from "@/components/ui/catalogue-add-context";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { useFixedDropdownPosition } from "@/hooks/use-fixed-dropdown-position";
@@ -72,6 +73,7 @@ export function MultiSearchableSelect({
   chipClassName,
   variant = "default",
 }: MultiSearchableSelectProps) {
+  const canAddNew = useCatalogueAddAllowed();
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
   const [highlightedIndex, setHighlightedIndex] = useState(0);
@@ -298,7 +300,7 @@ export function MultiSearchableSelect({
               ))
             )}
           </div>
-          {onAddNew && (
+          {onAddNew && canAddNew && (
             <div className="border-t border-black/10 p-1 dark:border-white/10">
               <button
                 type="button"

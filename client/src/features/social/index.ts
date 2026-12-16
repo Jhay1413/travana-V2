@@ -30,3 +30,4 @@ export { usePostEditorState } from "./components/grid/use-post-editor-state";
 export { useScheduleDialogState } from "./components/schedule/use-schedule-dialog-state";
 export type { ScheduleTarget } from "./components/schedule/use-schedule-dialog-state";
 export * from "./lib/general-post";
+export * from "./lib/schedule-deep-link";

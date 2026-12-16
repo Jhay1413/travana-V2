@@ -116,7 +116,9 @@ export const jsonMapperService = {
           // Only writers (admins / branch managers) may add to the shared catalogue
           // or to the agency's list; everyone else just resolves what exists.
           const notInList = () => {
-            warnings.push(`"${name!.trim()}" isn't in your agency's tour operators. Ask an admin to add it on Tour Operators.`);
+            warnings.push(orgId
+              ? `"${name!.trim()}" isn't in your agency's tour operators. Ask an admin to add it on Tour Operators.`
+              : `"${name!.trim()}" isn't in the tour operator list, so it was left blank.`);
             return '';
           };
           // The agency's own list wins: "Jet2" must pick the linked "Jet2 Holidays",

@@ -328,3 +328,22 @@ describe("updateProfileHandler", () => {
     expect(updateUser).not.toHaveBeenCalled();
   });
 });
+
+describe("resolveOrgAndBranchForUser deal finder", () => {
+  it("gets the deal_finder context with no org, shop or lookups, even if the row has an org id", async () => {
+    const ctx = await resolveOrgAndBranchForUser({ id: "df1", role: "deal_finder", orgRole: "agent", orgId: "org1" });
+    expect(ctx).toEqual({
+      orgRole: "deal_finder",
+      orgRoles: ["deal_finder"],
+      orgId: null,
+      branchId: null,
+      branchType: null,
+      ownsHomeworkerBranch: false,
+      orgName: null,
+      orgActive: null,
+      branchName: null,
+    });
+    expect(branchMemberRepository.findActiveContextByUserId).not.toHaveBeenCalled();
+    expect(userOrgRolesRepository.findRolesByUserAndOrg).not.toHaveBeenCalled();
+  });
+});

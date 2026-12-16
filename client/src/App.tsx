@@ -6,7 +6,9 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { useAuth } from "@/hooks/use-auth";
-import { useAuthStatus } from "@/stores/auth-store";
+import { useAuthStatus, useAuthStore } from "@/stores/auth-store";
+import { useCurrentUser } from "@/hooks/queries";
+import { routeForSession } from "@/config/deal-finder-access";
 import { peekAuthNotice } from "@/lib/auth-notice";
 import { LOGIN_PATH, staffRouteFor } from "@/lib/staff-route";
 import { useAuthSync } from "@/hooks/use-auth-sync";
@@ -73,6 +75,9 @@ const MyTargetsPage = lazy(() => import("@/pages/my-targets"));
 const ConversationsPage = lazy(() => import("@/pages/conversations"));
 const HubPage = lazy(() => import("@/pages/hub"));
 const SocialPostsPage = lazy(() => import("@/pages/social-posts"));
+const CommunityPostsPage = lazy(() => import("@/pages/community-posts"));
+const DealFinderRoute = lazy(() => import("@/pages/community-posts/deal-finder"));
+const PlatformAdminCommunityPostsPage = lazy(() => import("@/pages/platform-admin/community-posts"));
 const SocialPostsCalendarPage = lazy(() => import("@/pages/social-posts/calendar"));
 const SocialPostsSettingsPage = lazy(() => import("@/pages/social-posts/settings"));
 const SocialQuotePage = lazy(() => import("@/pages/social-quote"));
@@ -161,6 +166,10 @@ function AuthenticatedRouter() {
   const { orgRole } = useRole();
   const { mode } = useMenuMode();
   const [location] = useLocation();
+  // On a reload the session is still loading: the persisted profile decides, so a deal finder never sees the agency layout.
+  const { data: currentUser } = useCurrentUser();
+  const storedUser = useAuthStore((s) => s.user);
+  const dealFinderRoute = routeForSession(currentUser, storedUser) === "deal-finder";
   // Org admins whose onboarding is still pending land in the wizard instead of their home.
   const onboarding = useOnboardingGate();
   // Admin-eligible users default to the agent menu (see menu-mode-context), so
@@ -180,6 +189,9 @@ function AuthenticatedRouter() {
           : orgRole === "branch_manager"
             ? "/branch-overview"
             : "/agent-overview";
+
+  // A deal finder belongs to no agency: its own shell, standalone like /hub, so no agency provider, stream or API call runs.
+  if (dealFinderRoute) return <DealFinderRoute />;
 
   // Hard gate: a pending org admin can only reach the wizard (fails open on error/loading).
   if (shouldHoldForOnboarding(location, onboarding.isLoading)) return <LoadingScreen />;
@@ -217,6 +229,7 @@ function AuthenticatedRouter() {
         <RoleRoute path="/platform-admin/audit-log" allow={PLATFORM_ROLES} component={PlatformAdminAuditPage} />
         <RoleRoute path="/platform-admin/supplier-scrapers" allow={PLATFORM_ROLES} component={PlatformAdminSupplierScrapersPage} />
         <RoleRoute path="/platform-admin/catalogue-changes" allow={PLATFORM_ROLES} component={PlatformAdminCatalogueChangesPage} />
+        <RoleRoute path="/platform-admin/community-posts" allow={PLATFORM_ROLES} component={PlatformAdminCommunityPostsPage} />
         <RoleRoute path="/platform-admin/usage" allow={PLATFORM_ROLES} component={PlatformAdminUsagePage} />
         <RoleRoute path="/platform-admin/users" allow={PLATFORM_ROLES} component={PlatformAdminUsersPage} />
         <RoleRoute path="/platform-admin/organizations/:id" allow={PLATFORM_ROLES} component={PlatformAdminOrgPage} />
@@ -279,6 +292,7 @@ function AuthenticatedRouter() {
         <RoleRoute path="/destination-guru" allow={STAFF_ROLES} component={DestinationGuruPage} />
         <RoleRoute path="/sms-center" allow={STAFF_ROLES} component={SmsCenterPage} />
         <RoleRoute path="/social-posts" allow={SOCIAL_ROLES} component={SocialPostsPage} />
+        <RoleRoute path="/community-posts" allow={SOCIAL_ROLES} component={CommunityPostsPage} />
         <RoleRoute path="/social-posts/calendar" allow={SOCIAL_ROLES} component={SocialPostsCalendarPage} />
         <RoleRoute path="/social-posts/settings" allow={SOCIAL_ROLES} component={SocialPostsSettingsPage} />
         <RoleRoute path="/social-posts/quotes/:quoteId" allow={SOCIAL_ROLES} component={SocialQuotePage} />

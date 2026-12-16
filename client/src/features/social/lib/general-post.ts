@@ -1,6 +1,7 @@
 import type { FreeQuoteStatusCounts } from "@/features/quote/api/quote.api";
 import type { EnrichedQuote } from "@/features/quote/types";
 import type {
+  CommunitySourceWarning,
   CreateGeneralPostInput,
   GeneralPostItem,
   GeneralPostStatusCounts,
@@ -99,10 +100,19 @@ export function generalItemToDeal(item: GeneralPostItem): TravelDeal {
     postSchedule: item.postSchedule,
     only_socials_targets: item.only_socials_targets,
     created_at: item.created_at ?? "",
+    communitySourceWarning: item.communitySourceWarning ?? null,
   });
 }
 
-type DealCore = Pick<TravelDeal, "id" | "title" | "post" | "post_images" | "onlySocialsId" | "postSchedule" | "only_socials_targets" | "created_at">;
+/** Small warning shown on a post copied from a Community post whose source changed or was withdrawn; null when there is none. */
+export function communitySourceWarningText(warning: CommunitySourceWarning | null | undefined): string | null {
+  if (warning === "changed") return "Source deal changed since you added it";
+  if (warning === "withdrawn") return "Source deal withdrawn";
+  return null;
+}
+
+type DealCore = Pick<TravelDeal, "id" | "title" | "post" | "post_images" | "onlySocialsId" | "postSchedule" | "only_socials_targets" | "created_at"> &
+  Partial<Pick<TravelDeal, "communitySourceWarning">>;
 
 function blankDeal(core: DealCore): TravelDeal {
   return {

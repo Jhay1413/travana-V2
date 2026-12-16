@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { ClipboardPaste, Loader2 } from "lucide-react";
 import { FormButton } from "@/components/shared/form-shell";
-import { useSupplierScrapers } from "@/features/supplier-scraper";
+import { useQuoteFormSources } from "@/features/quote/lib/form-sources";
 import { parseCapture, type CapturedPage } from "@/features/quote/api/use-page-capture-import";
 
 // Sentinel for the default "work it out from the URL" choice.
@@ -77,6 +77,7 @@ interface QuoteImportBarProps {
 }
 
 function QuoteImportBar({ initialValue, pending, onCancel, onImport }: QuoteImportBarProps) {
+  const { useSupplierScrapers } = useQuoteFormSources();
   const { data: scrapers } = useSupplierScrapers();
   const suppliers = (scrapers ?? []).filter((s) => s.isActive);
   const [raw, setRaw] = useState(initialValue);

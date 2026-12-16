@@ -34,6 +34,16 @@ import {
   orgKnowledgeEntryParamsSchema,
 } from './platform-admin.validator';
 
+import { dealFinderAdminController } from '../deal-finder/deal-finder-admin.controller';
+import {
+  createDealFinderValidator,
+  deactivateDealFinderValidator,
+  dealFinderIdParamValidator,
+  setDealFinderPasswordValidator,
+} from '../deal-finder/deal-finder-admin.validator';
+import { communityPostController } from '../community-post/community-post.controller';
+import { adminListCommunityPostsSchema, adminSetCommunityPostStatusSchema } from '../community-post/community-post.validator';
+
 const router = Router();
 
 // Router-level guards: every endpoint in this module requires authentication
@@ -47,6 +57,17 @@ router.get(   '/organizations/:id',            requirePlatformAdmin, validate(or
 router.patch( '/organizations/:id/suspend',    requirePlatformAdmin, validate(suspendOrgSchema),              platformAdminController.suspend);
 router.patch( '/organizations/:id/activate',   requirePlatformAdmin, validate(activateOrgSchema),             platformAdminController.activate);
 router.patch( '/organizations/:id/plan',       requirePlatformAdmin, validate(changePlanSchema),              platformAdminController.changePlan);
+
+// Community posts (platform-wide scraper feed): list every status, hide / unhide
+router.get(   '/community-posts',              requirePlatformAdmin, validate(adminListCommunityPostsSchema),       communityPostController.adminList);
+router.patch( '/community-posts/:id',          requirePlatformAdmin, validate(adminSetCommunityPostStatusSchema),   communityPostController.adminSetStatus);
+
+// Deal finders: logins with no agency that add and manage community deals (see modules/deal-finder)
+router.get(   '/deal-finders',                       requirePlatformAdmin,                                          dealFinderAdminController.list);
+router.post(  '/deal-finders',                       requirePlatformAdmin, validate(createDealFinderValidator),     dealFinderAdminController.create);
+router.patch( '/deal-finders/:id/deactivate',        requirePlatformAdmin, validate(deactivateDealFinderValidator), dealFinderAdminController.deactivate);
+router.patch( '/deal-finders/:id/reactivate',        requirePlatformAdmin, validate(dealFinderIdParamValidator),    dealFinderAdminController.reactivate);
+router.post(  '/deal-finders/:id/password',          requirePlatformAdmin, validate(setDealFinderPasswordValidator), dealFinderAdminController.setPassword);
 
 // Cross-org user directory
 router.get(   '/users',                        requirePlatformAdmin, validate(listUsersQuerySchema),          platformAdminController.listUsers);

@@ -1,6 +1,6 @@
 import rawAxios from "axios";
 import axiosClient from "@/api/client/axios-client";
-import { API_V2 } from "@/api/endpoints";
+import { STAFF_PRESIGN_URL } from "@/api/endpoints";
 
 /**
  * Direct-to-S3 image uploads for quotes (Option A — single presigned PUT per
@@ -55,7 +55,16 @@ const MAX_IMAGE_SIZE_BYTES = 5 * 1024 * 1024;
  * failing (e.g. network error), also degrade the same way instead of
  * throwing and aborting the whole submit.
  */
-export async function uploadImagesDirect(files: File[]): Promise<UploadImagesDirectResult> {
+export interface UploadImagesOptions {
+  /** Also send each file's size in bytes (the deal finder endpoint caps it). The staff endpoint does not take it. */
+  includeSize?: boolean;
+}
+
+export async function uploadImagesDirect(
+  files: File[],
+  presignUrl: string = STAFF_PRESIGN_URL,
+  options: UploadImagesOptions = {},
+): Promise<UploadImagesDirectResult> {
   if (!files || files.length === 0) return { proxyUrls: [], failed: 0, urlByFile: new Map() };
 
   const validFiles = files.filter(
@@ -70,8 +79,8 @@ export async function uploadImagesDirect(files: File[]): Promise<UploadImagesDir
   let presigned: PresignedUpload[];
   try {
     const { data } = await axiosClient.post<PresignedUpload[]>(
-      `${API_V2}/quotes/images/presign`,
-      { files: validFiles.map((f) => ({ filename: f.name, contentType: f.type })) },
+      presignUrl,
+      { files: validFiles.map((f) => (options.includeSize ? { filename: f.name, contentType: f.type, size: f.size } : { filename: f.name, contentType: f.type })) },
     );
     presigned = data;
   } catch {

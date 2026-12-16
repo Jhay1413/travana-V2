@@ -1,8 +1,8 @@
-import { CheckCircle2, Clock, ImageIcon, Pencil, type LucideIcon } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Clock, ImageIcon, Pencil, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { GeneralPostItem } from "@/features/social/api/social-post.api";
 import { useSocialChannel } from "@/features/social/api/use-social-settings-queries";
-import { canDeleteGeneralPost, GENERAL_POST_LABEL, generalPostCover, generalPostName, generalPostStatus } from "@/features/social/lib/general-post";
+import { canDeleteGeneralPost, communitySourceWarningText, GENERAL_POST_LABEL, generalPostCover, generalPostName, generalPostStatus } from "@/features/social/lib/general-post";
 import { STATUS_META, type SocialPostStatus } from "@/features/social/lib/post-status";
 import { cn } from "@/lib/utils";
 import { postPlatforms } from "./card-fields";
@@ -32,6 +32,7 @@ export function GeneralPostCard({ post, busy, onEdit, onMoveToDrafts, onDelete }
   const cover = generalPostCover(post);
   const name = generalPostName(post);
   const byline = [post.creator_name, post.branch_name].filter(Boolean).join(" · ");
+  const sourceWarning = communitySourceWarningText(post.communitySourceWarning);
 
   return (
     <article className="flex flex-col overflow-hidden rounded-2xl border border-social-border bg-card text-card-foreground shadow-[0_1px_2px_rgba(30,41,59,.05)]" data-testid={`card-general-post-${post.id}`}>
@@ -56,6 +57,12 @@ export function GeneralPostCard({ post, busy, onEdit, onMoveToDrafts, onDelete }
         <div className="min-w-0">
           <h3 className="truncate text-[15px] font-semibold" data-testid={`text-title-${post.id}`}>{name}</h3>
           {byline && <p className="mt-0.5 truncate text-[12.5px] text-social-muted">{byline}</p>}
+          {sourceWarning && (
+            <p className="mt-1 flex items-center gap-1.5 text-[12px] font-medium text-amber-700" data-testid={`warning-community-source-${post.id}`}>
+              <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span className="truncate">{sourceWarning}</span>
+            </p>
+          )}
         </div>
 
         <div className="mt-auto flex flex-col gap-[11px]">

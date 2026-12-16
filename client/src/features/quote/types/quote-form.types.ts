@@ -372,7 +372,15 @@ export interface QuoteRHFFormProps {
   socialPost?: boolean;
   /** Section to open scrolled to, e.g. "extras". Defaults to the top. */
   initialSection?: QuoteSectionKey;
+  /**
+   * "deal-finder" is the Community Posts Add deal form: it behaves like a social post and drops what only an agency
+   * needs (costings other than the total price, extras, tags, profit, Test / Not for social, lead source, Add new).
+   * Defaults to "quote", the form every staff screen uses.
+   */
+  variant?: QuoteFormVariant;
 }
+
+export type QuoteFormVariant = "quote" | "deal-finder";
 
 export interface QuoteEditDialogProps {
   quoteId: string;

@@ -19,6 +19,7 @@ import { requireActiveAccount } from "./require-active-account";
 import { authProfileSchema } from "./auth-profile.validator";
 import passwordResetRoutes from "../../modules/user/password-reset.routes";
 import { activityLogService } from "../../modules/activity-log/activity-log.service";
+import { DEAL_FINDER_ROLE } from "@shared/schema";
 import { requestInfoOf } from "../../modules/activity-log/activity-log.request-context";
 
 export async function resolveOrgAndBranchForUser(
@@ -46,6 +47,21 @@ export async function resolveOrgAndBranchForUser(
   let branchId: string | null = null;
   let branchType: "shop" | "homeworker" | null = null;
   let ownsHomeworkerBranch = false;
+
+  if (user.role === DEAL_FINDER_ROLE) {
+    // A Deal finder belongs to no agency: no org, shop or membership is looked at, whatever the row holds.
+    return {
+      orgRole: DEAL_FINDER_ROLE,
+      orgRoles: [DEAL_FINDER_ROLE],
+      orgId: null,
+      branchId: null,
+      branchType: null,
+      ownsHomeworkerBranch: false,
+      orgName: null,
+      orgActive: null,
+      branchName: null,
+    };
+  }
 
   if (user.role === "platform_admin") {
     // Impersonating: pretend to be an org_admin inside the target org so the

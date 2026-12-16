@@ -1,4 +1,5 @@
 import axiosClient from "@/api/client/axios-client";
+import { STAFF_MAP_TO_IDS_URL } from "@/api/endpoints";
 
 export interface JsonMappingInput {
   country?: string;
@@ -89,17 +90,17 @@ export interface JsonMappingResult {
   warnings: string[];
 }
 
+/** Maps through the given endpoint. The staff form uses STAFF_MAP_TO_IDS_URL; the deal finder form passes its own. */
+export async function mapToIdsAt(url: string, input: JsonMappingInput): Promise<JsonMappingResult> {
+  const { data } = await axiosClient.post<{ success?: boolean; data?: JsonMappingResult } | JsonMappingResult>(url, input);
+  // The controller wraps the result as { success, data }, but tolerate a bare result too.
+  const payload = (data as { data?: JsonMappingResult })?.data ?? data;
+  return payload as JsonMappingResult;
+}
+
 export const jsonMapperApi = {
   /**
    * Map JSON text values to database IDs
    */
-  mapToIds: async (input: JsonMappingInput): Promise<JsonMappingResult> => {
-    const { data } = await axiosClient.post<{ success?: boolean; data?: JsonMappingResult } | JsonMappingResult>(
-      "/api/v2/json-mapper/map-to-ids",
-      input
-    );
-    // The controller wraps the result as { success, data }, but tolerate a bare result too.
-    const payload = (data as { data?: JsonMappingResult })?.data ?? data;
-    return payload as JsonMappingResult;
-  },
+  mapToIds: (input: JsonMappingInput): Promise<JsonMappingResult> => mapToIdsAt(STAFF_MAP_TO_IDS_URL, input),
 };

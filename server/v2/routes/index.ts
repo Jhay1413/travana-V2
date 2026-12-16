@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { isAuthenticated, requirePlatformAdmin } from '../middlewares/auth';
+import { isAuthenticated, requireDealFinder, requirePlatformAdmin } from '../middlewares/auth';
 import { orgBranchScope } from '../middlewares/org-branch-scope';
 import { denyOrgRole } from '../middlewares/auth/require-org-role';
 import { restrictReferralAgent } from '../middlewares/auth/referral-gate';
@@ -53,6 +53,9 @@ import botConfigRoutes from '../modules/bot-config/bot-config.routes';
 import knowledgeBaseRoutes from '../modules/knowledge-base/knowledge-base.routes';
 import inboxesRoutes from '../modules/inboxes/inboxes.routes';
 import socialPostRoutes from '../modules/social-post/social-post.routes';
+import communityPostRoutes from '../modules/community-post/community-post.routes';
+import dealFinderRoutes from '../modules/deal-finder/deal-finder.routes';
+import communityPostIngestRoutes from '../modules/community-post-ingest/community-post-ingest.routes';
 import socialSettingsRoutes from '../modules/social-settings/social-settings.routes';
 import imageUpscaleRoutes from '../modules/image-upscale/image-upscale.routes';
 import emailRoutes from '../modules/email/email.routes';
@@ -117,6 +120,8 @@ router.use('/files',              fileRoutes);
 router.use('/onboarding',         onboardingRoutes);
 // Public: SendSeven webhook receiver — signature-verified, no session auth.
 router.use('/sendseven-webhook',  sendsevenWebhookRoutes);
+// Public: community-post ingest from the AI scraper — HMAC-signature-verified (COMMUNITY_INGEST_SECRET), no session auth.
+router.use('/ingest/community-posts', communityPostIngestRoutes);
 router.use('/users',              ...auth, userRoutes);
 router.use('/branches',           ...auth, branchRoutes);
 router.use('/homeworkers',        ...auth, homeworkerRoutes);
@@ -172,6 +177,10 @@ router.use('/knowledge-base',     ...auth, knowledgeBaseRoutes);
 router.use('/inboxes',            ...auth, noHomeworker, sendSevenContext, inboxesRoutes);
 router.use('/social-posts',       ...auth, noHomeworker, socialPostRoutes);
 router.use('/social-settings',    ...auth, noHomeworker, socialSettingsRoutes);
+// Platform-wide deal posts from the scraper; same access as social posts (homeworkers refused).
+router.use('/community-posts',    ...auth, noHomeworker, communityPostRoutes);
+// Deal finders (no agency): their own small API. Staff and platform admins get 403 here; Deal finders get 403 on every staff mount above.
+router.use('/deal-finder',        isAuthenticated, requireDealFinder, dealFinderRoutes);
 router.use('/image-upscale',      ...auth, imageUpscaleRoutes);
 router.use('/emails',             ...auth, emailRoutes);
 router.use('/facebook',           ...auth, facebookRoutes);

@@ -1,0 +1,62 @@
+import type { CommunityPost, CommunityPostStatus } from "@shared/schema";
+
+/** The only scraper that pushes community posts today; (source, externalId) identifies a post. */
+export const COMMUNITY_POST_SOURCE = "ai-scraper";
+
+/**
+ * PROVISIONAL: the scraper's real payload spec is not known yet. This is the agreed working field list; to change it,
+ * edit this interface, the zod schema in community-post-ingest.validator.ts and the field mapping in
+ * community-post-ingest.service.ts (toColumns / hasContentChanged). Nothing else depends on the wire names.
+ *
+ * Request signing (also provisional): every request carries X-Travana-Timestamp (unix seconds) and
+ * X-Travana-Signature = "sha256=" + LOWER-CASE hex HMAC-SHA256(COMMUNITY_INGEST_SECRET, `${timestamp}.${METHOD}.${originalUrl}.${rawBody}`),
+ * METHOD upper case, originalUrl the exact request target ("/api/v2/ingest/community-posts/<externalId>", query string
+ * included), rawBody the bytes sent ("" for DELETE). 300 s clock skew; an exact repeat of a signature is refused (401).
+ * See server/v2/middlewares/auth/require-ingest-signature.ts.
+ *
+ * A cleaned (HTML stripped, trimmed) delivery. No post text comes from the scraper: deal data only.
+ */
+export interface CommunityPostInput {
+  title: string;
+  subtitle: string | null;
+  destination: string | null;
+  country: string | null;
+  hotelName: string | null;
+  tourOperator: string | null;
+  departureAirport: string | null;
+  boardBasis: string | null;
+  nights: number | null;
+  /** YYYY-MM-DD. */
+  travelDate: string | null;
+  /** Money as a decimal string with two places ("1234.00"). */
+  price: string | null;
+  priceBasis: "pp" | "total" | null;
+  /** Upper-case ISO currency code. */
+  currency: string;
+  dealUrl: string | null;
+  hashtags: string[];
+  /** https URLs on the scraper's side; copied into our own storage. */
+  images: string[];
+  sourceUpdatedAt: Date | null;
+}
+
+export type UpsertOutcome = "created" | "updated" | "ignored";
+
+export interface UpsertResult {
+  id: string;
+  externalId: string;
+  status: CommunityPostStatus;
+  outcome: UpsertOutcome;
+}
+
+export type BatchItemResult =
+  | { externalId: string | null; outcome: UpsertOutcome; id: string; status: CommunityPostStatus }
+  | { externalId: string | null; outcome: "error"; error: string };
+
+/** The columns an upsert writes (the repository maps these onto the table). */
+export type CommunityPostWrite = Pick<
+  CommunityPost,
+  | "title" | "subtitle" | "destination" | "country" | "hotel_name" | "tour_operator" | "departure_airport" | "board_basis"
+  | "nights" | "travel_date" | "price" | "price_basis" | "currency" | "deal_url" | "hashtags" | "images" | "source_image_urls"
+  | "source_updated_at" | "raw_payload"
+>;

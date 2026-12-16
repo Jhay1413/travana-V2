@@ -1,5 +1,6 @@
 import { useCallback, useMemo } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import { useHasOrg } from "@/hooks/use-has-org";
 import { useCurrentOrganization, useOrgMembers, organizationKeys } from "@/features/organization/api/use-organization-queries";
 import { useUpdateOrganization } from "@/features/organization/api/use-organization-mutations";
 import type { Organization, OrgMember, OrganizationUpdate } from "@/features/organization/api/organization.api";
@@ -115,7 +116,9 @@ export function adaptMembers(list: OrgMember[] | undefined): TeamMember[] {
 }
 
 export function useAgency() {
-  const { data: org } = useCurrentOrganization();
+  // A user with no agency (a deal finder) has no organisation to load; undefined = still loading, so that stays on.
+  const hasOrg = useHasOrg();
+  const { data: org } = useCurrentOrganization({ enabled: hasOrg });
   const { data: members } = useOrgMembers({ enabled: false });
   const updateMutation = useUpdateOrganization();
   const qc = useQueryClient();

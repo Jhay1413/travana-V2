@@ -40,7 +40,12 @@ export function useDeleteGeneralPost() {
   return useMutation({
     mutationFn: (id: string) => socialPostApi.deleteGeneral(id),
     // Also on failure (e.g. 409 because the post is scheduled): the list is re-read so the card shows its real state.
-    onSettled: () => queryClient.invalidateQueries({ queryKey: socialPostKeys.general() }),
+    onSettled: async () => {
+      // A deleted copy of a Community post must flip its card back to "Not added". Literal key: the community
+      // feature imports social, so importing its key here would be circular.
+      void queryClient.invalidateQueries({ queryKey: ["communityPosts"] });
+      await queryClient.invalidateQueries({ queryKey: socialPostKeys.general() });
+    },
   });
 }
 

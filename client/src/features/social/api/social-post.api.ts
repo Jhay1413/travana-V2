@@ -29,8 +29,12 @@ export interface GeneratePostParams {
   tourOperator?: string;
 }
 
+/** Set on a general post copied from a Community post whose source has since changed or been withdrawn. */
+export type CommunitySourceWarning = "changed" | "withdrawn";
+
 export interface TravelDeal {
   id: string;
+  communitySourceWarning?: CommunitySourceWarning | null;
   title: string;
   subtitle: string | null;
   post: string;
@@ -71,6 +75,9 @@ export interface GeneralPostItem {
   branch_name: string | null;
   isGeneralPost: true;
   status: GeneralPostStatus;
+  communitySourceWarning?: CommunitySourceWarning | null;
+  /** Set when the post was copied from a Community post. */
+  community_post_id?: string | null;
 }
 
 export interface GeneralPostPage {
@@ -200,6 +207,12 @@ export const socialPostApi = {
 
   listGeneral: async (params: GeneralPostListParams): Promise<GeneralPostPage> => {
     const { data: res } = await axiosClient.get<GeneralPostPage>(SOCIAL_POST_ENDPOINTS.generalList, { params });
+    return res;
+  },
+
+  /** One general post in the list-item shape; the server answers 404 for a post outside the caller's scope. */
+  getGeneral: async (id: string): Promise<GeneralPostItem> => {
+    const { data: res } = await axiosClient.get<GeneralPostItem>(SOCIAL_POST_ENDPOINTS.generalDetail(id));
     return res;
   },
 

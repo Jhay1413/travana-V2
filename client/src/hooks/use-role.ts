@@ -3,7 +3,7 @@ import { useCurrentUser } from "./queries";
 import type { Role, OrgRole } from "@/types/auth/auth.types";
 import { can as canPerm, canAccessModule, type Module, type Action } from "@/lib/permissions";
 
-function normalizeRole(raw?: string): Role {
+export function normalizeRole(raw?: string): Role {
   if (!raw) return "Agent";
   const lower = raw.toLowerCase();
   if (lower === "platformadmin" || lower === "platform_admin" || lower === "platform admin") return "PlatformAdmin";
@@ -13,10 +13,11 @@ function normalizeRole(raw?: string): Role {
   if (lower === "homeworker") return "Homeworker";
   if (lower === "referer" || lower === "referral_agent" || lower === "referral agent") return "Referer";
   if (lower === "socialmediamanager" || lower === "social_media_manager" || lower === "social media manager") return "SocialMediaManager";
+  if (lower === "dealfinder" || lower === "deal_finder" || lower === "deal finder") return "DealFinder";
   return "Agent";
 }
 
-function deriveOrgRoleFromRole(role: Role): OrgRole {
+export function deriveOrgRoleFromRole(role: Role): OrgRole {
   switch (role) {
     case "PlatformAdmin": return "platform_admin";
     case "Admin": return "org_admin";
@@ -24,11 +25,12 @@ function deriveOrgRoleFromRole(role: Role): OrgRole {
     case "Homeworker": return "homeworker";
     case "Referer": return "referral_agent";
     case "SocialMediaManager": return "social_media_manager";
+    case "DealFinder": return "deal_finder";
     default: return "agent";
   }
 }
 
-function roleFromOrgRole(orgRole: OrgRole | null | undefined): Role | null {
+export function roleFromOrgRole(orgRole: OrgRole | null | undefined): Role | null {
   switch (orgRole) {
     case "platform_admin":       return "PlatformAdmin";
     case "org_admin":            return "Admin";
@@ -37,6 +39,7 @@ function roleFromOrgRole(orgRole: OrgRole | null | undefined): Role | null {
     case "homeworker":           return "Homeworker";
     case "referral_agent":       return "Referer";
     case "social_media_manager": return "SocialMediaManager";
+    case "deal_finder":          return "DealFinder";
     default:                     return null;
   }
 }

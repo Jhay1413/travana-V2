@@ -106,6 +106,10 @@ export const userOrgRolesService = {
     if (ROLE_RANK[newRole] === undefined) {
       throw new AppError('Invalid role', 400);
     }
+    // A Deal finder belongs to no agency: it can never be given an agency role.
+    if ((await userOrgRolesRepository.findUserRole(userId)) === 'deal_finder') {
+      throw new AppError('A Deal finder cannot be given an agency role', 400);
+    }
     const existing = await userOrgRolesRepository.findRolesByUserAndOrg(userId, orgId);
     if (existing.includes(newRole)) return; // idempotent
 

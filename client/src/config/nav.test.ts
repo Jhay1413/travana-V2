@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { getNavForRole, isNavItem, type NavItem, type NavSection } from "./nav";
+import { getNavForRole, getNavForRoles, isNavItem, type NavItem, type NavSection } from "./nav";
 
 function paths(role: Parameters<typeof getNavForRole>[0]): string[] {
   return getNavForRole(role).flatMap((s) => s.items.filter(isNavItem).map((i) => i.path));
@@ -38,7 +38,7 @@ describe("admin menu (Trip Explorer layout)", () => {
 
   it("puts the Daily Brief first and the everyday pages after it, in order", () => {
     expect(admin[0]?.label).toBeUndefined();
-    expect(topLevel).toEqual(["/agency/daily-brief", "/agency/overview", "/pipeline", "/trip-explorer", "/clients", "/agency/departures", "/agency/messages", "/agency/integrations"]);
+    expect(topLevel).toEqual(["/agency/daily-brief", "/agency/overview", "/pipeline", "/trip-explorer", "/clients", "/agency/departures", "/agency/messages", "/social-posts", "/community-posts", "/agency/integrations"]);
     expect(admin[0]?.items.filter(isNavItem)[0]?.label).toBe("Daily Brief");
     expect(admin[0]?.items.filter(isNavItem)[1]?.label).toBe("Home");
   });
@@ -153,6 +153,7 @@ describe("pages moved to the Super Admin", () => {
       "/platform-admin/audit-log",
       "/platform-admin/supplier-scrapers",
       "/platform-admin/catalogue-changes",
+      "/platform-admin/community-posts",
     ]);
     expect(platform[1]?.id).toBe("data-management");
     const all = allPaths("platform_admin");
@@ -180,9 +181,10 @@ describe("homeworker nav", () => {
     expect(allPaths("org_admin")).not.toContain("/my-targets");
   });
 
-  it("hides Social Posts and Inbox", () => {
+  it("hides Social Posts, Community Posts and Inbox", () => {
     const p = paths("homeworker");
     expect(p).not.toContain("/social-posts");
+    expect(p).not.toContain("/community-posts");
     expect(p).not.toContain("/conversations");
   });
 
@@ -200,6 +202,46 @@ describe("homeworker nav", () => {
   it("leaves the agent nav untouched", () => {
     expect(paths("agent")).toContain("/social-posts");
     expect(paths("agent")).toContain("/conversations");
+  });
+});
+
+describe("community posts nav", () => {
+  it.each(["agent", "branch_manager", "org_admin", "social_media_manager"] as const)("offers Social Posts then Community Posts to %s", (role) => {
+    const all = allPaths(role);
+    expect(all).toContain("/social-posts");
+    expect(all).toContain("/community-posts");
+    expect(all.indexOf("/community-posts")).toBe(all.indexOf("/social-posts") + 1);
+  });
+
+  it.each(["homeworker", "referral_agent"] as const)("does not offer either page to %s", (role) => {
+    expect(allPaths(role)).not.toContain("/social-posts");
+    expect(allPaths(role)).not.toContain("/community-posts");
+  });
+
+  it("gives the Super Admin the moderation page, not the staff board", () => {
+    expect(allPaths("platform_admin")).toContain("/platform-admin/community-posts");
+    expect(allPaths("platform_admin")).not.toContain("/community-posts");
+  });
+});
+
+describe("deal finder nav", () => {
+  it("offers Community Posts and nothing else", () => {
+    expect(allPaths("deal_finder")).toEqual(["/community-posts"]);
+  });
+
+  it("has none of the agency pages", () => {
+    for (const path of ["/agent-overview", "/pipeline", "/conversations", "/social-posts", "/my-profile", "/tickets"]) {
+      expect(allPaths("deal_finder")).not.toContain(path);
+    }
+  });
+
+  it("does not fall back to the agent menu", () => {
+    expect(allPaths("deal_finder")).not.toEqual(allPaths("agent"));
+  });
+
+  it("merges as its own group when combined with another role", () => {
+    const merged = getNavForRoles(["deal_finder", "agent"]);
+    expect(merged.some((s) => s.id === "role-deal_finder")).toBe(true);
   });
 });
 

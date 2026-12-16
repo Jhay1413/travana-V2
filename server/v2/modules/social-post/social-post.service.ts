@@ -19,7 +19,8 @@ import { autoUpscaleService } from "../image-upscale/auto-upscale.service";
 import { quoteImageService } from "../quote/quote-image.service";
 import { aiEmbeddingsService } from "../ai-embeddings/ai-embeddings.service";
 import { buildDealEmbeddingText, buildDealEmbeddingMetadata } from "./deal-embedding";
-import type { OnlySocialsTarget, TravelDeal } from "@shared/schema";
+import type { CommunityPost, OnlySocialsTarget, TravelDeal } from "@shared/schema";
+import { isUniqueViolation } from "../../utils/pg-errors";
 import { onlySocialsPlainLength, toOnlySocialsBody } from "@shared/social-post-body";
 import type { AutoUpscaleItem, AutoUpscaleSkip } from "../image-upscale/image-upscale.types";
 import type {
@@ -36,6 +37,7 @@ import type {
   GeneralPostPage,
   GeneralPostStatus,
   GeneralPostStatusCounts,
+  CommunityCopyResult,
 } from "./social-post.types";
 import { hasAnyRole, holdsHomeworkerRole, type Scope } from "../../utils/scope";
 import { assertOrderTokens, buildMediaSlots, type MediaSlot } from "./media-order";
@@ -434,13 +436,16 @@ function pickRandomEmoji(pool: string[]): string {
 export interface PostDeal {
   title: string;
   travelDate: string | null;
-  nights: number;
+  /** Null = unknown: the nights line is left out. */
+  nights: number | null;
   boardBasis?: string | null;
   departureAirport?: string | null;
   luggageTransfers?: string | null;
   tourOperator?: string | null;
   price?: string | null;
   familySize?: 3 | 4 | null;
+  /** "total" = the price is for the whole party, so it is not labelled "pp". Absent = per person. */
+  priceBasis?: "pp" | "total";
 }
 
 /** Family deal = exactly 2 adults and 1 or 2 children (infants never count). */
@@ -524,7 +529,9 @@ export function formatPostHTML(
     ? ""
     : deal.familySize
       ? `💸 Total cost from £${deal.price} for a Family of ${deal.familySize}<br>`
-      : `💸 Total cost from £${deal.price}pp<br>`;
+      : deal.priceBasis === "total"
+        ? `💸 Total cost from £${deal.price}<br>`
+        : `💸 Total cost from £${deal.price}pp<br>`;
   const contactBlock = formatContactBlock(contact);
   const tourOperatorLine =
     deal.tourOperator && deal.tourOperator !== "N/A" ? `${shortTourOperatorName(deal.tourOperator)}<br>\n` : "";
@@ -533,7 +540,7 @@ export function formatPostHTML(
   // leaves a stray blank line once newlines are treated as line breaks.
   const detailLines = [
     `📅 ${safeDateFormat(deal.travelDate)}<br>`,
-    `🌙 ${deal.nights} Nights<br>`,
+    deal.nights ? `🌙 ${deal.nights} Nights<br>` : "",
     deal.boardBasis && deal.boardBasis !== "N/A" ? `🍽️ ${deal.boardBasis}<br>` : "",
     deal.departureAirport && deal.departureAirport !== "N/A" ? `✈️ ${deal.departureAirport}<br>` : "",
     deal.luggageTransfers && deal.luggageTransfers !== "N/A" ? `🧳 ${deal.luggageTransfers} 🚌<br>` : "",
@@ -616,6 +623,161 @@ export interface GeneratePostParams {
   tourOperator?: string;
 }
 
+/** What the post text is built from; both "Generate post" (a quote) and "Add to social posts" (a community post) fill it. */
+export interface PostTextInput {
+  title: string;
+  destination: string;
+  /** Null/absent = unknown: the nights line is left out. */
+  nights: number | null;
+  boardBasis?: string | null;
+  departureAirport?: string | null;
+  transferType?: string | null;
+  travelDate: string | null;
+  quoteType?: string;
+  lodgeName?: string;
+  parkName?: string;
+  parkLocation?: string;
+  tourOperator?: string | null;
+  /** The figure shown after the pound sign, already chosen (per person, total or family total). */
+  price: string | null;
+  familySize: 3 | 4 | null;
+  /** "total" prints "Total cost from £x" with no "pp"; anything else is per person. */
+  priceBasis?: "pp" | "total";
+}
+
+export interface GeneratedPostText {
+  title: string;
+  subtitle: string;
+  resortSummary: string;
+  post: string;
+  travelDate: string | null;
+  nights: number | null;
+  boardBasis: string | null;
+  departureAirport: string | null;
+  luggageTransfers: string | null;
+  price: string | null;
+}
+
+/**
+ * Writes the subtitle and resort summary with the AI (falling back to fixed text when it fails), then assembles the post
+ * with the agency's own "To Book" branding. Shared by generatePost and the community-post copy so both read the same.
+ */
+async function buildGeneratedPostText(
+  input: PostTextInput,
+  contact: OrgSocialContact,
+  usageOrgId: string | null,
+): Promise<{ text: GeneratedPostText; aiFallback: boolean }> {
+  const { destination, boardBasis, departureAirport, transferType, quoteType, lodgeName, parkName, parkLocation, tourOperator } = input;
+  const safeTitle = input.title?.trim() || "Holiday Deal";
+  const safeDestination = destination?.trim() || "Unknown";
+  const safeTravelDate = input.travelDate || null;
+  const isHotTub = quoteType === "hot_tub_break";
+  const locationLabel = isHotTub
+    ? [parkName, parkLocation].filter(Boolean).join(", ") || safeDestination
+    : safeDestination;
+  const propertyLabel = isHotTub
+    ? [lodgeName, parkName].filter(Boolean).join(" at ") || safeTitle
+    : safeTitle;
+
+  const defaultResortSummary = isHotTub
+    ? "🛁 Why You'll Love It:<br>🔥 Private hot tub included<br>🛏️ Comfortable lodge accommodation<br>😊 Memorable getaway"
+    : "✨ Why You'll Love It:<br>📍 Great destination & atmosphere<br>🏨 Quality accommodation<br>😊 Memorable holiday experience";
+  const [subtitleResult, resortSummaryResult] = await Promise.allSettled([
+    callOpenAI(
+      isHotTub
+        ? `Write a short, catchy subtitle (max 10 words) for a hot tub lodge break at "${propertyLabel}" in ${locationLabel}. Make it cosy and romantic. Return ONLY the subtitle text, no quotes.`
+        : `Write a short, catchy travel subtitle (max 10 words) for a "${safeTitle}" deal to ${safeDestination}. Return ONLY the subtitle text, no quotes.`,
+      "You are a travel copywriter who writes punchy, engaging holiday taglines.",
+      30,
+      usageOrgId
+    ),
+    callOpenAI(
+      isHotTub
+        ? `Write a brief, engaging lodge summary in bullet form for "${propertyLabel}" in ${locationLabel}. Focus on the cosy atmosphere, the hot tub experience, and the setting.
+
+Format:
+- First line: "<emoji> Why You'll Love It:" where <emoji> is ONE emoji that best fits this break (for example 🛁 for a hot tub lodge).
+- Then 3-4 short bullet lines, each starting with an emoji relevant to THAT line and the location.
+- Do not use any fixed or repeated lines; only mention things that are plausible for this specific lodge and location.
+
+NOTE: Use HTML <br> tags between each line. Return ONLY the summary text.`
+        : `Write a brief, engaging resort summary in bullet form for "${safeTitle}" in ${safeDestination}. Focus on what makes this destination special, the atmosphere, and key amenities.
+
+Format:
+- First line: "<emoji> Why You'll Love It:" where <emoji> is ONE emoji that best fits this destination and deal (for example 🗼 for Paris, 🎢 for Orlando, ⛷️ for a ski trip, 🌴 for a beach resort).
+- Then 3-4 short bullet lines, each starting with an emoji relevant to THAT line and the destination.
+- Do not use any fixed or forced lines.
+- Do NOT mention beaches, sand, sea or golden sands unless the destination is genuinely coastal.
+
+NOTE: Use HTML <br> tags between each line. Return ONLY the summary text.`,
+      isHotTub
+        ? "You are a travel expert who writes engaging UK lodge and holiday park descriptions."
+        : "You are a travel expert who writes engaging resort and hotel descriptions.",
+      200,
+      usageOrgId
+    ),
+  ]);
+
+  if (subtitleResult.status === "rejected") console.error("[SocialPost] Subtitle generation failed:", subtitleResult.reason?.message);
+  if (resortSummaryResult.status === "rejected") console.error("[SocialPost] Resort summary generation failed:", resortSummaryResult.reason?.message);
+
+  const subtitle = subtitleResult.status === "fulfilled" && subtitleResult.value ? subtitleResult.value : `${safeTitle} — Book Now`;
+  // The model is told to use <br> but sometimes returns plain newlines.
+  const resortSummary = toOnlySocialsBody(
+    resortSummaryResult.status === "fulfilled" && resortSummaryResult.value ? resortSummaryResult.value : defaultResortSummary
+  );
+
+  const deal: PostDeal = {
+    title: safeTitle,
+    travelDate: safeTravelDate,
+    nights: input.nights,
+    boardBasis: boardBasis || null,
+    departureAirport: departureAirport || null,
+    luggageTransfers: transferType && transferType !== "none" ? transferType : null,
+    tourOperator: tourOperator?.trim() || null,
+    price: input.price,
+    familySize: input.familySize,
+    priceBasis: input.priceBasis,
+  };
+
+  const post = toOnlySocialsBody(formatPostHTML(deal, subtitle, resortSummary, contact));
+
+  return {
+    text: {
+      title: safeTitle,
+      subtitle,
+      resortSummary,
+      post,
+      travelDate: safeTravelDate,
+      nights: input.nights,
+      boardBasis: boardBasis || null,
+      departureAirport: departureAirport || null,
+      luggageTransfers: transferType && transferType !== "none" ? transferType : null,
+      price: input.price,
+    },
+    // True when the AI could not write the subtitle or the summary and the fixed wording was used instead.
+    aiFallback: subtitleResult.status === "rejected" || resortSummaryResult.status === "rejected",
+  };
+}
+
+/** Maps a community post onto the shared post-text builder (price only when it is in pounds: the post wording uses £). */
+export function communityPostTextInput(c: CommunityPost): PostTextInput {
+  const price = c.price !== null && c.currency.toUpperCase() === "GBP" ? c.price.replace(/\.00$/, "") : null;
+  return {
+    title: c.title,
+    destination: c.destination ?? c.country ?? c.title,
+    nights: c.nights && c.nights > 0 ? c.nights : null,
+    boardBasis: c.board_basis,
+    departureAirport: c.departure_airport,
+    transferType: null,
+    travelDate: c.travel_date,
+    tourOperator: c.tour_operator,
+    price,
+    familySize: null,
+    priceBasis: c.price_basis === "total" ? "total" : "pp",
+  };
+}
+
 export const socialPostService = {
   async generatePost(params: GeneratePostParams, scope: ScopeOrTrusted): Promise<TravelDeal> {
     await assertQuoteInScope(params.quoteId, scope);
@@ -660,99 +822,34 @@ export const socialPostService = {
       tourOperator,
     } = params;
 
-    const safeTitle = title?.trim() || "Holiday Deal";
-    const safeDestination = destination?.trim() || "Unknown";
     const safeNights = Number.isFinite(Number(nights)) && Number(nights) > 0 ? Number(nights) : 1;
-    const safeTravelDate = travelDate || null;
-
-    const isHotTub = quoteType === "hot_tub_break";
-    const locationLabel = isHotTub
-      ? [parkName, parkLocation].filter(Boolean).join(", ") || safeDestination
-      : safeDestination;
-    const propertyLabel = isHotTub
-      ? [lodgeName, parkName].filter(Boolean).join(" at ") || safeTitle
-      : safeTitle;
-
-    const defaultResortSummary = isHotTub
-      ? "🛁 Why You'll Love It:<br>🔥 Private hot tub included<br>🛏️ Comfortable lodge accommodation<br>😊 Memorable getaway"
-      : "✨ Why You'll Love It:<br>📍 Great destination & atmosphere<br>🏨 Quality accommodation<br>😊 Memorable holiday experience";
-    const [subtitleResult, resortSummaryResult] = await Promise.allSettled([
-      callOpenAI(
-        isHotTub
-          ? `Write a short, catchy subtitle (max 10 words) for a hot tub lodge break at "${propertyLabel}" in ${locationLabel}. Make it cosy and romantic. Return ONLY the subtitle text, no quotes.`
-          : `Write a short, catchy travel subtitle (max 10 words) for a "${safeTitle}" deal to ${safeDestination}. Return ONLY the subtitle text, no quotes.`,
-        "You are a travel copywriter who writes punchy, engaging holiday taglines.",
-        30,
-        usageOrgId
-      ),
-      callOpenAI(
-        isHotTub
-          ? `Write a brief, engaging lodge summary in bullet form for "${propertyLabel}" in ${locationLabel}. Focus on the cosy atmosphere, the hot tub experience, and the setting.
-
-Format:
-- First line: "<emoji> Why You'll Love It:" where <emoji> is ONE emoji that best fits this break (for example 🛁 for a hot tub lodge).
-- Then 3-4 short bullet lines, each starting with an emoji relevant to THAT line and the location.
-- Do not use any fixed or repeated lines; only mention things that are plausible for this specific lodge and location.
-
-NOTE: Use HTML <br> tags between each line. Return ONLY the summary text.`
-          : `Write a brief, engaging resort summary in bullet form for "${safeTitle}" in ${safeDestination}. Focus on what makes this destination special, the atmosphere, and key amenities.
-
-Format:
-- First line: "<emoji> Why You'll Love It:" where <emoji> is ONE emoji that best fits this destination and deal (for example 🗼 for Paris, 🎢 for Orlando, ⛷️ for a ski trip, 🌴 for a beach resort).
-- Then 3-4 short bullet lines, each starting with an emoji relevant to THAT line and the destination.
-- Do not use any fixed or forced lines.
-- Do NOT mention beaches, sand, sea or golden sands unless the destination is genuinely coastal.
-
-NOTE: Use HTML <br> tags between each line. Return ONLY the summary text.`,
-        isHotTub
-          ? "You are a travel expert who writes engaging UK lodge and holiday park descriptions."
-          : "You are a travel expert who writes engaging resort and hotel descriptions.",
-        200,
-        usageOrgId
-      ),
-    ]);
-
-    if (subtitleResult.status === "rejected") console.error("[SocialPost] Subtitle generation failed:", subtitleResult.reason?.message);
-    if (resortSummaryResult.status === "rejected") console.error("[SocialPost] Resort summary generation failed:", resortSummaryResult.reason?.message);
-
-    const subtitle = subtitleResult.status === "fulfilled" && subtitleResult.value ? subtitleResult.value : `${safeTitle} — Book Now`;
-    // The model is told to use <br> but sometimes returns plain newlines.
-    const resortSummary = toOnlySocialsBody(
-      resortSummaryResult.status === "fulfilled" && resortSummaryResult.value ? resortSummaryResult.value : defaultResortSummary
-    );
 
     // Family deals (2 adults + 1-2 children) show the total price; if the total
     // is unknown, fall back to the per-person line.
     const familyDealSize = salesPrice ? familySize(passengerCounts?.adults, passengerCounts?.children) : null;
     const displayPrice = familyDealSize && salesPrice ? salesPrice : pricePerPerson || salesPrice || null;
 
-    const deal: PostDeal = {
-      title: safeTitle,
-      travelDate: safeTravelDate,
-      nights: safeNights,
-      boardBasis: boardBasis || null,
-      departureAirport: departureAirport || null,
-      luggageTransfers: transferType && transferType !== "none" ? transferType : null,
-      tourOperator: tourOperator?.trim() || null,
-      price: displayPrice,
-      familySize: familyDealSize,
-    };
-
-    const postHTML = toOnlySocialsBody(formatPostHTML(deal, subtitle, resortSummary, contact));
-
-    const generated = {
-      title: safeTitle,
-      subtitle,
-      post: postHTML,
-      resortSummary,
-      hashtags: [],
-      travelDate: safeTravelDate,
-      nights: safeNights,
-      boardBasis: boardBasis || null,
-      departureAirport: departureAirport || null,
-      luggageTransfers: transferType && transferType !== "none" ? transferType : null,
-      price: displayPrice,
-    };
+    const { text } = await buildGeneratedPostText(
+      {
+        title,
+        destination,
+        nights: safeNights,
+        boardBasis,
+        departureAirport,
+        transferType,
+        travelDate: travelDate || null,
+        quoteType,
+        lodgeName,
+        parkName,
+        parkLocation,
+        tourOperator,
+        price: displayPrice,
+        familySize: familyDealSize,
+      },
+      contact,
+      usageOrgId,
+    );
+    const generated = { ...text, hashtags: [] };
 
     // Regenerating must not create a second deal for the quote: refresh the
     // generated fields on the existing row, leaving onlySocialsId/postSchedule alone.
@@ -776,6 +873,58 @@ NOTE: Use HTML <br> tags between each line. Return ONLY the summary text.`,
       branchId: s.branchId ?? null,
       createdBy: s.userId ?? null,
     });
+  },
+
+  /**
+   * "Add to social posts": copies a community post into the caller's agency and shop as a general post, with its text
+   * generated the way "Generate post" does (same builder, the agency's own branding) and all its photos ticked. Once per
+   * shop: a copy the caller can already see (or one a concurrent request just made) is returned with alreadyAdded.
+   * When the AI could not write part of the text the draft is still created from the fixed wording and generationFailed
+   * is set; if the text could not be built at all the draft is created blank. The add itself is never lost.
+   */
+  async createGeneralFromCommunity(scope: ScopeOrTrusted, community: CommunityPost): Promise<CommunityCopyResult> {
+    const s = assertCanCreateGeneralPost(scope);
+    const existing = await socialPostRepository.findCommunityCopyForSlot(community.id, s);
+    if (existing) return { deal: existing, alreadyAdded: true, generationFailed: false };
+
+    let post = "";
+    let generationFailed = false;
+    try {
+      const branding = await socialPostRepository.findOrganizationBrandingById(s.orgId);
+      const { text, aiFallback } = await buildGeneratedPostText(communityPostTextInput(community), buildOrgSocialContact(branding), s.orgId);
+      post = text.post;
+      generationFailed = aiFallback;
+    } catch (err) {
+      console.error("[SocialPost] community post text generation failed:", err instanceof Error ? err.message : err);
+      generationFailed = true;
+    }
+
+    try {
+      const deal = await socialPostRepository.createGeneral({
+        title: community.title.trim(),
+        post,
+        orgId: s.orgId,
+        branchId: s.branchId ?? null,
+        createdBy: s.userId ?? null,
+        postImages: community.images.length > 0 ? community.images.map((image) => ({ url: image.url, selected: true })) : null,
+        communityPostId: community.id,
+        communitySourceContentAt: community.content_updated_at,
+      });
+      return { deal, alreadyAdded: false, generationFailed };
+    } catch (err) {
+      if (!isUniqueViolation(err)) throw err;
+      // Another request for the same shop won the race: hand back its copy.
+      const winner = await socialPostRepository.findCommunityCopyForSlot(community.id, s);
+      if (!winner) throw err;
+      return { deal: winner, alreadyAdded: true, generationFailed: false };
+    }
+  },
+
+  /** One general post as the list returns it; 404 when it does not exist or the caller may not see it. */
+  async getGeneralPost(id: string, scope: ScopeOrTrusted): Promise<GeneralPostListItem> {
+    const row = await socialPostRepository.findGeneralRowInScope(id, scope);
+    if (!row) throw new AppError("Travel deal not found", 404);
+    return { ...row, isGeneralPost: true, status: deriveGeneralStatus(row) };
   },
 
   async listGeneralPosts(filters: GeneralPostFilters, scope: ScopeOrTrusted): Promise<GeneralPostPage> {

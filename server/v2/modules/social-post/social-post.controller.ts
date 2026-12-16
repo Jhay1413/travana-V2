@@ -19,6 +19,12 @@ export const socialPostController = {
     return successResponse(res, page, "General posts retrieved successfully");
   }),
 
+  getGeneralPost: asyncHandler(async (req: Request, res: Response) => {
+    const { id } = req.params as { id: string };
+    const post = await socialPostService.getGeneralPost(id, getScope(req));
+    return successResponse(res, post, "General post retrieved successfully");
+  }),
+
   getGeneralPostStatusCounts: asyncHandler(async (req: Request, res: Response) => {
     const counts = await socialPostService.getGeneralPostStatusCounts(parseGeneralCountsQuery(req.query), getScope(req));
     return successResponse(res, counts, "General post status counts retrieved successfully");

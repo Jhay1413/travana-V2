@@ -16,13 +16,14 @@ import {
   partitionAcceptableImageUrls,
   UNUSABLE_IMAGE_LABEL,
   buildImageProxyUrl,
+  copyPublicImageToPrefix,
 } from "./image-storage";
 
 describe("public image key allow-list", () => {
   it("lists exactly the prefixes the app stores public images under", () => {
     expect([...DEAL_IMAGE_KEY_PREFIXES]).toEqual(["quote-images/", "booking-images/", "hub-images/", "social-upscale/", "image-upscale/"]);
     expect([...PUBLIC_IMAGE_KEY_PREFIXES]).toEqual([
-      "quote-images/", "booking-images/", "hub-images/", "social-upscale/", "image-upscale/", "social-media/",
+      "quote-images/", "booking-images/", "hub-images/", "social-upscale/", "image-upscale/", "social-media/", "community-posts/",
       "tour-operator-logos/", "training-assets/", "training-thumbnails/", "training-videos/",
     ]);
   });
@@ -145,5 +146,62 @@ describe("social-media/ uploads stay out of galleries and the delete helper", ()
     send.mockReset();
     await deleteImageByStoredUrl(social);
     expect(send).not.toHaveBeenCalled();
+  });
+});
+
+describe("copyPublicImageToPrefix", () => {
+  const head = (over: Record<string, unknown> = {}) => ({ ContentType: "image/jpeg", ContentLength: 1000, ...over });
+
+  it("looks at the object, then copies it to a fresh key under the prefix keeping the extension, leaving the source alone", async () => {
+    send.mockReset();
+    send.mockResolvedValueOnce(head()).mockResolvedValueOnce({});
+    const url = await copyPublicImageToPrefix("quote-images/1-a b.jpg", "community-posts/post1");
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(send.mock.calls[0][0].input).toEqual({ Bucket: "bucket", Key: "quote-images/1-a b.jpg" });
+    const input = send.mock.calls[1][0].input as { Bucket: string; CopySource: string; Key: string };
+    expect(input.Bucket).toBe("bucket");
+    expect(input.CopySource).toBe("bucket/quote-images/1-a%20b.jpg");
+    expect(input.Key).toMatch(/^community-posts\/post1\/\d+-[0-9a-f-]+\.jpg$/);
+    expect(s3KeyFromStoredUrl(url)).toBe(input.Key);
+  });
+
+  it("copies from deal gallery and social upload prefixes only", async () => {
+    for (const key of ["quote-images/a.jpg", "booking-images/a.jpg", "hub-images/a.jpg", "social-upscale/a.jpg", "image-upscale/a.jpg", "social-media/o1/a.jpg"]) {
+      send.mockReset();
+      send.mockResolvedValueOnce(head()).mockResolvedValueOnce({});
+      await expect(copyPublicImageToPrefix(key, "community-posts/p")).resolves.toContain("community-posts");
+    }
+  });
+
+  it("refuses private, traversing and non-gallery keys (logos, training, community) without calling S3", async () => {
+    send.mockReset();
+    for (const key of [
+      "client-files/1.pdf", "quote-images/../hr/doc.pdf", "/quote-images/1.jpg",
+      "tour-operator-logos/a.png", "training-videos/a.mp4", "training-assets/a.jpg", "community-posts/p/a.jpg",
+    ]) {
+      await expect(copyPublicImageToPrefix(key, "community-posts/post1")).rejects.toMatchObject({ statusCode: 400 });
+    }
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("refuses an object that is not an allowed image type, is empty, or is over 8 MB, and never copies it", async () => {
+    for (const bad of [
+      head({ ContentType: "application/pdf" }),
+      head({ ContentType: "image/svg+xml" }),
+      head({ ContentType: undefined }),
+      head({ ContentLength: 0 }),
+      head({ ContentLength: 8 * 1024 * 1024 + 1 }),
+    ]) {
+      send.mockReset();
+      send.mockResolvedValueOnce(bad);
+      await expect(copyPublicImageToPrefix("quote-images/a.jpg", "community-posts/p")).rejects.toMatchObject({ statusCode: 400 });
+      expect(send).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it("accepts a content type with parameters and an object of exactly 8 MB", async () => {
+    send.mockReset();
+    send.mockResolvedValueOnce(head({ ContentType: "Image/PNG; charset=binary", ContentLength: 8 * 1024 * 1024 })).mockResolvedValueOnce({});
+    await expect(copyPublicImageToPrefix("quote-images/a.png", "community-posts/p")).resolves.toContain("community-posts");
   });
 });

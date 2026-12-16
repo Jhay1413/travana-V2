@@ -1,6 +1,6 @@
 import type { UseFormReturn } from "react-hook-form";
 import type { QueryClient } from "@tanstack/react-query";
-import type { JsonMappingResult } from "@/features/json-mapper/api/json-mapper.api";
+import type { JsonMappingInput, JsonMappingResult } from "@/features/json-mapper/api/json-mapper.api";
 import { normalizeTransferType, resolveImportedTransferType } from "@/features/quote/types/quote-form.types";
 import { mapScraperFlightsToFormFields, type ParsedConnectingLeg, type ScraperFlight } from "@/lib/scraper-json-parser";
 
@@ -14,6 +14,8 @@ export interface JsonImportDeps {
   queryClient: QueryClient;
   lookupKeys: { parks: readonly unknown[]; lodges: (id: string) => readonly unknown[] };
   toast: (opts: { title: string; description?: string; variant?: "default" | "destructive" }) => void;
+  /** Where ids are looked up. Absent = the staff endpoint (the deal finder form passes its own). */
+  mapToIds?: (input: JsonMappingInput) => Promise<JsonMappingResult>;
   setImageUrls?: (updater: (prev: string[]) => string[]) => void;
   skipLodgeResetRef?: React.MutableRefObject<boolean>;
   fallbackFieldMapper?: (data: Record<string, any>, setIfPresent: (key: string, val: unknown) => void, toIsoDate: (d: string | undefined) => string) => void;
@@ -410,7 +412,7 @@ async function handleScraperJson(data: Record<string, any>, deps: JsonImportDeps
     ...lineItemsInput,
   };
 
-  const idMapping = await jsonMapperApi.mapToIds(mappingInput);
+  const idMapping = await (deps.mapToIds ?? jsonMapperApi.mapToIds)(mappingInput);
 
   // The board basis / room type / tour operator dropdowns render from full-list
   // caches, and mapToIds FIND-OR-CREATES — so any of them may now name a row the
@@ -767,7 +769,7 @@ async function handleCruiseJson(data: Record<string, any>, deps: JsonImportDeps)
   // Find-or-create the catalog rows server-side, then refresh the lookups so the
   // newly-created line/ship/voyage become selectable and the names resolve.
   try {
-    const result = await jsonMapperApi.mapToIds({
+    const result = await (deps.mapToIds ?? jsonMapperApi.mapToIds)({
       tourOperator,
       cruiseLine,
       shipName,

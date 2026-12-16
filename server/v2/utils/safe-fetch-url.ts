@@ -1,42 +1,44 @@
 import { lookup } from "node:dns/promises";
-import { isIP } from "node:net";
+import dns from "node:dns";
+import http from "node:http";
+import https from "node:https";
+import { BlockList, isIP } from "node:net";
 import { AppError } from "./error-handler";
 
-function ipv4ToParts(ip: string): number[] {
-  return ip.split(".").map((part) => Number(part));
-}
+/**
+ * Every range a server-side fetch must never reach. net.BlockList parses and normalises each address, so a hex form such
+ * as ::ffff:7f00:1 is the same address as 127.0.0.1 and cannot slip past a textual check.
+ */
+const BLOCKED = new BlockList();
+const BLOCKED_V4: readonly (readonly [string, number])[] = [
+  ["0.0.0.0", 8], // "this" network, incl. 0.0.0.0
+  ["10.0.0.0", 8],
+  ["100.64.0.0", 10], // carrier-grade NAT
+  ["127.0.0.0", 8], // loopback
+  ["169.254.0.0", 16], // link-local incl. cloud metadata 169.254.169.254
+  ["172.16.0.0", 12],
+  ["192.168.0.0", 16],
+  ["198.18.0.0", 15], // benchmarking
+  ["224.0.0.0", 4], // multicast
+  ["240.0.0.0", 4], // reserved, incl. broadcast
+];
+const BLOCKED_V6: readonly (readonly [string, number])[] = [
+  ["::", 96], // unspecified, ::1 and IPv4-compatible addresses (::a.b.c.d, ::7f00:1)
+  ["64:ff9b::", 96], // NAT64: embeds an IPv4 address
+  ["64:ff9b:1::", 48], // local-use NAT64
+  ["2002::", 16], // 6to4: embeds an IPv4 address
+  ["fc00::", 7], // unique local
+  ["fe80::", 10], // link-local
+  ["ff00::", 8], // multicast
+];
+for (const [network, prefix] of BLOCKED_V4) BLOCKED.addSubnet(network, prefix, "ipv4");
+for (const [network, prefix] of BLOCKED_V6) BLOCKED.addSubnet(network, prefix, "ipv6");
 
-function isPrivateIpv4(ip: string): boolean {
-  const [a, b] = ipv4ToParts(ip);
-  return (
-    a === 0 || // 0.0.0.0/8 ("this" network, incl. 0.0.0.0)
-    a === 10 ||
-    a === 127 ||
-    (a === 169 && b === 254) || // link-local incl. cloud metadata 169.254.169.254
-    (a === 172 && b >= 16 && b <= 31) ||
-    (a === 192 && b === 168) ||
-    (a === 100 && b >= 64 && b <= 127) // carrier-grade NAT
-  );
-}
-
-function isPrivateIpv6(ip: string): boolean {
-  const lower = ip.toLowerCase();
-  // IPv4-mapped (::ffff:a.b.c.d) is judged by its embedded IPv4 address.
-  const mapped = lower.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/);
-  if (mapped) return isPrivateIpv4(mapped[1]);
-  if (lower === "::" || lower === "::1") return true;
-  const firstGroup = parseInt(lower.split(":")[0] || "0", 16);
-  return (
-    (firstGroup & 0xfe00) === 0xfc00 || // fc00::/7 unique local
-    (firstGroup & 0xffc0) === 0xfe80 // fe80::/10 link-local
-  );
-}
-
-/** True for loopback, private, link-local, metadata and unspecified addresses (and anything unparseable). */
+/** True for loopback, private, link-local, metadata, multicast and unspecified addresses (and anything unparseable). */
 export function isPrivateAddress(ip: string): boolean {
   const version = isIP(ip);
-  if (version === 4) return isPrivateIpv4(ip);
-  if (version === 6) return isPrivateIpv6(ip);
+  if (version === 4) return BLOCKED.check(ip, "ipv4");
+  if (version === 6) return BLOCKED.check(ip, "ipv6");
   return true;
 }
 
@@ -73,4 +75,31 @@ export async function assertPublicHttpUrl(rawUrl: string): Promise<void> {
   if (addresses.length === 0 || addresses.some((entry) => isPrivateAddress(entry.address))) {
     throw new AppError("Image URL points to a private address", 400);
   }
+}
+
+type LookupCallback = (err: NodeJS.ErrnoException | null, address?: string | dns.LookupAddress[], family?: number) => void;
+
+/**
+ * A DNS lookup for an HTTP agent that resolves the host ONCE, refuses it unless every answer is a public address, and
+ * hands the socket that one address. Because the address that was checked is the address that is connected to, a host
+ * that answers differently the second time (DNS rebinding) cannot reach an internal address.
+ */
+export function publicOnlyLookup(hostname: string, options: dns.LookupOptions, callback: LookupCallback): void {
+  dns.lookup(hostname, { all: true }, (err, addresses) => {
+    if (err) return callback(err);
+    if (addresses.length === 0 || addresses.some((entry) => isPrivateAddress(entry.address))) {
+      return callback(Object.assign(new Error("Image URL points to a private address"), { code: "EPRIVATEADDR" }));
+    }
+    const pinned = addresses[0];
+    if (options && options.all) return callback(null, [pinned]);
+    return callback(null, pinned.address, pinned.family);
+  });
+}
+
+/** Axios `httpAgent` / `httpsAgent` that only ever connect to the public address they resolved (see publicOnlyLookup). */
+export function createPublicOnlyAgents(): { httpAgent: http.Agent; httpsAgent: https.Agent } {
+  return {
+    httpAgent: new http.Agent({ lookup: publicOnlyLookup as never }),
+    httpsAgent: new https.Agent({ lookup: publicOnlyLookup as never }),
+  };
 }

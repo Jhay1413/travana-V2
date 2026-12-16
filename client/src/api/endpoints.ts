@@ -12,9 +12,42 @@ export const API_V2 = "/api/v2";
 export const SOCIAL_POST_ENDPOINTS = {
   create: `${API_V2}/social-posts`,
   generalList: `${API_V2}/social-posts/general`,
+  generalDetail: (id: string) => `${API_V2}/social-posts/general/${encodeURIComponent(id)}`,
   generalStatusCounts: `${API_V2}/social-posts/general/status-counts`,
   generalPresign: `${API_V2}/social-posts/general/uploads/presign`,
   remove: (id: string) => `${API_V2}/social-posts/${encodeURIComponent(id)}`,
+} as const;
+
+/** Community Posts: platform-wide scraped deals (staff board) and the Super Admin hide/unhide list. */
+export const COMMUNITY_POST_ENDPOINTS = {
+  list: `${API_V2}/community-posts`,
+  detail: (id: string) => `${API_V2}/community-posts/${encodeURIComponent(id)}`,
+  addToSocial: (id: string) => `${API_V2}/community-posts/${encodeURIComponent(id)}/add-to-social`,
+  adminList: `${API_V2}/platform-admin/community-posts`,
+  adminStatus: (id: string) => `${API_V2}/platform-admin/community-posts/${encodeURIComponent(id)}`,
+} as const;
+
+/** The staff endpoints the quote form uses (the deal finder form swaps them for its own, see DEAL_FINDER_ENDPOINTS). */
+export const STAFF_IMPORT_PAGE_URL = `${API_V2}/scrapers/import-page`;
+export const STAFF_MAP_TO_IDS_URL = `${API_V2}/json-mapper/map-to-ids`;
+export const STAFF_PRESIGN_URL = `${API_V2}/quotes/images/presign`;
+
+/** The Deal finder role (no agency): its own Community posts, the form's lookups, and the Super Admin account list. */
+const DEAL_FINDER_BASE = `${API_V2}/deal-finder`;
+const DEAL_FINDER_ADMIN_BASE = `${API_V2}/platform-admin/deal-finders`;
+export const DEAL_FINDER_ENDPOINTS = {
+  posts: `${DEAL_FINDER_BASE}/posts`,
+  post: (id: string) => `${DEAL_FINDER_BASE}/posts/${encodeURIComponent(id)}`,
+  presign: `${DEAL_FINDER_BASE}/images/presign`,
+  airports: `${DEAL_FINDER_BASE}/airports`,
+  tourOperators: `${DEAL_FINDER_BASE}/tour-operators`,
+  supplierScrapers: `${DEAL_FINDER_BASE}/supplier-scrapers`,
+  importPage: `${DEAL_FINDER_BASE}/import-page`,
+  mapToIds: `${DEAL_FINDER_BASE}/map-to-ids`,
+  adminList: DEAL_FINDER_ADMIN_BASE,
+  adminDeactivate: (id: string) => `${DEAL_FINDER_ADMIN_BASE}/${encodeURIComponent(id)}/deactivate`,
+  adminReactivate: (id: string) => `${DEAL_FINDER_ADMIN_BASE}/${encodeURIComponent(id)}/reactivate`,
+  adminPassword: (id: string) => `${DEAL_FINDER_ADMIN_BASE}/${encodeURIComponent(id)}/password`,
 } as const;
 
 export const ORGANIZATION_OVERVIEW_ENDPOINTS = {

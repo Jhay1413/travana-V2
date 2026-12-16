@@ -17,6 +17,7 @@ vi.mock("./tour-operator.repository", () => ({
     insert: vi.fn(),
     update: vi.fn(),
     searchCatalogue: vi.fn(),
+    listActiveCatalogue: vi.fn(),
   },
 }));
 vi.mock("../platform-admin/platform-admin-audit.repository", () => ({
@@ -348,5 +349,12 @@ describe("exportCsv", () => {
     expect(agent).not.toContain("secret");
     expect(agent).toContain("ann,,10,14");
     expect(links.listForOrg).toHaveBeenCalledWith("o1", true);
+  });
+});
+
+describe("tourOperatorService.listActiveCatalogue", () => {
+  it("returns the global catalogue rows with no org or scope check", async () => {
+    vi.mocked(catalogue.listActiveCatalogue).mockResolvedValue([{ id: "op1", name: "TUI", code: "TUI", logo_url: null }]);
+    await expect(tourOperatorService.listActiveCatalogue()).resolves.toEqual([{ id: "op1", name: "TUI", code: "TUI", logo_url: null }]);
   });
 });

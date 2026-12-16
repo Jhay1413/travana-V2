@@ -8,6 +8,8 @@ type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 export const CATALOGUE_SEARCH_LIMIT = 50;
 export const CATALOGUE_BROWSE_LIMIT = 200;
+/** Ceiling for the full-catalogue picker (the catalogue holds a few hundred operators). */
+export const CATALOGUE_ALL_LIMIT = 2000;
 
 /** Catalogue only (one entity). Org settings live in org-tour-operator.repository. */
 export const tourOperatorRepository = {
@@ -74,6 +76,18 @@ export const tourOperatorRepository = {
     return filtered
       .orderBy(sql`lower(${tour_operator.name})`)
       .limit(term ? CATALOGUE_SEARCH_LIMIT : CATALOGUE_BROWSE_LIMIT);
+  },
+
+  /**
+   * The whole global catalogue for Deal finder pickers (no agency link, so no commission or credentials), A-Z.
+   * The catalogue has no active flag (only an agency link can be switched off), so every row counts as active.
+   */
+  async listActiveCatalogue(): Promise<Pick<TourOperatorLookup, "id" | "name" | "code" | "logo_url">[]> {
+    return db
+      .select({ id: tour_operator.id, name: tour_operator.name, code: tour_operator.code, logo_url: tour_operator.logo_url })
+      .from(tour_operator)
+      .orderBy(sql`lower(${tour_operator.name})`)
+      .limit(CATALOGUE_ALL_LIMIT);
   },
 
   /** Inserts a catalogue row; returns null when the name already exists (unique index race). */

@@ -6,8 +6,8 @@ import { formSectionDomId } from "@/features/quote/lib/quote-section-ids";
 import { Input } from "@/components/ui/input";
 import { FormSection } from "@/components/shared/form-shell";
 import { fmInputClass, fmLabelClass } from "@/features/quote/components/fm-classes";
-import { useTourOperators } from "@/hooks/queries";
-import { operatorCommissionPct, recomputePricing, type PricingField } from "@/features/quote/lib/pricing";
+import { useQuoteFormSources } from "@/features/quote/lib/form-sources";
+import { operatorCommissionPct, recomputePricing, totalPerTraveller, type PricingField } from "@/features/quote/lib/pricing";
 import { extrasCustomerTotal, formTotalProfit } from "@/features/quote/lib/quote-money";
 import { cn } from "@/lib/utils";
 import type { SharedHolidayFormValues } from "@/features/quote/types";
@@ -42,14 +42,16 @@ function PoundInput({ className, prefix = "£", ...props }: React.ComponentProps
  * editable "Commission" — the same split the card layout's breakdown line
  * prints.
  */
-export function QuoteDrawerCostingsSection() {
+export function QuoteDrawerCostingsSection({ priceOnly = false }: { /** The deal finder form asks for the total price only; commission, discount, service charge and profit are agency business. */ priceOnly?: boolean } = {}) {
   const { control, getValues, setValue } = useFormContext<SharedHolidayFormValues>();
+  const { useTourOperators } = useQuoteFormSources();
   const { data: tourOperatorsData } = useTourOperators();
   const [price, commission, discount, serviceCharge, pricePerPerson] = useWatch({
     control,
     name: ["price", "commission", "discount", "serviceCharge", "pricePerPerson"],
   });
 
+  const [dealAdults, dealChildren] = useWatch({ control, name: ["passengersAdults", "passengersChildren"] });
   const [transfers, carHires, attractionTickets, loungePasses, airportParkings, extraAccommodations] = useWatch({
     control,
     name: ["transfers", "carHires", "attractionTickets", "loungePasses", "airportParkings", "extraAccommodations"],
@@ -130,6 +132,24 @@ export function QuoteDrawerCostingsSection() {
       )}
     />
   );
+
+  const dealPerPerson = totalPerTraveller(price, dealAdults, dealChildren);
+  if (priceOnly) {
+    return (
+      <FormSection
+        id={formSectionDomId("costings")}
+        title="Price"
+        icon={<PoundSterling size={16} color="#D97706" aria-hidden="true" />}
+        data-testid="drawer-section-costings"
+      >
+        <div className="fm-grid fm-g2">{renderPriceField(priceField)}</div>
+        <p className="mt-2.5 text-xs text-[#6B7686]" data-testid="drawer-costing-summary">
+          The card shows the price per person: the total divided by the travellers.
+          {dealPerPerson !== null ? ` £${dealPerPerson.toFixed(2)} per person.` : ""}
+        </p>
+      </FormSection>
+    );
+  }
 
   return (
     <FormSection

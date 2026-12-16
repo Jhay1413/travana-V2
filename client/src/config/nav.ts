@@ -88,6 +88,7 @@ const AGENT_NAV: NavConfig = [
       { path: "/agent-overview", label: "Agent Dashboard", icon: LayoutDashboard },
       { path: "/pipeline", label: "Pipeline", icon: Kanban },
       { path: "/social-posts", label: "Social Posts", icon: ThumbsUp },
+      { path: "/community-posts", label: "Community Posts", icon: Users },
       { path: "/conversations", label: "Inbox", icon: Mail, badge: "conversations" },
       { path: "/tickets", label: "Tickets", icon: Tag, badge: "tickets" },
       { path: "/chat", label: "Live Chat", icon: MessageCircleMore },
@@ -109,6 +110,8 @@ const BRANCH_MANAGER_NAV: NavConfig = [
       { path: "/conversations", label: "Inbox", icon: Inbox, badge: "conversations" },
       { path: "/chat", label: "Live Chat", icon: MessageSquare },
       { path: "/sms-center", label: "Text", icon: MessageCircle },
+      { path: "/social-posts", label: "Social Posts", icon: Share2 },
+      { path: "/community-posts", label: "Community Posts", icon: Users },
       { path: "/destination-guru", label: "Destination Guru", icon: TreePalm },
       { path: "/trip-explorer", label: "Trip Explorer", icon: Compass },
       { path: "/branch/targets", label: "Targets", icon: Target },
@@ -191,7 +194,7 @@ const PLATFORM_DATA_MANAGEMENT_SECTION: NavSection = {
   ],
 };
 
-// The eight everyday pages (Daily Brief first) sit on top; every other admin page is grouped under "Settings".
+// The ten everyday pages (Daily Brief first) sit on top; every other admin page is grouped under "Settings".
 const ORG_ADMIN_NAV: NavConfig = [
   {
     id: "overview",
@@ -203,6 +206,8 @@ const ORG_ADMIN_NAV: NavConfig = [
       { path: "/clients", label: "Clients", icon: Contact },
       { path: "/agency/departures", label: "Departures", icon: Plane },
       { path: "/agency/messages", label: "Messages", icon: MessagesSquare },
+      { path: "/social-posts", label: "Social Posts", icon: Share2 },
+      { path: "/community-posts", label: "Community Posts", icon: Users },
       { path: "/agency/integrations", label: "Integrations", icon: Plug },
     ],
   },
@@ -270,6 +275,7 @@ const PLATFORM_ADMIN_NAV: NavConfig = [
       { path: "/platform-admin/audit-log", label: "Audit Log", icon: Activity },
       { path: "/platform-admin/supplier-scrapers", label: "Supplier Scrapers", icon: Link2 },
       { path: "/platform-admin/catalogue-changes", label: "Catalogue Changes", icon: History },
+      { path: "/platform-admin/community-posts", label: "Community Posts", icon: Users },
     ],
   },
   PLATFORM_DATA_MANAGEMENT_SECTION,
@@ -289,14 +295,23 @@ const SOCIAL_MEDIA_NAV: NavConfig = [
     id: "main",
     items: [
       { path: "/social-posts", label: "Social Posts", icon: Share2 },
+      { path: "/community-posts", label: "Community Posts", icon: Users },
       { path: "/my-profile", label: "My Profile", icon: UserCircle },
     ],
   },
 ];
 
-// Homeworkers get the agent nav minus Social Posts and Inbox, which the server
+// Deal finders belong to no agency and see nothing but Community Posts.
+const DEAL_FINDER_NAV: NavConfig = [
+  {
+    id: "main",
+    items: [{ path: "/community-posts", label: "Community Posts", icon: Users }],
+  },
+];
+
+// Homeworkers get the agent nav minus Social Posts, Community Posts and Inbox, which the server
 // denies for that role.
-const HOMEWORKER_HIDDEN_PATHS = ["/social-posts", "/conversations"];
+const HOMEWORKER_HIDDEN_PATHS = ["/social-posts", "/community-posts", "/conversations"];
 const HOMEWORKER_NAV: NavConfig = AGENT_NAV.map((section) => ({
   ...section,
   items: [
@@ -314,6 +329,7 @@ export const NAV_BY_ROLE: Record<OrgRole, NavConfig> = {
   platform_admin: PLATFORM_ADMIN_NAV,
   referral_agent: REFERRAL_NAV,
   social_media_manager: SOCIAL_MEDIA_NAV,
+  deal_finder: DEAL_FINDER_NAV,
 };
 
 export function getNavForRole(orgRole: OrgRole | null | undefined): NavConfig {
@@ -331,6 +347,7 @@ const ROLE_RANK: Record<OrgRole, number> = {
   social_media_manager:  50,
   homeworker:            40,
   referral_agent:        20,
+  deal_finder:           10,
 };
 
 const ROLE_GROUP_META: Record<OrgRole, { label: string; icon: LucideIcon }> = {
@@ -341,6 +358,7 @@ const ROLE_GROUP_META: Record<OrgRole, { label: string; icon: LucideIcon }> = {
   social_media_manager: { label: "Social",    icon: Share2 },
   homeworker:           { label: "Homeworker", icon: TrendingUp },
   referral_agent:       { label: "Affiliate", icon: Link2 },
+  deal_finder:          { label: "Deals",     icon: Users },
 };
 
 /**

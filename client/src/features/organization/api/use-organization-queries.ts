@@ -9,9 +9,10 @@ export const organizationKeys = {
   seats: () => [...organizationKeys.members(), "seats"] as const,
 };
 
-export function useCurrentOrganization() {
+export function useCurrentOrganization(options?: { enabled?: boolean }) {
   return useQuery<Organization>({
     queryKey: organizationKeys.current(),
+    enabled: options?.enabled ?? true,
     queryFn: organizationApi.getMine,
     staleTime: 60_000,
     // The sidenav mounts this observer for the whole session and never remounts,

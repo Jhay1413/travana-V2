@@ -98,6 +98,9 @@ export const createGeneralPostSchema = z.object({
 /** DELETE /social-posts/:id (general posts only; the service refuses quote-backed ones). */
 export const deleteGeneralPostSchema = z.object({ params: z.object({ id: z.string().uuid() }) });
 
+/** GET /social-posts/general/:id */
+export const generalPostIdSchema = z.object({ params: z.object({ id: z.string().uuid() }) });
+
 const isoDateTime = z.string().refine((v) => !Number.isNaN(new Date(v).getTime()), { message: "Must be an ISO date-time" });
 
 const generalListQuery = z.object({
