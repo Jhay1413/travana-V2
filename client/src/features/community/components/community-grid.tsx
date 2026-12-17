@@ -3,9 +3,9 @@ import { useLocation } from "wouter";
 import { Users } from "lucide-react";
 import { Spinner } from "@/components/ui/spinner";
 import { useToast } from "@/hooks/use-toast";
-import { errorMessage, scheduleDeepLink } from "@/features/social";
+import { errorMessage } from "@/features/social";
 import { useAddToSocial, useCommunityPostsInfinite } from "../api/use-community-queries";
-import { addResultToast } from "../lib/add-result";
+import { addResultLink, addResultToasts } from "../lib/add-result";
 import {
   DEFAULT_COMMUNITY_FILTERS,
   hasActiveCommunityFilters,
@@ -85,9 +85,8 @@ export function CommunityGrid({ onCountsChange }: CommunityGridProps) {
     setAddingId(post.id);
     try {
       const result = await addToSocial.mutateAsync(post.id);
-      const notice = addResultToast(result);
-      if (notice) toast(notice);
-      setLocation(scheduleDeepLink(result.postId));
+      for (const notice of addResultToasts(result)) toast(notice);
+      setLocation(addResultLink(result));
     } catch (err) {
       toast({ title: "Could not add this deal", description: errorMessage(err, "Try again."), variant: "destructive" });
     } finally {

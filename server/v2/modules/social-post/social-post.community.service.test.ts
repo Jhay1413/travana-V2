@@ -4,8 +4,11 @@ const mocks = vi.hoisted(() => ({
   openaiCreate: vi.fn(),
   repo: {
     findCommunityCopyForSlot: vi.fn(),
+    findStaleCommunityCopyQuoteIds: vi.fn(),
+    releaseDeletedCommunityCopies: vi.fn(),
     findOrganizationBrandingById: vi.fn(),
-    createGeneral: vi.fn(),
+    findPassengerCountsForQuote: vi.fn(),
+    create: vi.fn(),
     findGeneralRowInScope: vi.fn(),
   },
 }));
@@ -26,9 +29,10 @@ vi.mock("../quote/quote-image.service", () => ({ quoteImageService: {} }));
 vi.mock("../usage/usage.service", () => ({ usageService: { recordAiUsage: vi.fn() } }));
 vi.mock("../ai-embeddings/ai-embeddings.service", () => ({ aiEmbeddingsService: {} }));
 
-import { socialPostService, communityPostTextInput } from "./social-post.service";
+import { socialPostService } from "./social-post.service";
 import type { Scope } from "../../utils/scope";
 import type { CommunityPost } from "@shared/schema";
+import type { QuoteCardFieldsInput } from "@shared/social/quote-card-fields";
 
 function scope(over: Partial<Scope> = {}): Scope {
   return { orgId: "org1", branchId: "b1", orgRole: "agent", orgRoles: ["agent"], userId: "u1", branchType: "shop", ownsHomeworkerBranch: false, ...over };
@@ -42,6 +46,14 @@ function community(over: Partial<CommunityPost> = {}): CommunityPost {
     images: [{ url: "/api/v2/files/img?key=community-posts%2Fcp1%2Fa.jpg", sourceUrl: "https://x/a.jpg" }],
     status: "active", content_updated_at: new Date("2026-12-01T10:00:00.123Z"), source_updated_at: null, raw_payload: null, created_at: new Date(), updated_at: new Date(),
     ...over,
+  } as CommunityPost;
+}
+
+function card(over: Partial<QuoteCardFieldsInput> = {}): QuoteCardFieldsInput {
+  return {
+    id: "q1", title: "Costa Escape", travel_date: "2027-06-01", quote_type: "manual", num_of_nights: 7, country_name: "Spain", destination_name: "Majorca",
+    transfer_type: "None", sales_price: "998.00", price_per_person: "499.00", main_tour_operator_name: "Jet2 Holidays", departing_airport_name: "Manchester",
+    accommodations: [{ accomodation_name: "Hotel Sol", board_basis_name: "All Inclusive" }], ...over,
   };
 }
 
@@ -51,112 +63,114 @@ beforeEach(() => {
   vi.spyOn(console, "error").mockImplementation(() => undefined);
   mocks.repo.findCommunityCopyForSlot.mockResolvedValue(null);
   mocks.repo.findOrganizationBrandingById.mockResolvedValue({ name: "Acme", settings: { social: { phone: "0123 456" } } });
-  mocks.repo.createGeneral.mockImplementation(async (d: Record<string, unknown>) => ({ id: "g1", ...d }));
+  mocks.repo.findPassengerCountsForQuote.mockResolvedValue({ adults: 2, children: 0 });
+  mocks.repo.create.mockImplementation(async (d: Record<string, unknown>) => ({ id: "d1", ...d }));
   mocks.openaiCreate.mockResolvedValue({ choices: [{ message: { content: "Generated line" } }], usage: undefined });
 });
 
-describe("communityPostTextInput", () => {
-  it("maps price and basis, drops .00 and omits a non-GBP price", () => {
-    expect(communityPostTextInput(community())).toMatchObject({ price: "499", priceBasis: "pp", nights: 7, destination: "Spain", familySize: null });
-    expect(communityPostTextInput(community({ price: "1200.50", price_basis: "total" }))).toMatchObject({ price: "1200.50", priceBasis: "total" });
-    expect(communityPostTextInput(community({ currency: "EUR" })).price).toBeNull();
-    expect(communityPostTextInput(community({ nights: null, destination: null })).nights).toBeNull();
-  });
-});
-
-describe("socialPostService.createGeneralFromCommunity", () => {
+describe("socialPostService.generateCommunityQuotePost", () => {
   it("refuses homeworkers and callers with no agency or no shop", async () => {
     const hw = scope({ orgRole: "homeworker", orgRoles: ["homeworker"] });
-    await expect(socialPostService.createGeneralFromCommunity(hw, community())).rejects.toMatchObject({ statusCode: 403 });
-    await expect(socialPostService.createGeneralFromCommunity({ orgId: null }, community())).rejects.toMatchObject({ statusCode: 403 });
-    await expect(socialPostService.createGeneralFromCommunity(scope({ branchId: null }), community())).rejects.toMatchObject({ statusCode: 403 });
-    expect(mocks.repo.createGeneral).not.toHaveBeenCalled();
+    await expect(socialPostService.generateCommunityQuotePost("q1", hw, community(), card())).rejects.toMatchObject({ statusCode: 403 });
+    await expect(socialPostService.generateCommunityQuotePost("q1", { orgId: null }, community(), card())).rejects.toMatchObject({ statusCode: 403 });
+    await expect(socialPostService.generateCommunityQuotePost("q1", scope({ branchId: null }), community(), card())).rejects.toMatchObject({ statusCode: 403 });
+    expect(mocks.repo.create).not.toHaveBeenCalled();
   });
 
-  it("creates a stamped draft with generated text in the agency's branding and every photo ticked", async () => {
-    const result = await socialPostService.createGeneralFromCommunity(scope(), community());
-    expect(result).toMatchObject({ alreadyAdded: false, generationFailed: false });
-    const data = mocks.repo.createGeneral.mock.calls[0][0] as Record<string, unknown> & { post: string };
+  it("is a 422 when the quote has no travel date", async () => {
+    await expect(socialPostService.generateCommunityQuotePost("q1", scope(), community(), card({ travel_date: null }))).rejects.toMatchObject({ statusCode: 422 });
+    expect(mocks.repo.create).not.toHaveBeenCalled();
+  });
+
+  it("generates the text like Generate post and inserts a STAMPED, quote-backed deal for the community slot", async () => {
+    const result = await socialPostService.generateCommunityQuotePost("q1", scope(), community(), card());
+    expect(result).toMatchObject({ lostRace: false, generationFailed: false });
+    const data = mocks.repo.create.mock.calls[0][0] as Record<string, unknown> & { post: string };
     expect(data).toMatchObject({
-      title: "Costa Escape", orgId: "org1", branchId: "b1", createdBy: "u1", communityPostId: "cp1", communitySourceContentAt: new Date("2026-12-01T10:00:00.123Z"),
-      postImages: [{ url: "/api/v2/files/img?key=community-posts%2Fcp1%2Fa.jpg", selected: true }],
+      quote_id: "q1", org_id: "org1", branch_id: "b1", created_by: "u1", community_post_id: "cp1",
+      community_source_content_at: new Date("2026-12-01T10:00:00.123Z"), title: "Costa Escape", hashtags: [],
     });
     expect(data.post).toContain("Costa Escape");
     expect(data.post).toContain("7 Nights");
-    expect(data.post).toContain("£499pp");
+    expect(data.post).toContain("£499.00pp");
+    expect(data.post).not.toContain("None");
     expect(data.post).toContain("Generated line");
     expect(data.post).toContain("0123 456");
     expect(mocks.repo.findOrganizationBrandingById).toHaveBeenCalledWith("org1");
   });
 
-  it("labels a total price without pp", async () => {
-    await socialPostService.createGeneralFromCommunity(scope(), community({ price: "1200.00", price_basis: "total" }));
-    const data = mocks.repo.createGeneral.mock.calls[0][0] as { post: string };
-    expect(data.post).toContain("Total cost from £1200<br>");
-    expect(data.post).not.toContain("£1200pp");
+  it("shows the family total for 2 adults + 1 or 2 children, as Generate post does", async () => {
+    mocks.repo.findPassengerCountsForQuote.mockResolvedValue({ adults: 2, children: 2 });
+    await socialPostService.generateCommunityQuotePost("q1", scope(), community(), card());
+    expect((mocks.repo.create.mock.calls[0][0] as { post: string }).post).toContain("Total cost from £998.00 for a Family of 4");
   });
 
-  it("returns the copy the caller already has without creating another", async () => {
-    mocks.repo.findCommunityCopyForSlot.mockResolvedValue({ id: "old" });
-    const result = await socialPostService.createGeneralFromCommunity(scope(), community());
-    expect(result).toMatchObject({ alreadyAdded: true });
-    expect(result.deal.id).toBe("old");
-    expect(mocks.repo.createGeneral).not.toHaveBeenCalled();
-    expect(mocks.openaiCreate).not.toHaveBeenCalled();
+  it("stamps a shop-less caller (org admin) with a null shop", async () => {
+    await socialPostService.generateCommunityQuotePost("q1", scope({ orgRole: "org_admin", orgRoles: ["org_admin"], branchId: null }), community(), card());
+    expect(mocks.repo.create).toHaveBeenCalledWith(expect.objectContaining({ org_id: "org1", branch_id: null, created_by: "u1" }));
   });
 
-  it("still creates the draft from the fixed wording and reports it when the AI fails", async () => {
+  it("still creates the post from the fixed wording and reports it when the AI fails", async () => {
     mocks.openaiCreate.mockRejectedValue(new Error("boom"));
-    const result = await socialPostService.createGeneralFromCommunity(scope(), community());
+    const result = await socialPostService.generateCommunityQuotePost("q1", scope(), community(), card());
     expect(result.generationFailed).toBe(true);
-    expect(mocks.repo.createGeneral).toHaveBeenCalledTimes(1);
-    expect((mocks.repo.createGeneral.mock.calls[0][0] as { post: string }).post).toContain("Costa Escape");
+    expect((mocks.repo.create.mock.calls[0][0] as { post: string }).post).toContain("Costa Escape");
   });
 
-  it("creates a blank draft when the text cannot be built at all", async () => {
+  it("creates a blank post when the text cannot be built at all", async () => {
     mocks.repo.findOrganizationBrandingById.mockRejectedValue(new Error("db down"));
-    const result = await socialPostService.createGeneralFromCommunity(scope(), community());
+    const result = await socialPostService.generateCommunityQuotePost("q1", scope(), community(), card());
     expect(result.generationFailed).toBe(true);
-    expect((mocks.repo.createGeneral.mock.calls[0][0] as { post: string }).post).toBe("");
+    expect(mocks.repo.create).toHaveBeenCalledWith(expect.objectContaining({ post: "", title: "Costa Escape", quote_id: "q1", community_post_id: "cp1" }));
   });
 
-  it("answers a lost unique-violation race with the winner's copy", async () => {
-    mocks.repo.createGeneral.mockRejectedValue(Object.assign(new Error("dup"), { code: "23505" }));
-    mocks.repo.findCommunityCopyForSlot.mockResolvedValueOnce(null).mockResolvedValue({ id: "winner" });
-    const result = await socialPostService.createGeneralFromCommunity(scope(), community());
-    expect(result).toMatchObject({ alreadyAdded: true, generationFailed: false });
+  it("answers a lost unique-violation race with the winner's deal and flags it", async () => {
+    mocks.repo.create.mockRejectedValue(Object.assign(new Error("dup"), { code: "23505" }));
+    mocks.repo.findCommunityCopyForSlot.mockResolvedValue({ id: "winner", quote_id: "qw" });
+    const result = await socialPostService.generateCommunityQuotePost("q1", scope(), community(), card());
+    expect(result).toMatchObject({ lostRace: true, generationFailed: false });
     expect(result.deal.id).toBe("winner");
     expect(mocks.repo.findCommunityCopyForSlot).toHaveBeenLastCalledWith("cp1", expect.objectContaining({ orgId: "org1", branchId: "b1" }));
   });
 
   it("rethrows any other insert failure", async () => {
-    mocks.repo.createGeneral.mockRejectedValue(new Error("other"));
-    await expect(socialPostService.createGeneralFromCommunity(scope(), community())).rejects.toThrow("other");
+    mocks.repo.create.mockRejectedValue(new Error("other"));
+    await expect(socialPostService.generateCommunityQuotePost("q1", scope(), community(), card())).rejects.toThrow("other");
   });
-});
 
-describe("createGeneralFromCommunity by role", () => {
   it.each([
     ["org_admin", scope({ orgRole: "org_admin", orgRoles: ["org_admin"], branchId: null })],
     ["social_media_manager", scope({ orgRole: "social_media_manager", orgRoles: ["social_media_manager"], branchId: null })],
     ["branch_manager", scope({ orgRole: "branch_manager", orgRoles: ["branch_manager"] })],
     ["platform_admin acting inside an agency", scope({ orgRole: "platform_admin", orgRoles: ["platform_admin"], branchId: null, impersonating: true })],
-  ])("%s can add, stamped with their own agency and shop slot", async (_name, s) => {
-    const result = await socialPostService.createGeneralFromCommunity(s, community());
-    expect(result.alreadyAdded).toBe(false);
-    expect(mocks.repo.createGeneral).toHaveBeenCalledWith(expect.objectContaining({ orgId: "org1", branchId: s.branchId, communityPostId: "cp1" }));
-    // the "already added?" question is asked for THEIR slot (the repository keys it on agency + shop), whatever the role
+  ])("%s can generate, stamped with their own agency and shop slot", async (_name, s) => {
+    await socialPostService.generateCommunityQuotePost("q1", s, community(), card());
+    expect(mocks.repo.create).toHaveBeenCalledWith(expect.objectContaining({ org_id: "org1", branch_id: s.branchId, community_post_id: "cp1" }));
+  });
+});
+
+describe("socialPostService community slot", () => {
+  it("looks up the caller's own slot after the role gate (403 for homeworkers and callers with no agency)", async () => {
+    mocks.repo.findCommunityCopyForSlot.mockResolvedValue({ id: "old", quote_id: "q9" });
+    const s = scope();
+    expect((await socialPostService.findCommunityCopy("cp1", s))?.id).toBe("old");
     expect(mocks.repo.findCommunityCopyForSlot).toHaveBeenCalledWith("cp1", s);
+    await expect(socialPostService.findCommunityCopy("cp1", scope({ orgRole: "homeworker", orgRoles: ["homeworker"] }))).rejects.toMatchObject({ statusCode: 403 });
+    await expect(socialPostService.findCommunityCopy("cp1", { orgId: null })).rejects.toMatchObject({ statusCode: 403 });
   });
 
-  it("a platform admin with no agency in scope cannot add (and nothing is looked up or created)", async () => {
-    const noOrg = { orgId: null } as never;
-    await expect(socialPostService.createGeneralFromCommunity(noOrg, community())).rejects.toMatchObject({ statusCode: 403 });
-    await expect(
-      socialPostService.createGeneralFromCommunity(scope({ orgId: "", orgRole: "platform_admin", orgRoles: ["platform_admin"], branchId: null }), community()),
-    ).rejects.toMatchObject({ statusCode: 403 });
-    expect(mocks.repo.findCommunityCopyForSlot).not.toHaveBeenCalled();
-    expect(mocks.repo.createGeneral).not.toHaveBeenCalled();
+  it("lists stale never-activated copies for the caller's own slot only, after the role gate", async () => {
+    mocks.repo.findStaleCommunityCopyQuoteIds.mockResolvedValue(["q-old"]);
+    const s = scope();
+    expect(await socialPostService.findStaleCommunityCopyQuoteIds("cp1", s)).toEqual(["q-old"]);
+    expect(mocks.repo.findStaleCommunityCopyQuoteIds).toHaveBeenCalledWith("cp1", s);
+    await expect(socialPostService.findStaleCommunityCopyQuoteIds("cp1", scope({ orgRole: "homeworker", orgRoles: ["homeworker"] }))).rejects.toMatchObject({ statusCode: 403 });
+  });
+
+  it("frees the slot of copies whose quote was deleted, through the repository, for the caller's own slot", async () => {
+    const s = scope();
+    await socialPostService.releaseDeletedCommunityCopies("cp1", s);
+    expect(mocks.repo.releaseDeletedCommunityCopies).toHaveBeenCalledWith("cp1", s);
   });
 });
 

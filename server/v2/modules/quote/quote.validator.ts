@@ -75,6 +75,11 @@ export const freeQuoteStatusCountsValidator = z.object({
     .passthrough(),
 });
 
+// GET /free/:id — one free (social) quote as a board card.
+export const freeQuoteIdValidator = z.object({
+  params: z.object({ id: z.string().uuid("Invalid quote id") }),
+});
+
 // DELETE /:id/tags/:tagId — detach one tag from this quote only.
 export const detachQuoteTagValidator = z.object({
   params: z.object({

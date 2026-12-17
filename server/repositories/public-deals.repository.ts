@@ -5,7 +5,7 @@ import {
   accomodation_list, resorts, destination, country,
   quoteImages, accommodation_images, destinationGuruTable,
   package_type, airport, board_basis, cottages, lodges, park,
-  quoteTags, tags,
+  quoteTags, tags, travel_deal,
 } from "@shared/schema";
 import { eq, and, desc, asc, isNotNull, inArray, ilike, sql, or, exists, SQL, gte } from "drizzle-orm";
 
@@ -22,11 +22,20 @@ export interface DealFilters {
   featuredOnly?: boolean;
 }
 
+/**
+ * A quote made from a Community Post (its travel deal points at the community post) belongs to one agency's social
+ * board and is never shown on the public website.
+ */
+export function notCommunityCopyCond() {
+  return sql`NOT EXISTS (SELECT 1 FROM ${travel_deal} WHERE ${travel_deal.quote_id} = ${quote.id} AND ${travel_deal.community_post_id} IS NOT NULL)`;
+}
+
 function baseConditions() {
   return [
     eq(quote.is_active, true),
     eq(quote.isFreeQuote, true),
     gte(quote.travel_date, sql`CURRENT_DATE`),
+    notCommunityCopyCond(),
   ];
 }
 
@@ -142,6 +151,7 @@ export const publicDealsRepository = {
         LEFT JOIN package_type_table pt ON pt.id = q.holiday_type_id
         WHERE q.is_active = true
           AND q."isFreeQuote" = true
+          AND NOT EXISTS (SELECT 1 FROM travel_deal td WHERE td.quote_id = q.id AND td.community_post_id IS NOT NULL)
           AND pt.name IS NOT NULL
           AND (
             EXISTS (SELECT 1 FROM quote_images qi WHERE qi.quote_id = q.id)
@@ -288,7 +298,7 @@ export const publicDealsRepository = {
   async getStats() {
     const [[dealCount], [destCount]] = await Promise.all([
       db.select({ count: sql<number>`count(*)::int` }).from(quote)
-        .where(and(eq(quote.is_active, true), eq(quote.isFreeQuote, true))),
+        .where(and(eq(quote.is_active, true), eq(quote.isFreeQuote, true), notCommunityCopyCond())),
       db.select({ count: sql<number>`count(*)::int` }).from(destinationGuruTable),
     ]);
     return { totalDeals: dealCount?.count || 0, totalDestinations: destCount?.count || 0 };

@@ -2,8 +2,8 @@ import { Link } from "wouter";
 import { CheckCircle2, EyeOff, ExternalLink, Pencil, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
-import { scheduleDeepLink } from "@/features/social";
 import { cn } from "@/lib/utils";
+import { addDisabledReason, addedOpenLink } from "../lib/add-result";
 import { communityCardFields, communityCover, communityPriceLabel, communitySubtitle, safeDealUrl } from "../lib/community-card";
 import { HIDDEN_BY_TRAVANA_LABEL, type DealFinderCardActions } from "../lib/deal-finder-card";
 import type { CommunityPost } from "../types";
@@ -25,6 +25,8 @@ const ACTION = "inline-flex h-[30px] items-center gap-1.5 whitespace-nowrap roun
 export function CommunityPostCard({ post, isAdding = false, disabled = false, onAdd, dealFinder }: CommunityPostCardProps) {
   const cover = communityCover(post);
   const dealUrl = safeDealUrl(post.dealUrl);
+  const openLink = addedOpenLink(post);
+  const noAddReason = addDisabledReason(post);
 
   return (
     <article className="flex flex-col overflow-hidden rounded-2xl border border-social-border bg-card text-card-foreground shadow-[0_1px_2px_rgba(30,41,59,.05)]" data-testid={`card-community-post-${post.id}`}>
@@ -80,9 +82,9 @@ export function CommunityPostCard({ post, isAdding = false, disabled = false, on
                 </span>
               </div>
             )
-          ) : post.addedPostId ? (
+          ) : openLink ? (
             <Link
-              href={scheduleDeepLink(post.addedPostId)}
+              href={openLink}
               aria-label="Added, open the post"
               className={cn(
                 BAR,
@@ -98,13 +100,14 @@ export function CommunityPostCard({ post, isAdding = false, disabled = false, on
               <span>Not added</span>
               <button
                 type="button"
-                disabled={isAdding || disabled}
+                disabled={isAdding || disabled || !!noAddReason}
+                title={noAddReason ?? undefined}
                 onClick={() => onAdd?.(post)}
                 className={cn(ACTION, "border-social-orange bg-[#FFFBEB] text-[#92400E] dark:bg-amber-950/40 dark:text-amber-200")}
                 data-testid={`button-add-to-social-${post.id}`}
               >
                 {isAdding && <Spinner className="h-3 w-3" />}
-                Add to social posts
+                {noAddReason ?? "Add to social posts"}
               </button>
             </div>
           )}

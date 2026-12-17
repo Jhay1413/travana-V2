@@ -579,6 +579,10 @@ export interface EnrichedQuote extends Quote {
   /** Accounts the post was scheduled to; null = legacy single Facebook Page. */
   onlySocialsTargets?: { accountId: number; platform: string }[] | null;
   postSchedule?: string | null;
+  /** Community post this social quote was made from (null/absent for an ordinary social quote). */
+  community_post_id?: string | null;
+  /** Set when the Community source changed or was withdrawn after the quote was added. */
+  communitySourceWarning?: "changed" | "withdrawn" | null;
 }
 
 export interface EnrichedBooking extends Booking {
@@ -698,54 +702,9 @@ export interface CreateTransactionData {
   booking?: Partial<Booking> & WithRelations;
 }
 
-export interface CreateQuoteData {
-  source_quote_id?: string;
-  transaction_id: string;
-  holiday_type_id: string;
-  travel_date: string;
-  quote_type: string;
-  num_of_nights?: number;
-  adult?: number;
-  child?: number;
-  infant?: number;
-  sales_price?: string;
-  package_commission?: string;
-  title?: string;
-  price_per_person?: string;
-  transfer_type?: string;
-  pre_booked_seats?: string;
-  flight_meals?: boolean;
-  main_tour_operator_id?: string;
-  quote_status?: string;
-  lodge_id?: string;
-  lodge_type?: string;
-  cottage_id?: string;
-  pets?: number;
-  discounts?: string;
-  service_charge?: string;
-  lead_source?: string;
-  quote_link?: string;
-  country?: string;
-  destination?: string;
-  resort?: string;
-  cruiseTitle?: string;
-  cruiseLine?: string;
-  shipName?: string;
-  cruiseDate?: string;
-  cabinType?: string;
-  embarkation?: string;
-  debarkation?: string;
-  cruiseExtras?: string;
-  cruiseOnly?: boolean;
-  parkName?: string;
-  outboundFlight?: Record<string, unknown>;
-  inboundFlight?: Record<string, unknown>;
-  outboundConnectingLegs?: Record<string, unknown>[];
-  inboundConnectingLegs?: Record<string, unknown>[];
-  primaryAccommodation?: Record<string, unknown>;
-  images?: string[];
-  not_for_social?: boolean;
-}
+// The create-quote request body lives in shared/ so the server builds the same payload.
+export type { CreateQuoteData } from "@shared/quote-form/quote-form.types";
+import type { CreateQuoteData } from "@shared/quote-form/quote-form.types";
 
 export interface QuoteFilters {
   status?: string;

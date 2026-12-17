@@ -3,7 +3,7 @@ import { db } from "../../config/database";
 import { community_posts, travel_deal, user } from "@shared/schema";
 import type { CommunityPost, CommunityPostStatus } from "@shared/schema";
 import type { ScopeOrTrusted } from "../../utils/scope-conditions";
-import { communityCopyExistsSql, communityCopyIdSql } from "../social-post/social-post.repository";
+import { communityCopyExistsSql, communityCopyIdSql, communityCopyQuoteIdSql, liveCopyCond } from "../social-post/social-post.repository";
 import type {
   CommunityPostAdminFilters,
   CommunityPostAdminRow,
@@ -53,7 +53,11 @@ export const cardColumns = {
 
 /** Card columns plus the caller's own shop copy (resolved in their shop slot only; never another shop's or agency's). */
 function staffColumns(scope: ScopeOrTrusted) {
-  return { ...cardColumns, added_post_id: communityCopyIdSql(community_posts.id, scope) };
+  return {
+    ...cardColumns,
+    added_post_id: communityCopyIdSql(community_posts.id, scope),
+    added_quote_id: communityCopyQuoteIdSql(community_posts.id, scope),
+  };
 }
 
 export const communityPostRepository = {
@@ -120,7 +124,8 @@ export const communityPostRepository = {
           content_updated_at: community_posts.content_updated_at,
           updated_at: community_posts.updated_at,
           creator_name: sql<string | null>`(SELECT ${user.name} FROM ${user} WHERE ${user.id} = ${community_posts.created_by})`,
-          added_count: sql<number>`(SELECT count(*)::int FROM ${travel_deal} WHERE ${eq(travel_deal.community_post_id, community_posts.id)})`,
+          // Copies whose quote was deleted no longer count.
+          added_count: sql<number>`(SELECT count(*)::int FROM ${travel_deal} WHERE ${and(eq(travel_deal.community_post_id, community_posts.id), liveCopyCond())})`,
         })
         .from(community_posts)
         .where(where)

@@ -1,5 +1,6 @@
 import axiosClient from "@/api/client/axios-client";
-import type { Quote, CreateQuoteData, QuoteFilters, PortalStatus } from "@/features/quote/types";
+import { QUOTE_ENDPOINTS } from "@/api/endpoints";
+import type { Quote, CreateQuoteData, QuoteFilters, PortalStatus, EnrichedQuote } from "@/features/quote/types";
 import { buildEngagementParams, type QuoteEngagementScope } from "./engagement-params";
 
 interface FreeQuotesResponse {
@@ -59,6 +60,12 @@ export const quoteApi = {
 
   setFeatured: async (id: string, isFeatured: boolean): Promise<void> => {
     await axiosClient.patch(`/api/v2/quotes/${id}/featured`, { is_featured: isFeatured });
+  },
+
+  /** One social quote as the board's card row (404 outside the caller's scope). */
+  getFreeQuoteById: async (id: string): Promise<EnrichedQuote> => {
+    const { data } = await axiosClient.get<EnrichedQuote>(QUOTE_ENDPOINTS.freeById(id));
+    return data;
   },
 
   getById: async (id: string): Promise<Quote> => {

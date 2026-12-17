@@ -8,6 +8,7 @@ vi.mock("./quote.service", () => ({
     deleteQuote: vi.fn(),
     listFreeQuotesPaginated: vi.fn(),
     getFreeQuoteStatusCounts: vi.fn(),
+    getFreeQuoteCard: vi.fn(),
     getRecentClientEngagement: vi.fn(),
     setAccepted: vi.fn(),
     updateFlight: vi.fn(),
@@ -296,5 +297,16 @@ describe("quoteController child endpoints pass the quote id from the path to the
     await quoteController.removeFlight(req({ params }), mockRes(), next);
     await Promise.resolve(); // flush asyncHandler's .catch
     expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 404 }));
+  });
+});
+
+describe("quoteController.getFreeQuoteCard", () => {
+  it("returns the card row from the caller's scope", async () => {
+    vi.mocked(newQuoteService.getFreeQuoteCard).mockResolvedValue({ id: "q1", community_post_id: "cp1", communitySourceWarning: null } as never);
+    const res = mockRes();
+    await quoteController.getFreeQuoteCard(req({ params: { id: "q1" } }), res, vi.fn());
+    expect(newQuoteService.getFreeQuoteCard).toHaveBeenCalledWith("q1", expect.objectContaining({ orgId: "o1" }));
+    expect(res.status).toHaveBeenCalledWith(200);
+    expect(res.json.mock.calls[0][0]).toMatchObject({ success: true, data: { id: "q1", community_post_id: "cp1" } });
   });
 });

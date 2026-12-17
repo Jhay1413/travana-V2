@@ -152,7 +152,9 @@ export function communityFixture(overrides: Partial<IngestBody> = {}): Community
       country: "Spain",
       hotelName: "Hotel Playa Azul",
       tourOperator: "E2E Sun Holidays",
-      departureAirport: "Manchester",
+      // A 3-letter code the Import Deal mapper resolves to the seeded Newcastle airport. A plain city name that is not in the
+      // catalogue would make a shop manager's add create a new global airport row (coded with the upper-cased name).
+      departureAirport: "NCL",
       boardBasis: "All Inclusive",
       nights: 7,
       travelDate: travelDateIn(60),
@@ -178,6 +180,7 @@ export interface FeedItem {
   id: string;
   title: string;
   addedPostId: string | null;
+  addedQuoteId: string | null;
 }
 
 /** The signed-in staff member's feed filtered by a search text (the feed is shared by every spec's posts). */
@@ -188,13 +191,30 @@ export async function feedSearch(request: APIRequestContext, search: string): Pr
 }
 
 export interface AddResult {
+  /** The travel_deal row (the post). */
   postId: string;
+  /** The social (free) quote the add made. */
+  quoteId: string | null;
   alreadyAdded: boolean;
   generationFailed: boolean;
+  warnings: string[];
 }
 
 export async function apiAdd(request: APIRequestContext, id: string): Promise<AddResult> {
   const res = await request.post(`/api/v2/community-posts/${id}/add-to-social`);
   expect(res.status(), await res.text()).toBe(200);
   return ((await res.json()) as { data: AddResult }).data;
+}
+
+export interface FreeQuoteCard {
+  id: string;
+  communitySourceWarning: string | null;
+  community_post_id?: string | null;
+}
+
+/** The social quote's card row (the same one the Social Posts board uses), as the signed-in user. */
+export async function freeQuoteCard(request: APIRequestContext, quoteId: string): Promise<FreeQuoteCard> {
+  const res = await request.get(`/api/v2/quotes/free/${quoteId}`);
+  expect(res.status(), await res.text()).toBe(200);
+  return ((await res.json()) as { data: FreeQuoteCard }).data;
 }

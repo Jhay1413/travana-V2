@@ -11,10 +11,12 @@ import {
   lodges,
   park,
   travel_deal,
+  community_posts,
   clientTable,
   auditLog,
   user as userTable,
 } from "@shared/schema";
+import type { OnlySocialsTarget, QuoteCruise } from "@shared/schema";
 import type {
   Quote, InsertQuote, QuoteFlight, InsertQuoteFlight, QuoteAccomodation, InsertQuoteAccomodation,
   InsertQuoteTransfer, InsertQuoteCarHire, InsertQuoteAttractionTicket,
@@ -22,6 +24,7 @@ import type {
 } from "@shared/schema";
 import { eq, asc, desc, sql, and, or, inArray, isNotNull, isNull, gte, lte, ilike, ne, exists, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
+import { communitySourceWarningSql, type CommunitySourceWarning } from "../../utils/community-source-warning";
 import { lostAtPatch } from "../../utils/lost-at";
 import { buildTransactionScopeConds, buildTransactionRecordScopeConds, buildTransactionWriteScopeConds, type ScopeOrTrusted } from "../../utils/scope-conditions";
 import type { QuoteEmbeddingDetails } from "./quote-embedding";
@@ -170,6 +173,51 @@ function embeddableFreeQuoteConditions() {
     eq(quote.not_for_social, false),
     isNotNull(transaction.org_id),
   ];
+}
+
+/**
+ * One free-quote card row as the Social Posts board gets it: the quote's columns plus the joined names, first flight,
+ * primary hotel, first image, schedule fields and the community-copy fields (community_post_id, communitySourceWarning).
+ */
+export interface FreeQuoteCardRow extends Quote {
+  holiday_type_name: string | null;
+  main_tour_operator_name: string | null;
+  client_id: string | null;
+  country_id: string | null;
+  country_name: string | null;
+  destination_id: string | null;
+  destination_name: string | null;
+  departing_airport_name: string | null;
+  dealId: string | null;
+  onlySocialsId: string | null;
+  onlySocialsTargets: OnlySocialsTarget[] | null;
+  postSchedule: string | null;
+  community_post_id: string | null;
+  communitySourceWarning: CommunitySourceWarning | null;
+  lodge_name: string | null;
+  park_name: string | null;
+  park_location: string | null;
+  lodge_code: string | null;
+  cruises: QuoteCruise[];
+  tags: string[];
+  flights: Array<{
+    id: string;
+    flight_number: string | null;
+    flight_type: string | null;
+    leg_order: number | null;
+    departure_date_time: Date | null;
+    arrival_date_time: Date | null;
+    departing_airport_name: string | null;
+    arrival_airport_name: string | null;
+  }>;
+  accommodations: Array<{
+    id: string;
+    accomodation_name: string | null;
+    board_basis_name: string | null;
+    room_type: string | null;
+    check_in_date_time: Date | null;
+  }>;
+  images: Array<{ id: string; image_url: string | null; isPrimary: boolean | null }>;
 }
 
 export type MoveQuoteResult =
@@ -521,7 +569,7 @@ export const newQuoteRepository = {
     };
   },
 
-  async findFreeQuotesPaginated(page: number = 0, pageSize: number = 12, scheduledOnly = false, scheduleFilter = "none", search = "", rangeStart = "", rangeEnd = "", scope: ScopeOrTrusted, unscheduledOnly = false, showOnPortal = false, portalStatus: PortalStatus = "all", tagNames: string[] = [], socialStatus?: SocialStatus) {
+  async findFreeQuotesPaginated(page: number = 0, pageSize: number = 12, scheduledOnly = false, scheduleFilter = "none", search = "", rangeStart = "", rangeEnd = "", scope: ScopeOrTrusted, unscheduledOnly = false, showOnPortal = false, portalStatus: PortalStatus = "all", tagNames: string[] = [], socialStatus?: SocialStatus): Promise<FreeQuoteCardRow[]> {
     const scopeConds = buildTransactionScopeConds(scope);
     const offset = page * pageSize;
 
@@ -607,9 +655,38 @@ export const newQuoteRepository = {
       ids = rows.map(r => r.id);
     }
 
+    return newQuoteRepository.hydrateFreeQuoteCards(ids, scheduledOnly, resolvedRange);
+  },
+
+  /**
+   * One free (social) quote as the Social Posts board's card row, when the caller may see it and it is still live
+   * (not deleted, active, not a test deal, not marked not-for-social). Null otherwise, whatever the reason.
+   */
+  async findFreeQuoteCardById(id: string, scope: ScopeOrTrusted, options: { includeInactive?: boolean } = {}): Promise<FreeQuoteCardRow | null> {
+    const [row] = await db
+      .select({ id: quote.id })
+      .from(quote)
+      .innerJoin(transaction, eq(quote.transaction_id, transaction.id))
+      .where(and(
+        eq(quote.id, id),
+        eq(quote.isFreeQuote, true),
+        ...(options.includeInactive ? [] : [eq(quote.is_active, true)]),
+        isNull(quote.deleted_at),
+        notTestDealCond(),
+        eq(quote.not_for_social, false),
+        ...buildTransactionScopeConds(scope),
+      ))
+      .limit(1);
+    if (!row) return null;
+    const [card] = await newQuoteRepository.hydrateFreeQuoteCards([row.id], false, null);
+    return card ?? null;
+  },
+
+  /** Step 2 of the free-quote list: every card field for these quote ids, in the order given. */
+  async hydrateFreeQuoteCards(ids: string[], scheduledOnly: boolean, resolvedRange: { start: Date; end: Date } | null): Promise<FreeQuoteCardRow[]> {
     if (ids.length === 0) return [];
 
-    // Step 2: Fetch all data for these specific quotes using JOINs
+    // Fetch all data for these specific quotes using JOINs
     const results = await db
       .select({
         // Quote data
@@ -651,6 +728,8 @@ export const newQuoteRepository = {
         only_socials_id: travel_deal.onlySocialsId,
         only_socials_targets: travel_deal.only_socials_targets,
         post_schedule: travel_deal.postSchedule,
+        community_post_id: travel_deal.community_post_id,
+        communitySourceWarning: communitySourceWarningSql(),
 
         // Image data — the quote's own gallery. Preferred over the shared
         // library fallbacks below; see the resolution comment further down.
@@ -746,6 +825,8 @@ export const newQuoteRepository = {
           ? [gte(travel_deal.postSchedule, resolvedRange.start) as any, lte(travel_deal.postSchedule, resolvedRange.end) as any]
           : [])
       ))
+      // The community post this quote was copied from (a community copy only), for its changed/withdrawn warning.
+      .leftJoin(community_posts, eq(travel_deal.community_post_id, community_posts.id))
 
       // Rows for one quote are a cross product (flights × images), and only the
       // FIRST row that carries an image populates the card — so the quote's
@@ -761,7 +842,7 @@ export const newQuoteRepository = {
       );
 
     // Group results by quote ID
-    const quoteMap = new Map<string, any>();
+    const quoteMap = new Map<string, FreeQuoteCardRow>();
 
     for (const row of results) {
       const quoteId = row.quote.id;
@@ -781,6 +862,8 @@ export const newQuoteRepository = {
           onlySocialsId: row.only_socials_id ?? null,
           onlySocialsTargets: row.only_socials_targets ?? null,
           postSchedule: row.post_schedule ? row.post_schedule.toISOString() : null,
+          community_post_id: row.community_post_id ?? null,
+          communitySourceWarning: row.communitySourceWarning ?? null,
           lodge_name: row.lodge_name ?? null,
           park_name: row.park_name ?? null,
           park_location: row.park_location ?? null,
@@ -876,7 +959,7 @@ export const newQuoteRepository = {
     }
 
     // Return quotes in the original order
-    return ids.map(id => quoteMap.get(id)).filter(Boolean);
+    return ids.map(id => quoteMap.get(id)).filter((card): card is FreeQuoteCardRow => card !== undefined);
   },
 
   /** True when this quote currently qualifies for AI retrieval, by the SAME

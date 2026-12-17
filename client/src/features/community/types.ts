@@ -26,6 +26,8 @@ export interface CommunityPost {
   createdAt: string;
   /** The caller's own social post made from this deal, null when not added yet. */
   addedPostId: string | null;
+  /** The caller's social QUOTE made from this deal (preferred link); null when none. */
+  addedQuoteId: string | null;
 }
 
 export interface CommunityPostPage {
@@ -47,16 +49,21 @@ export interface CommunityListParams {
 }
 
 export interface AddToSocialResult {
+  /** The travel deal (post) id. */
   postId: string;
+  /** The social quote to open; null only for a legacy general copy returned as alreadyAdded. */
+  quoteId: string | null;
   alreadyAdded: boolean;
   /** True when the post was made but its text could not be written automatically. */
   generationFailed: boolean;
+  /** Things the server left out or changed, e.g. "Tour operator X isn't in your list, so it was left blank". */
+  warnings: string[];
 }
 
 export type CommunityAdminStatus = "active" | "hidden" | "withdrawn";
 
 /** One row of the Super Admin list: the post plus its status (no per-agency added state). */
-export type AdminCommunityPost = Omit<CommunityPost, "addedPostId"> & {
+export type AdminCommunityPost = Omit<CommunityPost, "addedPostId" | "addedQuoteId"> & {
   /** Who added it, for a deal finder's post. Absent for a scraped one. */
   creatorName?: string | null;
   status: CommunityAdminStatus;
@@ -94,7 +101,7 @@ export type CommunitySettableStatus = "active" | "hidden";
 // ── Deal finder (no agency): adding, editing and removing their own deals ─────────────────────────────
 
 /** A card on the deal finder board. `status` is "hidden" only on the finder's own post that Super Admin hid. */
-export type DealFinderFeedItem = Omit<CommunityPost, "addedPostId"> & {
+export type DealFinderFeedItem = Omit<CommunityPost, "addedPostId" | "addedQuoteId"> & {
   mine: boolean;
   status: "active" | "hidden";
 };

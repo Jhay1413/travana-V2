@@ -1,5 +1,24 @@
 import { describe, expect, it } from "vitest";
-import { parseScheduleDeepLink, scheduleDeepLink, withoutScheduleParam } from "./schedule-deep-link";
+import { parseScheduleDeepLink, parseScheduleQuoteDeepLink, scheduleDeepLink, scheduleQuoteDeepLink, withoutScheduleParam } from "./schedule-deep-link";
+
+describe("scheduleQuoteDeepLink", () => {
+  it("points at the board with the quote id and round-trips", () => {
+    expect(scheduleQuoteDeepLink("q-1")).toBe("/social-posts?scheduleQuote=q-1");
+    expect(parseScheduleQuoteDeepLink(`?${scheduleQuoteDeepLink("a b&c").split("?")[1]}`)).toBe("a b&c");
+  });
+
+  it("parses null when missing or blank, and ignores the post parameter", () => {
+    expect(parseScheduleQuoteDeepLink("")).toBeNull();
+    expect(parseScheduleQuoteDeepLink("?scheduleQuote=%20")).toBeNull();
+    expect(parseScheduleQuoteDeepLink("?schedule=abc")).toBeNull();
+    expect(parseScheduleDeepLink("?scheduleQuote=abc")).toBeNull();
+  });
+
+  it("is stripped by withoutScheduleParam, keeping other parameters", () => {
+    expect(withoutScheduleParam("?scheduleQuote=abc")).toBe("");
+    expect(withoutScheduleParam("?status=draft&scheduleQuote=abc")).toBe("?status=draft");
+  });
+});
 
 describe("scheduleDeepLink", () => {
   it("points at the Social Posts board with the post id", () => {

@@ -1,10 +1,26 @@
 import { AppError } from "../../utils/error-handler";
 import type { Scope } from "../../utils/scope";
 import type { ScopeOrTrusted } from "../../utils/scope-conditions";
-import type { CommunityPostStatus } from "@shared/schema";
+import type { CommunityPost, CommunityPostStatus } from "@shared/schema";
+import { findSeedCommission } from "@shared/tour-operator-seed";
+import { packageTypeSettingsService } from "../../settings/package-type/package-type.service";
 import { activityLogService } from "../activity-log/activity-log.service";
+import { jsonMapperService } from "../json-mapper/json-mapper.service";
+import { newQuoteService } from "../quote/quote.service";
 import { socialPostService } from "../social-post/social-post.service";
+import { canWriteOperators } from "../tour-operator/tour-operator-access";
+import { tourOperatorLinkService } from "../tour-operator/tour-operator-link.service";
+import { tourOperatorService } from "../tour-operator/tour-operator.service";
 import { communityPostRepository } from "./community-post.repository";
+import { copyCommunityImagesToQuote, removeCopiedQuoteImages } from "./community-post.images";
+import {
+  assertCommunityPostUsable,
+  buildQuoteFromFormValues,
+  buildQuoteFromIngest,
+  COMMUNITY_HOLIDAY_TYPE_NAME,
+  ingestMapperInput,
+  type CommunityQuoteMapping,
+} from "./community-post.quote-mapper";
 import type {
   AddToSocialResult,
   CommunityPostAdminFilters,
@@ -37,13 +53,14 @@ function toItem(row: CommunityPostRow): CommunityPostItem {
     images: row.images.map((image) => ({ url: image.url })),
     createdAt: row.created_at.toISOString(),
     addedPostId: row.added_post_id,
+    addedQuoteId: row.added_quote_id,
   };
 }
 
 function toAdminItem(row: CommunityPostAdminRow): CommunityPostAdminItem {
   return {
     // No agency's copy is ever exposed on the Super Admin list.
-    ...toItem({ ...row, added_post_id: null }),
+    ...toItem({ ...row, added_post_id: null, added_quote_id: null }),
     externalId: row.external_id,
     source: row.source,
     status: row.status,
@@ -55,6 +72,75 @@ function toAdminItem(row: CommunityPostAdminRow): CommunityPostAdminItem {
 }
 
 const NOT_AVAILABLE = "This community post is no longer available";
+
+/** Best-effort removal of a quote made for an add that did not complete; never hides the original error. */
+async function discardQuote(quoteId: string, scope: Scope): Promise<void> {
+  try {
+    await newQuoteService.deleteQuote(quoteId, scope);
+  } catch (err) {
+    console.error("[CommunityPost] could not discard the quote of a failed add:", err instanceof Error ? err.message : err);
+  }
+}
+
+/**
+ * A Deal finder's form carries a catalogue tour operator id. The agency rule is Import Deal's: an operator the agency has
+ * linked is kept; an unlinked one is linked by admins and branch managers (seed commission, else none); everyone else gets
+ * it blank plus a warning. Never an error.
+ */
+async function resolveFormOperator(operatorId: string, scope: Scope, warnings: string[]): Promise<string | null> {
+  if (!operatorId) return null;
+  if (await tourOperatorLinkService.isOperatorLinked(scope.orgId, operatorId)) return operatorId;
+  // The seed commission and the wording follow the CATALOGUE operator, never the post's free text.
+  const catalogue = (await tourOperatorService.listActiveCatalogue()).find((operator) => operator.id === operatorId);
+  if (!catalogue) {
+    warnings.push("The tour operator is not in the catalogue, so it was left blank.");
+    return null;
+  }
+  if (canWriteOperators(scope)) {
+    const link = await tourOperatorLinkService.ensureLinkForOrg(scope.orgId, operatorId, scope.userId, findSeedCommission(catalogue.name));
+    if (link.created) warnings.push(`Added "${catalogue.name}" to your tour operators`);
+    return operatorId;
+  }
+  warnings.push(`"${catalogue.name}" isn't in your agency's tour operators, so it was left blank. Ask an admin to add it on Tour Operators.`);
+  return null;
+}
+
+/** The Package Holiday type, looked up only when it is needed (a scraper deal, or a form with no usable holiday type). */
+async function packageHolidayType(): Promise<{ id: string; name: string }> {
+  const row = await packageTypeSettingsService.findByName(COMMUNITY_HOLIDAY_TYPE_NAME);
+  if (!row) throw new AppError(`The "${COMMUNITY_HOLIDAY_TYPE_NAME}" holiday type is not set up`, 500);
+  return { id: row.id, name: row.name };
+}
+
+/** The form's own holiday type (it decides the quote's shape), else Package Holiday. */
+async function formHolidayType(saved: Record<string, unknown>): Promise<{ id: string; name: string }> {
+  const id = typeof saved.packageType === "string" ? saved.packageType : "";
+  if (!id) return packageHolidayType();
+  try {
+    const row = await packageTypeSettingsService.findById(id);
+    return { id: row.id, name: row.name };
+  } catch (err) {
+    if (err instanceof AppError && err.statusCode === 404) return packageHolidayType();
+    throw err;
+  }
+}
+
+/** The create-quote payload for the post: a Deal finder's saved form, or a scraper deal mapped like Import Deal. */
+async function buildMapping(post: CommunityPost, scope: Scope, imageUrls: readonly string[]): Promise<CommunityQuoteMapping> {
+  const saved = post.form_values;
+  if (saved && Object.keys(saved).length > 0) {
+    const warnings: string[] = [];
+    const operatorId = await resolveFormOperator(typeof saved.tourOperatorId === "string" ? saved.tourOperatorId : "", scope, warnings);
+    const holidayType = await formHolidayType(saved);
+    const mapping = buildQuoteFromFormValues(post, saved, holidayType, imageUrls, operatorId);
+    return { payload: mapping.payload, warnings: [...warnings, ...mapping.warnings] };
+  }
+  // Like Import Deal, this may add missing catalogue rows (country, hotel, airport, and for admins / branch managers the tour
+  // operator itself) and link the operator to the agency. That is accepted: the copy needs real ids, and the mapper's warnings
+  // ("Created new ...", "Added ... to your tour operators") are returned to the agent.
+  const ids = await jsonMapperService.mapJsonToIds(ingestMapperInput(post), scope.orgId, scope.userId, canWriteOperators(scope));
+  return buildQuoteFromIngest(post, ids, (await packageHolidayType()).id, imageUrls);
+}
 
 export const communityPostService = {
   /** The shared feed: active posts whose travel date has not passed. addedPostId is the caller's own copy only. */
@@ -70,24 +156,66 @@ export const communityPostService = {
   },
 
   /**
-   * Copies the post into the caller's agency and shop as a general post with generated text. Same roles as creating a
-   * general post (homeworkers refused). Once per shop: a repeat (or a lost race) answers with the existing post.
+   * "Add to social posts": makes a normal social (free) quote in the caller's agency and shop from the post, with its
+   * photos copied into the agency's own quote-images/, then generates the quote's post server-side exactly as "Generate post"
+   * does. Same roles as creating a general post (homeworkers refused). Once per shop: a repeat (or a lost race) answers with
+   * the existing copy; a copy whose quote was deleted frees the slot. A deal with no travel date or a non-GBP price is a 422.
+   * The tour operator follows Import Deal: admins and branch managers auto-link a new one, others get it blank plus a warning.
+   * A quote is free (no client), so no money figure, pipeline or Trip Explorer count includes it.
    */
   async addToSocial(id: string, scope: Scope): Promise<AddToSocialResult> {
     const post = await communityPostRepository.findVisibleById(id);
     if (!post) throw new AppError(NOT_AVAILABLE, 404);
 
     // The role, agency and shop rules (assertCanCreateGeneralPost) are applied by the social post service, once.
-    const { deal, alreadyAdded, generationFailed } = await socialPostService.createGeneralFromCommunity(scope, post);
-    if (!alreadyAdded) {
+    const existing = await socialPostService.findCommunityCopy(post.id, scope);
+    if (existing) {
+      return { postId: existing.id, quoteId: existing.quote_id ?? null, alreadyAdded: true, generationFailed: false, warnings: [] };
+    }
+    if (!scope.userId) throw new AppError("Authentication required", 401);
+    assertCommunityPostUsable(post);
+    // A copy that never went live (a crash between its stamped post and its activation) is discarded through the quote
+    // service first, so the release below frees the slot and a retry can add again.
+    for (const staleQuoteId of await socialPostService.findStaleCommunityCopyQuoteIds(post.id, scope)) {
+      await discardQuote(staleQuoteId, scope);
+    }
+    await socialPostService.releaseDeletedCommunityCopies(post.id, scope);
+
+    const warnings: string[] = [];
+    const copies = await copyCommunityImagesToQuote(post.images);
+    if (copies.skipped > 0) {
+      warnings.push(copies.skipped === 1 ? "One photo could not be copied and was left out." : `${copies.skipped} photos could not be copied and were left out.`);
+    }
+
+    let quoteId: string | null = null;
+    try {
+      const mapping = await buildMapping(post, scope, copies.urls);
+      warnings.push(...mapping.warnings);
+      // The copy is created INACTIVE and without linking its photos into the shared hotel / lodge libraries. It goes live
+      // only after its stamped post exists, so there is no moment (or crash case) where an unstamped copy is public.
+      const created = await newQuoteService.createSocialQuote(scope.userId, mapping.payload, scope, { linkImagesToInventory: false });
+      quoteId = created.id;
+      const card = await newQuoteService.getFreeQuoteCard(created.id, scope, { includeInactive: true });
+      const result = await socialPostService.generateCommunityQuotePost(created.id, scope, post, card);
+      if (result.lostRace) {
+        // Another request for this shop won the slot: this quote and its photo copies are not needed.
+        await discardQuote(created.id, scope);
+        await removeCopiedQuoteImages(copies.urls);
+        return { postId: result.deal.id, quoteId: result.deal.quote_id ?? null, alreadyAdded: true, generationFailed: false, warnings: [] };
+      }
+      await newQuoteService.activateFreeQuote(created.id, scope);
       activityLogService.recordEntity(
         { orgId: scope.orgId, userId: scope.userId, impersonating: scope.impersonating },
         "community_post.added",
         { type: "community_post", id: post.id, label: post.title },
-        { metadata: { postId: deal.id, generationFailed } },
+        { metadata: { postId: result.deal.id, quoteId: created.id, generationFailed: result.generationFailed } },
       );
+      return { postId: result.deal.id, quoteId: created.id, alreadyAdded: false, generationFailed: result.generationFailed, warnings };
+    } catch (err) {
+      if (quoteId) await discardQuote(quoteId, scope);
+      await removeCopiedQuoteImages(copies.urls);
+      throw err;
     }
-    return { postId: deal.id, alreadyAdded, generationFailed };
   },
 
   /** Super Admin: every post in every status. */

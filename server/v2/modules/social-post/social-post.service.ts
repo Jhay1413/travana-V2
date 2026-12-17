@@ -37,8 +37,10 @@ import type {
   GeneralPostPage,
   GeneralPostStatus,
   GeneralPostStatusCounts,
-  CommunityCopyResult,
+  CommunityQuotePostResult,
+  CommunitySourceWarning,
 } from "./social-post.types";
+import { buildGenerateParams, type GeneratePostParams, type QuoteCardFieldsInput } from "@shared/social/quote-card-fields";
 import { hasAnyRole, holdsHomeworkerRole, type Scope } from "../../utils/scope";
 import { assertOrderTokens, buildMediaSlots, type MediaSlot } from "./media-order";
 
@@ -605,23 +607,7 @@ function safeDateFormat(dateStr: string | null | undefined): string {
   }
 }
 
-export interface GeneratePostParams {
-  quoteId: string;
-  title: string;
-  destination: string;
-  nights: number;
-  boardBasis?: string;
-  departureAirport?: string;
-  transferType?: string;
-  salesPrice?: string;
-  pricePerPerson?: string;
-  travelDate: string;
-  quoteType?: string;
-  lodgeName?: string;
-  parkName?: string;
-  parkLocation?: string;
-  tourOperator?: string;
-}
+export type { GeneratePostParams };
 
 /** What the post text is built from; both "Generate post" (a quote) and "Add to social posts" (a community post) fill it. */
 export interface PostTextInput {
@@ -671,6 +657,8 @@ async function buildGeneratedPostText(
   const safeTitle = input.title?.trim() || "Holiday Deal";
   const safeDestination = destination?.trim() || "Unknown";
   const safeTravelDate = input.travelDate || null;
+  // "None" (any case) means no transfer: the post carries no luggage/transfer line for it.
+  const luggageTransfers = transferType && transferType.trim().toLowerCase() !== "none" ? transferType : null;
   const isHotTub = quoteType === "hot_tub_break";
   const locationLabel = isHotTub
     ? [parkName, parkLocation].filter(Boolean).join(", ") || safeDestination
@@ -733,7 +721,7 @@ NOTE: Use HTML <br> tags between each line. Return ONLY the summary text.`,
     nights: input.nights,
     boardBasis: boardBasis || null,
     departureAirport: departureAirport || null,
-    luggageTransfers: transferType && transferType !== "none" ? transferType : null,
+    luggageTransfers,
     tourOperator: tourOperator?.trim() || null,
     price: input.price,
     familySize: input.familySize,
@@ -752,7 +740,7 @@ NOTE: Use HTML <br> tags between each line. Return ONLY the summary text.`,
       nights: input.nights,
       boardBasis: boardBasis || null,
       departureAirport: departureAirport || null,
-      luggageTransfers: transferType && transferType !== "none" ? transferType : null,
+      luggageTransfers,
       price: input.price,
     },
     // True when the AI could not write the subtitle or the summary and the fixed wording was used instead.
@@ -760,22 +748,57 @@ NOTE: Use HTML <br> tags between each line. Return ONLY the summary text.`,
   };
 }
 
-/** Maps a community post onto the shared post-text builder (price only when it is in pounds: the post wording uses £). */
-export function communityPostTextInput(c: CommunityPost): PostTextInput {
-  const price = c.price !== null && c.currency.toUpperCase() === "GBP" ? c.price.replace(/\.00$/, "") : null;
-  return {
-    title: c.title,
-    destination: c.destination ?? c.country ?? c.title,
-    nights: c.nights && c.nights > 0 ? c.nights : null,
-    boardBasis: c.board_basis,
-    departureAirport: c.departure_airport,
-    transferType: null,
-    travelDate: c.travel_date,
-    tourOperator: c.tour_operator,
-    price,
-    familySize: null,
-    priceBasis: c.price_basis === "total" ? "total" : "pp",
-  };
+/** The generated post text for a quote's generate parameters ("Generate post" and the community add share it). */
+async function buildQuotePostText(
+  params: GeneratePostParams,
+  contact: OrgSocialContact,
+  passengerCounts: { adults?: number | null; children?: number | null } | null | undefined,
+  usageOrgId: string | null,
+): Promise<{ text: GeneratedPostText; aiFallback: boolean }> {
+  const {
+    title,
+    destination,
+    nights,
+    boardBasis,
+    departureAirport,
+    transferType,
+    salesPrice,
+    pricePerPerson,
+    travelDate,
+    quoteType,
+    lodgeName,
+    parkName,
+    parkLocation,
+    tourOperator,
+  } = params;
+
+  const safeNights = Number.isFinite(Number(nights)) && Number(nights) > 0 ? Number(nights) : 1;
+
+  // Family deals (2 adults + 1-2 children) show the total price; if the total
+  // is unknown, fall back to the per-person line.
+  const familyDealSize = salesPrice ? familySize(passengerCounts?.adults, passengerCounts?.children) : null;
+  const displayPrice = familyDealSize && salesPrice ? salesPrice : pricePerPerson || salesPrice || null;
+
+  return buildGeneratedPostText(
+    {
+      title,
+      destination,
+      nights: safeNights,
+      boardBasis,
+      departureAirport,
+      transferType,
+      travelDate: travelDate || null,
+      quoteType,
+      lodgeName,
+      parkName,
+      parkLocation,
+      tourOperator,
+      price: displayPrice,
+      familySize: familyDealSize,
+    },
+    contact,
+    usageOrgId,
+  );
 }
 
 export const socialPostService = {
@@ -804,51 +827,8 @@ export const socialPostService = {
     const orgBranding = dealOrgId ? await socialPostRepository.findOrganizationBrandingById(dealOrgId) : null;
     const contact = buildOrgSocialContact(orgBranding);
 
-    const {
-      quoteId,
-      title,
-      destination,
-      nights,
-      boardBasis,
-      departureAirport,
-      transferType,
-      salesPrice,
-      pricePerPerson,
-      travelDate,
-      quoteType,
-      lodgeName,
-      parkName,
-      parkLocation,
-      tourOperator,
-    } = params;
-
-    const safeNights = Number.isFinite(Number(nights)) && Number(nights) > 0 ? Number(nights) : 1;
-
-    // Family deals (2 adults + 1-2 children) show the total price; if the total
-    // is unknown, fall back to the per-person line.
-    const familyDealSize = salesPrice ? familySize(passengerCounts?.adults, passengerCounts?.children) : null;
-    const displayPrice = familyDealSize && salesPrice ? salesPrice : pricePerPerson || salesPrice || null;
-
-    const { text } = await buildGeneratedPostText(
-      {
-        title,
-        destination,
-        nights: safeNights,
-        boardBasis,
-        departureAirport,
-        transferType,
-        travelDate: travelDate || null,
-        quoteType,
-        lodgeName,
-        parkName,
-        parkLocation,
-        tourOperator,
-        price: displayPrice,
-        familySize: familyDealSize,
-      },
-      contact,
-      usageOrgId,
-    );
+    const { quoteId } = params;
+    const { text } = await buildQuotePostText(params, contact, passengerCounts, usageOrgId);
     const generated = { ...text, hashtags: [] };
 
     // Regenerating must not create a second deal for the quote: refresh the
@@ -876,47 +856,76 @@ export const socialPostService = {
   },
 
   /**
-   * "Add to social posts": copies a community post into the caller's agency and shop as a general post, with its text
-   * generated the way "Generate post" does (same builder, the agency's own branding) and all its photos ticked. Once per
-   * shop: a copy the caller can already see (or one a concurrent request just made) is returned with alreadyAdded.
-   * When the AI could not write part of the text the draft is still created from the fixed wording and generationFailed
-   * is set; if the text could not be built at all the draft is created blank. The add itself is never lost.
+   * The caller's live copy of a community post in their agency + shop slot, or null. Same roles as creating a general post
+   * (403 otherwise). A copy whose quote was deleted does not count (it frees the slot). A legacy general-post copy has no quote.
    */
-  async createGeneralFromCommunity(scope: ScopeOrTrusted, community: CommunityPost): Promise<CommunityCopyResult> {
+  async findCommunityCopy(communityPostId: string, scope: ScopeOrTrusted): Promise<TravelDeal | null> {
     const s = assertCanCreateGeneralPost(scope);
-    const existing = await socialPostRepository.findCommunityCopyForSlot(community.id, s);
-    if (existing) return { deal: existing, alreadyAdded: true, generationFailed: false };
+    return socialPostRepository.findCommunityCopyForSlot(communityPostId, s);
+  },
 
-    let post = "";
+  /** Quotes of the caller's own shop copies that never went live (inactive for over 10 minutes: a crash mid-add). */
+  async findStaleCommunityCopyQuoteIds(communityPostId: string, scope: ScopeOrTrusted): Promise<string[]> {
+    const s = assertCanCreateGeneralPost(scope);
+    return socialPostRepository.findStaleCommunityCopyQuoteIds(communityPostId, s);
+  },
+
+  /** Frees the caller's slot of copies whose quote was deleted (the old post stops pointing at the community post). */
+  async releaseDeletedCommunityCopies(communityPostId: string, scope: ScopeOrTrusted): Promise<void> {
+    const s = assertCanCreateGeneralPost(scope);
+    await socialPostRepository.releaseDeletedCommunityCopies(communityPostId, s);
+  },
+
+  /**
+   * Makes the post of a community quote: the text is generated exactly as "Generate post" does for that quote (same
+   * parameters from the shared builder, same text builder, the agency's own branding), then stored on a travel deal STAMPED
+   * with the caller's agency, shop and id and the community post it came from (the once-per-shop slot). If the AI could not
+   * write part of the text the fixed wording is used and generationFailed is set; if the text could not be built at all the
+   * post is blank. Losing the once-per-shop race (unique violation) returns the winner's deal with lostRace set, and the
+   * caller then discards its own quote.
+   */
+  async generateCommunityQuotePost(
+    quoteId: string,
+    scope: ScopeOrTrusted,
+    community: CommunityPost,
+    card: QuoteCardFieldsInput,
+  ): Promise<CommunityQuotePostResult> {
+    const s = assertCanCreateGeneralPost(scope);
+    const params = buildGenerateParams(card);
+    if ("error" in params) throw new AppError(params.error, 422);
+
+    let generated: { title: string; post: string } & Partial<GeneratedPostText> = { title: params.title, post: "" };
     let generationFailed = false;
     try {
-      const branding = await socialPostRepository.findOrganizationBrandingById(s.orgId);
-      const { text, aiFallback } = await buildGeneratedPostText(communityPostTextInput(community), buildOrgSocialContact(branding), s.orgId);
-      post = text.post;
+      const [branding, passengerCounts] = await Promise.all([
+        socialPostRepository.findOrganizationBrandingById(s.orgId),
+        socialPostRepository.findPassengerCountsForQuote(quoteId),
+      ]);
+      const { text, aiFallback } = await buildQuotePostText(params, buildOrgSocialContact(branding), passengerCounts, s.orgId);
+      generated = text;
       generationFailed = aiFallback;
     } catch (err) {
-      console.error("[SocialPost] community post text generation failed:", err instanceof Error ? err.message : err);
+      console.error("[SocialPost] community quote post generation failed:", err instanceof Error ? err.message : err);
       generationFailed = true;
     }
 
     try {
-      const deal = await socialPostRepository.createGeneral({
-        title: community.title.trim(),
-        post,
-        orgId: s.orgId,
-        branchId: s.branchId ?? null,
-        createdBy: s.userId ?? null,
-        postImages: community.images.length > 0 ? community.images.map((image) => ({ url: image.url, selected: true })) : null,
-        communityPostId: community.id,
-        communitySourceContentAt: community.content_updated_at,
+      const deal = await socialPostRepository.create({
+        quote_id: quoteId,
+        ...generated,
+        hashtags: [],
+        org_id: s.orgId,
+        branch_id: s.branchId ?? null,
+        created_by: s.userId ?? null,
+        community_post_id: community.id,
+        community_source_content_at: community.content_updated_at,
       });
-      return { deal, alreadyAdded: false, generationFailed };
+      return { deal, lostRace: false, generationFailed };
     } catch (err) {
       if (!isUniqueViolation(err)) throw err;
-      // Another request for the same shop won the race: hand back its copy.
       const winner = await socialPostRepository.findCommunityCopyForSlot(community.id, s);
       if (!winner) throw err;
-      return { deal: winner, alreadyAdded: true, generationFailed: false };
+      return { deal: winner, lostRace: true, generationFailed: false };
     }
   },
 
@@ -941,7 +950,8 @@ export const socialPostService = {
     return socialPostRepository.countGeneralByStatus(filters, scope);
   },
 
-  async getTravelDealByQuoteId(quoteId: string, scope: ScopeOrTrusted): Promise<TravelDeal | null> {
+  /** The quote's post; a community copy also carries `communitySourceWarning` (changed / withdrawn source). */
+  async getTravelDealByQuoteId(quoteId: string, scope: ScopeOrTrusted): Promise<(TravelDeal & { communitySourceWarning?: CommunitySourceWarning | null }) | null> {
     await assertQuoteInScope(quoteId, scope);
     const deal = await socialPostRepository.findByQuoteId(quoteId);
     return deal ?? null;

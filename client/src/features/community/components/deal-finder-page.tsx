@@ -28,7 +28,7 @@ const BOX = "flex h-10 max-w-full items-center gap-2 rounded-[10px] border borde
 
 /** A feed item as the shared card expects it (no agency "added" state on this board). */
 function asCardPost(item: DealFinderFeedItem): CommunityPost {
-  return { ...item, addedPostId: null };
+  return { ...item, addedPostId: null, addedQuoteId: null };
 }
 
 /** Community Posts for a deal finder: every active deal read-only, their own with Edit / Remove, and Add deal. */

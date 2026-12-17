@@ -7,7 +7,7 @@ import type { EnrichedQuote } from "@/features/quote/types";
 import { usePostActions } from "@/features/social/api/use-post-actions";
 import { useGeneralPostsInfinite, useGeneralPostStatusCounts } from "@/features/social/api/use-social-post-queries";
 import { buildBoardItems, mergeStatusCounts } from "@/features/social/lib/general-post";
-import { parseScheduleDeepLink, withoutScheduleParam } from "@/features/social/lib/schedule-deep-link";
+import { parseScheduleDeepLink, parseScheduleQuoteDeepLink, withoutScheduleParam } from "@/features/social/lib/schedule-deep-link";
 import { derivePostStatus } from "@/features/social/lib/post-status";
 import { SocialPostEditorDialog } from "../editor";
 import { CreatePostMenu } from "../create/create-post-menu";
@@ -123,15 +123,21 @@ export function SocialPostsGrid({ createOpen, onCreateOpenChange, onCountsChange
   // Deep link /social-posts?schedule=<postId> (from Community Posts): open that general post's editor, where it is scheduled.
   // The post is fetched by id once on mount (stale and unmounted responses are dropped inside openGeneralById);
   // the parameter is removed from the URL straight away so a refresh does not reopen it.
+  // /social-posts?scheduleQuote=<quoteId> does the same for a social quote (made by "Add to social posts").
   const deepLinkId = useRef<string | null>(parseScheduleDeepLink(window.location.search));
+  const deepLinkQuoteId = useRef<string | null>(parseScheduleQuoteDeepLink(window.location.search));
   const openByIdRef = useRef(editor.openGeneralById);
   openByIdRef.current = editor.openGeneralById;
+  const openQuoteByIdRef = useRef(editor.openQuoteById);
+  openQuoteByIdRef.current = editor.openQuoteById;
   useEffect(() => {
+    const quoteId = deepLinkQuoteId.current;
     const id = deepLinkId.current;
-    if (!id) return;
+    if (!id && !quoteId) return;
     const rest = withoutScheduleParam(window.location.search);
     setLocation(`${window.location.pathname}${rest}`, { replace: true });
-    void openByIdRef.current(id);
+    if (quoteId) void openQuoteByIdRef.current(quoteId);
+    else if (id) void openByIdRef.current(id);
   }, [setLocation]);
 
   // A draft is scheduled from the full editor; only "Change time…" on a scheduled post uses the quick dialog.
