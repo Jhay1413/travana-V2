@@ -11,23 +11,9 @@ export interface UploadedMedia {
   name: string;
 }
 
-export interface GeneratePostParams {
-  quoteId: string;
-  title: string;
-  destination: string;
-  nights: number;
-  boardBasis?: string;
-  departureAirport?: string;
-  transferType?: string;
-  salesPrice?: string;
-  pricePerPerson?: string;
-  travelDate: string;
-  quoteType?: string;
-  lodgeName?: string;
-  parkName?: string;
-  parkLocation?: string;
-  tourOperator?: string;
-}
+// One definition, shared with the server (which builds the same params for a community copy).
+export type { GeneratePostParams } from "@shared/social/quote-card-fields";
+import type { GeneratePostParams } from "@shared/social/quote-card-fields";
 
 /** Set on a general post copied from a Community post whose source has since changed or been withdrawn. */
 export type CommunitySourceWarning = "changed" | "withdrawn";

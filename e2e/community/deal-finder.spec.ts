@@ -546,13 +546,21 @@ test.describe("deal finder: the agent's copy follows the deal", () => {
     await page.getByTestId(`button-add-to-social-${id}`).click();
     await expect(page).toHaveURL(/\/social-posts/);
     await expect(page.getByTestId("dialog-social-post-preview")).toBeVisible({ timeout: 30_000 });
-    await expect(page.getByTestId("warning-community-source")).toHaveCount(0);
-    const copies = await queryRows<{ id: string; community_post_id: string }>(`select id, community_post_id from travel_deal where community_post_id = $1 and org_id = $2`, [id, agency.orgId]);
+    await expect(page.getByTestId("badge-general-post")).toHaveCount(0);
+    const copies = await queryRows<{ id: string; quote_id: string }>(`select id, quote_id from travel_deal where community_post_id = $1 and org_id = $2`, [id, agency.orgId]);
     expect(copies).toHaveLength(1);
-    const copyId = copies[0].id;
+    const copyId = copies[0].quote_id;
+    // The copy is a free social quote built from the deal finder's own form: no client, their dates, people and price.
+    const [q] = await queryRows<{ isFreeQuote: boolean; client_id: string | null; travel_date: string; adult: number; num_of_nights: number; sales_price: string; title: string }>(
+      `select q."isFreeQuote", t.client_id, q.travel_date, q.adult, q.num_of_nights, q.sales_price, q.title
+         from quote_table q join transaction t on t.id = q.transaction_id where q.id = $1`,
+      [copyId],
+    );
+    expect(q).toMatchObject({ isFreeQuote: true, client_id: null, travel_date: deal.travelDate, adult: 2, num_of_nights: 7, title: deal.title });
+    expect(Number(q.sales_price)).toBe(2000);
     await page.keyboard.press("Escape");
     const warningOf = async () => {
-      const res = await page.request.get(`/api/v2/social-posts/general/${copyId}`);
+      const res = await page.request.get(`/api/v2/quotes/free/${copyId}`);
       expect(res.status(), await res.text()).toBe(200);
       return ((await res.json()) as { data: { communitySourceWarning: string | null } }).data.communitySourceWarning;
     };

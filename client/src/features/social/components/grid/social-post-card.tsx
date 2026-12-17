@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 import { Link, useSearch } from "wouter";
-import { CheckCircle2, Clock, Eye, Globe, Pencil, Sparkles, Star, type LucideIcon } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Clock, Eye, Globe, Pencil, Sparkles, Star, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import type { EnrichedQuote } from "@/features/quote/types";
+import { communitySourceWarningText } from "@/features/social/lib/general-post";
 import { derivePostStatus, STATUS_META, type SocialPostStatus } from "@/features/social/lib/post-status";
 import { getFirstImage, getSubtitle } from "@/features/social/lib/quote-card-fields";
 import { cn } from "@/lib/utils";
@@ -60,6 +61,7 @@ export function SocialPostCard(props: SocialPostCardProps) {
   const penLabel = status === "posted" ? "Post again" : status === "not_generated" ? "Generate post" : "Edit post";
   const { data: channel } = useSocialChannel();
   const operator = quote.main_tour_operator_name;
+  const sourceWarning = communitySourceWarningText(quote.communitySourceWarning);
 
   // Optimistic: flip locally, roll back if the request fails.
   const [portal, setPortal] = useState(!!quote.show_on_portal);
@@ -90,6 +92,12 @@ export function SocialPostCard(props: SocialPostCardProps) {
           <div className="min-w-0">
             <h3 className="truncate text-[15px] font-semibold" data-testid={`text-title-${quote.id}`}>{quote.title || "Untitled"}</h3>
             <p className="mt-0.5 truncate text-[12.5px] text-social-muted">{getSubtitle(quote)}</p>
+            {sourceWarning && (
+              <p className="mt-1 flex items-center gap-1.5 text-[12px] font-medium text-amber-700" data-testid={`warning-community-source-${quote.id}`}>
+                <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span className="truncate">{sourceWarning}</span>
+              </p>
+            )}
           </div>
           <span className="shrink-0 whitespace-nowrap rounded-full bg-social-navy-ink px-3 py-1 text-[12.5px] font-semibold text-white" data-testid={`badge-price-${quote.id}`}>
             {cardPriceLabel(quote)}

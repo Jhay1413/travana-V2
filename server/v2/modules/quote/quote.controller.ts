@@ -109,6 +109,13 @@ export const quoteController = {
     return successResponse(res, counts, "Free quote status counts retrieved successfully");
   }),
 
+  // GET /quotes/free/:id - one free quote as the board's card row (404 when out of scope or not a live free quote).
+  getFreeQuoteCard: asyncHandler(async (req: Request, res: Response) => {
+    const id = req.params.id as string;
+    const card = await newQuoteService.getFreeQuoteCard(id, getScope(req));
+    return successResponse(res, card, "Free quote retrieved successfully");
+  }),
+
   getQuoteById: asyncHandler(async (req: Request, res: Response) => {
     const scope = getScope(req);
     const id = req.params.id as string;

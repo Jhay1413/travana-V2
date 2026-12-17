@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useToast } from "@/hooks/use-toast";
+import { quoteApi } from "@/features/quote/api/quote.api";
 import type { EnrichedQuote } from "@/features/quote/types";
 import { socialPostApi, type GeneralPostItem, type TravelDeal } from "@/features/social/api/social-post.api";
 import { generalItemToDeal, newGeneralDeal } from "@/features/social/lib/general-post";
@@ -148,6 +149,25 @@ export function usePostEditorState() {
     [openGeneral, toast],
   );
 
+  /**
+   * Opens the editor on a social quote fetched by id (the `?scheduleQuote=` deep link from Community Posts). Same
+   * stale/unmount protection as openGeneralById; a 404 (deleted or outside the caller's scope) shows a toast.
+   */
+  const openQuoteById = useCallback(
+    async (id: string): Promise<void> => {
+      const token = ++requestRef.current;
+      try {
+        const quote = await quoteApi.getFreeQuoteById(id);
+        if (requestRef.current !== token) return;
+        await openEditor(quote);
+      } catch (err) {
+        if (requestRef.current !== token) return;
+        toast({ title: "Could not find that post", description: errorMessage(err, "It may have been deleted."), variant: "destructive" });
+      }
+    },
+    [openEditor, toast],
+  );
+
   const onRegenerate = useCallback(async (): Promise<void> => {
     if (!previewQuote) return;
     const token = ++requestRef.current;
@@ -183,6 +203,7 @@ export function usePostEditorState() {
     openNewGeneral,
     openGeneral,
     openGeneralById,
+    openQuoteById,
     /** Id of the quote currently being generated, for per-card spinners. */
     generatingQuoteId: isGenerating ? (previewQuote?.id ?? null) : null,
   };

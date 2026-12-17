@@ -12,6 +12,11 @@ export const packageTypeSettingsService = {
     return row;
   },
 
+  /** The package type with this name, or null (callers decide whether a missing one is an error). */
+  async findByName(name: string) {
+    return packageTypeSettingsRepository.findByName(name);
+  },
+
   async create(data: unknown) {
     return packageTypeSettingsRepository.create(data);
   },

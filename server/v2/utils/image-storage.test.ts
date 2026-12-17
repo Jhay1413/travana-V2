@@ -165,19 +165,19 @@ describe("copyPublicImageToPrefix", () => {
     expect(s3KeyFromStoredUrl(url)).toBe(input.Key);
   });
 
-  it("copies from deal gallery and social upload prefixes only", async () => {
-    for (const key of ["quote-images/a.jpg", "booking-images/a.jpg", "hub-images/a.jpg", "social-upscale/a.jpg", "image-upscale/a.jpg", "social-media/o1/a.jpg"]) {
+  it("copies from deal gallery, social upload and community post prefixes only", async () => {
+    for (const key of ["quote-images/a.jpg", "booking-images/a.jpg", "hub-images/a.jpg", "social-upscale/a.jpg", "image-upscale/a.jpg", "social-media/o1/a.jpg", "community-posts/p1/a.jpg"]) {
       send.mockReset();
       send.mockResolvedValueOnce(head()).mockResolvedValueOnce({});
       await expect(copyPublicImageToPrefix(key, "community-posts/p")).resolves.toContain("community-posts");
     }
   });
 
-  it("refuses private, traversing and non-gallery keys (logos, training, community) without calling S3", async () => {
+  it("refuses private, traversing and non-gallery keys (logos, training) without calling S3", async () => {
     send.mockReset();
     for (const key of [
       "client-files/1.pdf", "quote-images/../hr/doc.pdf", "/quote-images/1.jpg",
-      "tour-operator-logos/a.png", "training-videos/a.mp4", "training-assets/a.jpg", "community-posts/p/a.jpg",
+      "tour-operator-logos/a.png", "training-videos/a.mp4", "training-assets/a.jpg",
     ]) {
       await expect(copyPublicImageToPrefix(key, "community-posts/post1")).rejects.toMatchObject({ statusCode: 400 });
     }

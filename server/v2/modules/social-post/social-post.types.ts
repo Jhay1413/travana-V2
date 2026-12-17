@@ -1,4 +1,5 @@
 import type { OnlySocialsTarget, PostImage, TravelDeal } from "@shared/schema";
+import type { CommunitySourceWarning } from "../../utils/community-source-warning";
 
 export interface OnlySocialsMediaContent {
   id: number;
@@ -137,21 +138,16 @@ export interface NewGeneralPost {
   communitySourceContentAt?: Date | null;
 }
 
-/** Result of copying a community post into an agency's social posts. */
-export interface CommunityCopyResult {
+/** Result of generating the post of a community quote. */
+export interface CommunityQuotePostResult {
   deal: TravelDeal;
-  /** True when the shop already had a copy: nothing was created. */
-  alreadyAdded: boolean;
-  /** True when the AI could not write part of the text (fixed wording used) or the text could not be built (blank draft). */
+  /** True when another request for the same shop won the once-per-shop slot first: `deal` is its post, nothing was created. */
+  lostRace: boolean;
+  /** True when the AI could not write part of the text (fixed wording used) or the text could not be built (blank post). */
   generationFailed: boolean;
 }
 
-/**
- * Set on a copy of a community post when its source has moved on since the copy was made:
- * "changed" = the scraper changed the deal content afterwards, "withdrawn" = the source was withdrawn or hidden.
- * The copy itself is never touched.
- */
-export type CommunitySourceWarning = "changed" | "withdrawn";
+export type { CommunitySourceWarning } from "../../utils/community-source-warning";
 
 export interface GeneralPostFilters {
   /** 0-based page index. */

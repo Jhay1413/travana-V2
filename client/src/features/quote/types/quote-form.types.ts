@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { QuoteFormValues as SharedQuoteFormValues } from "@shared/quote-form/quote-form.types";
 import type { FormImageItem } from "@/features/quote/lib/form-images";
 import type { QuoteSectionKey } from "@/features/quote/lib/quote-form-sections";
 
@@ -248,7 +249,14 @@ export const quoteFormSchema = z.object({
 // ─── Inferred Types ───────────────────────────────────────────────────────────
 
 export type FlightLegValue = z.infer<typeof flightLegSchema>;
-export type QuoteFormValues = z.infer<typeof quoteFormSchema>;
+// The shape lives in shared/ (pure TS) so the server builds the same create-quote payload; the schema above must stay
+// assignable to it and back, which the two assertions below enforce at compile time.
+export type QuoteFormValues = SharedQuoteFormValues;
+type SchemaQuoteFormValues = z.infer<typeof quoteFormSchema>;
+const _schemaMatchesShared: [SchemaQuoteFormValues] extends [SharedQuoteFormValues]
+  ? [SharedQuoteFormValues] extends [SchemaQuoteFormValues] ? true : never
+  : never = true;
+void _schemaMatchesShared;
 
 // ─── Default Values ───────────────────────────────────────────────────────────
 

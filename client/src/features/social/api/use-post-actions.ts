@@ -73,6 +73,8 @@ export function usePostActions() {
         if (derivePostStatus(quote) === "scheduled" && quote.dealId) await unschedule.mutateAsync(quote.dealId);
         await deleteQuote.mutateAsync(quote.id);
         await queryClient.invalidateQueries({ queryKey: quoteKeys.freeQuotes() });
+        // Deleting a Community copy frees its slot: the Community card goes back to "Add" (literal key avoids a circular import).
+        void queryClient.invalidateQueries({ queryKey: ["communityPosts"] });
         toast({ title: "Post deleted" });
       } catch (err) {
         toast({ title: "Could not delete post", description: errorMessage(err, "Try again."), variant: "destructive" });

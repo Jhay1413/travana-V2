@@ -1310,11 +1310,14 @@ export const travel_deal = pgTable('travel_deal', {
   price: numeric({ precision: 10, scale: 2 }),
   /** Null for a general post (a social post with no quote). */
   quote_id: uuid().references(() => quote.id, { onDelete: "cascade" }),
-  /** Own agency / shop / creator, set only on general posts; quote-backed posts resolve these through their quote's transaction. */
+  /**
+   * Own agency / shop / creator, set on general posts and on the post of a social quote made from a community post (that
+   * one needs them for the once-per-shop slot below). Other quote-backed posts resolve these through their quote's transaction.
+   */
   org_id: uuid("org_id").references(() => organization.id, { onDelete: "cascade" }),
   branch_id: uuid("branch_id").references(() => branches.id, { onDelete: "set null" }),
   created_by: text("created_by").references(() => user.id, { onDelete: "set null" }),
-  /** The community post this general post was copied from; null for every other post. */
+  /** The community post this post was copied from (a social quote, or a legacy general post); null for every other post. */
   community_post_id: uuid("community_post_id").references(() => community_posts.id, { onDelete: "set null" }),
   /** The source's content_updated_at as read when this copy was made; the source changing after it means "changed". */
   community_source_content_at: timestamp("community_source_content_at", { withTimezone: true }),

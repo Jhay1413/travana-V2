@@ -37,6 +37,7 @@ vi.mock("./quote.repository", () => ({
     saveImagesToLodge: vi.fn(),
     isEmbeddableFreeQuote: vi.fn(),
     findFreeQuotesPaginated: vi.fn(),
+    findFreeQuoteCardById: vi.fn(),
     countFreeQuotesBySocialStatus: vi.fn(),
     findRecentClientEngagement: vi.fn(),
     getServiceCommission: vi.fn(),
@@ -1660,5 +1661,73 @@ describe("newQuoteService.updateQuote — deal.lost log", () => {
   it("does not log it for a quote copy or a free quote, which the Daily Brief does not count as a lost deal", async () => {
     expect(await markLost({ isQuoteCopy: true })).toBe(false);
     expect(await markLost({ isFreeQuote: true })).toBe(false);
+  });
+});
+
+describe("newQuoteService.createSocialQuote — linkImagesToInventory", () => {
+  const payload = { holiday_type_id: "h1", travel_date: "2027-06-01", quote_type: "manual", images: ["https://cdn.test/a.jpg"], primaryAccommodation: { accomodation_id: "acc1" }, lodge_id: "lodge1", is_active: false };
+  beforeEach(() => {
+    vi.mocked(transactionRepository.create).mockResolvedValue({ id: "t1" } as never);
+    vi.mocked(transactionRepository.findById).mockResolvedValue({ id: "t1", org_id: null, status: "on_quote", is_test: true } as never);
+    vi.mocked(newQuoteRepository.create).mockResolvedValue({ id: "q1" } as never);
+  });
+
+  it("keeps the photos out of the shared accommodation and lodge libraries when asked", async () => {
+    await newQuoteService.createSocialQuote("u1", payload as never, TRUSTED, { linkImagesToInventory: false });
+    expect(quoteImageRepository.addImages).toHaveBeenCalledWith("q1", ["https://cdn.test/a.jpg"]);
+    expect(newQuoteRepository.saveImagesToAccommodation).not.toHaveBeenCalled();
+    expect(newQuoteRepository.saveImagesToLodge).not.toHaveBeenCalled();
+  });
+
+  it("still links them by default (a normal social quote is unchanged)", async () => {
+    await newQuoteService.createSocialQuote("u1", payload as never, TRUSTED);
+    expect(newQuoteRepository.saveImagesToAccommodation).toHaveBeenCalledWith("acc1", ["https://cdn.test/a.jpg"]);
+    expect(newQuoteRepository.saveImagesToLodge).toHaveBeenCalledWith("lodge1", ["https://cdn.test/a.jpg"]);
+  });
+
+  it("creates the quote as given: free, and inactive when the caller says so", async () => {
+    await newQuoteService.createSocialQuote("u1", payload as never, TRUSTED, { linkImagesToInventory: false });
+    expect(vi.mocked(newQuoteRepository.create).mock.calls[0][0]).toMatchObject({ isFreeQuote: true, is_active: false, transaction_id: "t1" });
+  });
+});
+
+describe("newQuoteService.activateFreeQuote", () => {
+  it("makes the quote active (write scope checked) and syncs its embedding", async () => {
+    vi.mocked(newQuoteRepository.update).mockResolvedValue({ id: "q1", transaction_id: "t1" } as never);
+    vi.mocked(transactionRepository.findById).mockResolvedValue({ id: "t1", org_id: "o1" } as never);
+    vi.mocked(newQuoteRepository.isEmbeddableFreeQuote).mockResolvedValue(false as never);
+    await newQuoteService.activateFreeQuote("q1", TRUSTED);
+    expect(newQuoteRepository.update).toHaveBeenCalledWith("q1", { is_active: true });
+  });
+
+  it("is a 404 when the quote is gone, and writes nothing when the write scope refuses", async () => {
+    vi.mocked(newQuoteRepository.update).mockResolvedValue(undefined as never);
+    await expect(newQuoteService.activateFreeQuote("q1", TRUSTED)).rejects.toMatchObject({ statusCode: 404 });
+    vi.mocked(newQuoteRepository.update).mockClear();
+    vi.mocked(newQuoteRepository.quoteInScopeForWrite).mockResolvedValue(false as never);
+    vi.mocked(newQuoteRepository.quoteInScope).mockResolvedValue(false as never);
+    await expect(newQuoteService.activateFreeQuote("q1", { orgId: "o1" } as never)).rejects.toBeDefined();
+    expect(newQuoteRepository.update).not.toHaveBeenCalled();
+  });
+});
+
+describe("newQuoteService.getFreeQuoteCard", () => {
+  it("passes includeInactive through for a copy that is not live yet", async () => {
+    vi.mocked(newQuoteRepository.findFreeQuoteCardById).mockResolvedValue({ id: "q1" } as never);
+    await newQuoteService.getFreeQuoteCard("q1", TRUSTED, { includeInactive: true });
+    expect(newQuoteRepository.findFreeQuoteCardById).toHaveBeenCalledWith("q1", TRUSTED, { includeInactive: true });
+  });
+
+  it("returns the board's card row for the caller's scope", async () => {
+    const row = { id: "q1", community_post_id: "cp1", communitySourceWarning: "changed" };
+    vi.mocked(newQuoteRepository.findFreeQuoteCardById).mockResolvedValue(row as never);
+    const scope = { orgId: "o1" } as never;
+    expect(await newQuoteService.getFreeQuoteCard("q1", scope)).toBe(row);
+    expect(newQuoteRepository.findFreeQuoteCardById).toHaveBeenCalledWith("q1", scope, {});
+  });
+
+  it("is a 404 when the quote is out of scope, deleted or not a live free quote", async () => {
+    vi.mocked(newQuoteRepository.findFreeQuoteCardById).mockResolvedValue(null);
+    await expect(newQuoteService.getFreeQuoteCard("q1", { orgId: "o1" } as never)).rejects.toMatchObject({ statusCode: 404 });
   });
 });

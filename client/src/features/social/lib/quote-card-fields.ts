@@ -1,5 +1,5 @@
 import type { EnrichedQuote } from "@/features/quote/types";
-import type { GeneratePostParams } from "../api/social-post.api";
+import { buildGenerateParams, getBoardBasis, getDepartingAirport } from "@shared/social/quote-card-fields";
 
 export function formatDate(d: string | null | undefined): string {
   if (!d) return "—";
@@ -40,20 +40,6 @@ export function getHotelName(q: EnrichedQuote): string {
   return "—";
 }
 
-export function getDepartingAirport(q: EnrichedQuote): string {
-  const flights = q.flights ?? [];
-  const outbound =
-    flights.find((f) => f.flight_type === "outbound" && (f.leg_order === 0 || f.leg_order === null)) ??
-    flights.find((f) => f.flight_type === "outbound") ??
-    flights[0];
-  return outbound?.departing_airport_name || q.departing_airport_name || "—";
-}
-
-export function getBoardBasis(q: EnrichedQuote): string {
-  if (q.accommodations && q.accommodations.length > 0) return q.accommodations[0].board_basis_name || "—";
-  return "—";
-}
-
 export function getFirstImage(q: EnrichedQuote): string | null {
   if (q.images && q.images.length > 0) {
     const primary = q.images.find((img) => img.isPrimary);
@@ -91,31 +77,6 @@ export function pricePerPersonLabel(q: EnrichedQuote): string {
   return `£${num.toLocaleString("en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}pp`;
 }
 
-/** Request params for generating a post from a quote, or an error message when it cannot be generated. */
-export function buildGenerateParams(q: EnrichedQuote): GeneratePostParams | { error: string } {
-  if (!q.travel_date) return { error: "Cannot generate post — travel date is missing" };
-  const isHotTub = q.quote_type === "hot_tub_break";
-  const destination = isHotTub
-    ? [q.park_name, q.park_location].filter(Boolean).join(", ") || "Unknown"
-    : [q.country_name, q.destination_name].filter(Boolean).join(", ") || "Unknown";
-  const nights = q.num_of_nights > 0 ? q.num_of_nights : 1;
-  const boardBasis = !isHotTub && getBoardBasis(q) !== "—" ? getBoardBasis(q) : undefined;
-  const departureAirport = !isHotTub && getDepartingAirport(q) !== "—" ? getDepartingAirport(q) : undefined;
-  return {
-    quoteId: q.id,
-    title: q.title || "Holiday Deal",
-    destination,
-    nights,
-    boardBasis,
-    departureAirport,
-    transferType: q.transfer_type || undefined,
-    salesPrice: q.sales_price || undefined,
-    pricePerPerson: q.price_per_person || undefined,
-    travelDate: q.travel_date,
-    quoteType: q.quote_type,
-    lodgeName: q.lodge_name || undefined,
-    parkName: q.park_name || undefined,
-    parkLocation: q.park_location || undefined,
-    tourOperator: q.main_tour_operator_name || undefined,
-  };
-}
+// The generate-params builder and the two airport/board helpers it needs live in shared/ so the server
+// builds identical params; they are re-exported here to keep the existing client import path.
+export { buildGenerateParams, getBoardBasis, getDepartingAirport };

@@ -26,6 +26,12 @@ export const packageTypeSettingsRepository = {
     return row || null;
   },
 
+  /** The package type with this name (case-insensitive, trimmed), or null. */
+  async findByName(name: string) {
+    const [row] = await db.select().from(package_type).where(sql`lower(trim(${package_type.name})) = ${name.trim().toLowerCase()}`).limit(1);
+    return row || null;
+  },
+
   async create(data: unknown) {
     const { id: _id, ...rest } = data as Record<string, unknown>;
     const [row] = await db.insert(package_type).values(rest as typeof package_type.$inferInsert).returning();

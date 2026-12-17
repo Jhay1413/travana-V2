@@ -1,7 +1,2 @@
-/**
- * One normaliser for holiday type names, so every place that branches on a lookup name agrees:
- * trimmed, lower-cased, with runs of whitespace collapsed to one space.
- */
-export function normaliseHolidayTypeName(name: string | null | undefined): string {
-  return (name ?? "").trim().replace(/\s+/g, " ").toLowerCase();
-}
+// Lives in shared/ (the server branches on the same lookup names); re-exported to keep the client import path.
+export { normaliseHolidayTypeName } from "@shared/quote-form/holiday-kind";

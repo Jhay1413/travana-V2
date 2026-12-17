@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { freeQuotesQueryValidator, freeQuoteStatusCountsValidator, recentEngagementQueryValidator, setAcceptedValidator, detachQuoteTagValidator } from "./quote.validator";
+import { freeQuotesQueryValidator, freeQuoteIdValidator, freeQuoteStatusCountsValidator, recentEngagementQueryValidator, setAcceptedValidator, detachQuoteTagValidator } from "./quote.validator";
 
 describe("freeQuotesQueryValidator", () => {
   it.each(["not_generated", "draft", "scheduled", "posted"])("accepts socialStatus %s", (socialStatus) => {
@@ -77,5 +77,12 @@ describe("detachQuoteTagValidator", () => {
   it("rejects a malformed quote id or tag id", () => {
     expect(detachQuoteTagValidator.safeParse({ params: { id: "nope", tagId } }).success).toBe(false);
     expect(detachQuoteTagValidator.safeParse({ params: { id, tagId: "nope" } }).success).toBe(false);
+  });
+});
+
+describe("freeQuoteIdValidator", () => {
+  it("accepts a uuid and rejects anything else", () => {
+    expect(freeQuoteIdValidator.safeParse({ params: { id: "3f1c2b4e-5a6d-4e8f-9a0b-1c2d3e4f5a6b" } }).success).toBe(true);
+    expect(freeQuoteIdValidator.safeParse({ params: { id: "status-counts" } }).success).toBe(false);
   });
 });

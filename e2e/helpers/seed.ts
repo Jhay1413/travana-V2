@@ -187,6 +187,12 @@ export async function resetDatabase(): Promise<void> {
   assertTestDatabaseName((current.rows[0] as { name?: string } | undefined)?.name);
   await truncateAll();
   await db.execute(sql`TRUNCATE TABLE "sessions"`);
+  // package_type_table is global (not cleared by truncateAll). Integration tests that insert a "Package Holiday" type
+  // without removing it leave duplicates behind, which makes the holiday-type dropdown list the same name many times.
+  await db.execute(sql`DELETE FROM package_type_table a USING package_type_table b WHERE a.name = b.name AND a.id > b.id`);
+  // The airport catalogue is global too. An earlier community add by a shop manager (Import Deal's mapper) created a junk
+  // "Manchester" airport coded "MANCHESTER", which changes the airport order other specs expect. Remove it.
+  await db.execute(sql`DELETE FROM airport_table WHERE airport_code = 'MANCHESTER'`);
 }
 
 /** Runs scripts/seed-plans.ts against the test database (same plan rows as production). */

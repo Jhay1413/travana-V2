@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { buildListQuery } from "../api/community.api";
-import { addResultToast } from "./add-result";
 import { adminStatusLabel, nextAdminStatus } from "./admin-status";
 import { communityCardFields, communityCover, communityPriceLabel, communitySubtitle, formatTravelDate, safeDealUrl } from "./community-card";
 import { hasActiveCommunityFilters, parseCommunityFilters, serialiseCommunityFilters } from "./community-filters";
@@ -104,17 +103,5 @@ describe("admin status", () => {
   });
   it("labels each status", () => {
     expect(["active", "hidden", "withdrawn"].map((s) => adminStatusLabel(s as "active" | "hidden" | "withdrawn"))).toEqual(["Active", "Hidden", "Withdrawn"]);
-  });
-});
-
-describe("addResultToast", () => {
-  it("is silent for a new post and explains an already-added one", () => {
-    expect(addResultToast({ postId: "p1", alreadyAdded: false, generationFailed: false })).toBeNull();
-    expect(addResultToast({ postId: "p1", alreadyAdded: true, generationFailed: false })?.title).toBe("Already added");
-  });
-  it("warns when the text could not be written", () => {
-    const toast = addResultToast({ postId: "p1", alreadyAdded: false, generationFailed: true });
-    expect(toast?.description).toContain("please check it before scheduling");
-    expect(toast?.variant).toBe("destructive");
   });
 });

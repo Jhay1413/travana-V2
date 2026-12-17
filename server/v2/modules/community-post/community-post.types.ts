@@ -41,6 +41,8 @@ export interface CommunityPostCardRow {
 export interface CommunityPostRow extends CommunityPostCardRow {
   /** The caller's own SHOP copy of this post (their agency + shop slot, any role); never another shop's or agency's. */
   added_post_id: string | null;
+  /** The quote of that copy; null when there is no copy or it is a legacy general-post copy. */
+  added_quote_id: string | null;
 }
 
 /** A community post card as the staff API returns it. */
@@ -67,6 +69,8 @@ export interface CommunityPostItem {
   createdAt: string;
   /** The caller's own copy in their agency/shop, else null. Never another agency's or shop's. */
   addedPostId: string | null;
+  /** The quote of the caller's own copy (open it in the Social Posts editor); null when not added or a legacy general-post copy. */
+  addedQuoteId: string | null;
 }
 
 export interface CommunityPostPage {
@@ -77,10 +81,15 @@ export interface CommunityPostPage {
 }
 
 export interface AddToSocialResult {
+  /** The travel deal (the social post) id. */
   postId: string;
+  /** The social quote to open in the editor; null only for a legacy general-post copy returned as alreadyAdded. */
+  quoteId: string | null;
   alreadyAdded: boolean;
-  /** True when the AI could not write part of the text (fixed wording used) or the draft was created blank. */
+  /** True when the AI could not write part of the text (fixed wording used) or the post was created blank. */
   generationFailed: boolean;
+  /** Plain-English things the agent should check (an unmatched tour operator, a skipped photo, assumed nights...). */
+  warnings: string[];
 }
 
 export interface CommunityPostAdminFilters {

@@ -256,8 +256,11 @@ export async function uploadBufferToS3(
   return buildImageProxyUrl(key);
 }
 
-/** Where a copy may read from: deal galleries and social uploads (not logos or training files). */
-export const COPYABLE_IMAGE_KEY_PREFIXES = [...DEAL_IMAGE_KEY_PREFIXES, SOCIAL_MEDIA_KEY_PREFIX] as const;
+/**
+ * Where a copy may read from: deal galleries, social uploads and community post photos (not logos or training files).
+ * Community photos are copied into an agency's own quote-images/ when a community post becomes a social quote.
+ */
+export const COPYABLE_IMAGE_KEY_PREFIXES = [...DEAL_IMAGE_KEY_PREFIXES, SOCIAL_MEDIA_KEY_PREFIX, COMMUNITY_POST_KEY_PREFIX] as const;
 /** The same size cap the external photo downloader uses. */
 export const COPY_IMAGE_MAX_BYTES = 8 * 1024 * 1024;
 

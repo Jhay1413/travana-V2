@@ -123,6 +123,9 @@ function buildCruiseData(src: CruisePayloadData & { main_tour_operator_id?: unkn
 
 type CreateQuotePayload = InsertQuote & QuoteRelationData;
 
+/** What createSocialQuote takes: a create-quote payload without the transaction it makes itself. */
+export type SocialQuotePayload = Omit<CreateQuotePayload, 'transaction_id' | 'isFreeQuote'>;
+
 type UpdateQuotePayload = Partial<InsertQuote> & QuoteRelationData & {
   lead_source?: string;
   images?: string[];
@@ -440,6 +443,13 @@ export const newQuoteService = {
     return newQuoteRepository.countFreeQuotesBySocialStatus(search, tagNames, scope);
   },
 
+  /** One free (social) quote as the board's card row; 404 when it is outside the caller's scope or not a live free quote. */
+  async getFreeQuoteCard(id: string, scope: ScopeOrTrusted, options: { includeInactive?: boolean } = {}) {
+    const card = await newQuoteRepository.findFreeQuoteCardById(id, scope, options);
+    if (!card) throw new AppError("Quote not found", 404);
+    return card;
+  },
+
   async getQuoteById(id: string, scope: ScopeOrTrusted) {
     await assertQuoteInScope(id, scope);
     const q = await newQuoteRepository.findById(id);
@@ -486,7 +496,7 @@ export const newQuoteService = {
     };
   },
 
-  async createQuote(data: CreateQuotePayload, scope: ScopeOrTrusted, options?: { skipOperatorCheck?: boolean; sourceQuoteId?: string }) {
+  async createQuote(data: CreateQuotePayload, scope: ScopeOrTrusted, options?: { skipOperatorCheck?: boolean; sourceQuoteId?: string; linkImagesToInventory?: boolean }) {
     assertValidStarRating(data.primaryAccommodation);
     (data.extraAccommodations ?? []).forEach((extra) => assertValidStarRating(extra as { star_rating?: unknown }));
     const {
@@ -610,6 +620,7 @@ export const newQuoteService = {
       primaryAccommodation, transfers, carHires, attractionTickets, loungePasses,
       airportParkings, extraAccommodations, cruiseData, childAges,
       normalizedImages, lodgeId: quoteFields.lodge_id,
+      linkImagesToInventory: options?.linkImagesToInventory,
     });
 
     if (quoteFields.isFreeQuote) {
@@ -643,7 +654,11 @@ export const newQuoteService = {
     return { ...q, skippedImageUrls };
   },
 
-  async createSocialQuote(userId: string, data: Omit<CreateQuotePayload, 'transaction_id' | 'isFreeQuote'>, scope: ScopeOrTrusted) {
+  /**
+   * A free (social) quote with no client. `options.linkImagesToInventory: false` keeps the quote's photos out of the shared
+   * accommodation / lodge image libraries (a community copy's photos belong to that one quote).
+   */
+  async createSocialQuote(userId: string, data: SocialQuotePayload, scope: ScopeOrTrusted, options: { linkImagesToInventory?: boolean } = {}) {
     if ((data as any).not_for_social) {
       throw new AppError("Cannot create social post for a quote marked as not for social", 400);
     }
@@ -654,7 +669,20 @@ export const newQuoteService = {
       { status: 'on_quote', user_id: userId } as InsertTransaction,
       scope.orgId !== null ? scope : undefined,
     );
-    return newQuoteService.createQuote({ ...data, transaction_id: txn.id, isFreeQuote: true } as CreateQuotePayload, { orgId: null });
+    return newQuoteService.createQuote({ ...data, transaction_id: txn.id, isFreeQuote: true } as CreateQuotePayload, { orgId: null }, { linkImagesToInventory: options.linkImagesToInventory });
+  },
+
+  /**
+   * Makes a free quote created inactive (is_active false) live. A community copy is created inactive so the public website
+   * and the board never see it before its stamped post exists; activating also (re)syncs its AI embedding, which an
+   * inactive quote does not get.
+   */
+  async activateFreeQuote(id: string, scope: ScopeOrTrusted): Promise<void> {
+    await assertQuoteInScopeForWrite(id, scope);
+    const updated = await newQuoteRepository.update(id, { is_active: true });
+    if (!updated) throw new AppError("Quote not found", 404);
+    const txn = await transactionRepository.findById(updated.transaction_id);
+    syncFreeQuoteEmbedding(id, txn?.org_id);
   },
 
   async duplicateQuote(sourceQuoteId: string, data: Partial<CreateQuotePayload>, scope: ScopeOrTrusted) {

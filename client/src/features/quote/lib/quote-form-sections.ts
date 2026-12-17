@@ -1,9 +1,11 @@
 // Side-menu sections of the quote form per holiday type, and when each counts as done.
 // Pure so it can be unit tested; the form feeds it values from useWatch.
 
-import { normaliseHolidayTypeName } from "@/lib/holiday-type-name";
+import { holidayKindFromName, type QuoteHolidayKind } from "@shared/quote-form/holiday-kind";
 
-export type QuoteHolidayKind = "package" | "hot-tub" | "cruise" | "hotel-only" | "flight-only";
+// The holiday-kind name matching lives in shared/ (the server builds the same quote payload); re-exported here.
+export { holidayKindFromName };
+export type { QuoteHolidayKind };
 
 export type QuoteSectionKey =
   | "overview"
@@ -24,15 +26,6 @@ export interface QuoteSectionDef {
   optional?: boolean;
 }
 
-/** The package type is matched by its lookup name (same names the form already uses). */
-export function holidayKindFromName(name: string | undefined | null): QuoteHolidayKind {
-  if (name === "Hot Tub Break") return "hot-tub";
-  if (name === "Cruise Package") return "cruise";
-  const normalised = normaliseHolidayTypeName(name);
-  if (normalised === "hotel only") return "hotel-only";
-  if (normalised === "flight only") return "flight-only";
-  return "package";
-}
 
 const OVERVIEW: QuoteSectionDef = { key: "overview", label: "Overview" };
 const TRAVEL: QuoteSectionDef = { key: "travel", label: "Travel" };

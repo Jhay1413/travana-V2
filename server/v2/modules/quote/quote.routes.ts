@@ -3,7 +3,7 @@ import multer from "multer";
 import { quoteController } from "./quote.controller";
 import { quoteImageController } from "./quote-image.controller";
 import { validate } from "../../middlewares/validation.middleware";
-import { freeQuotesQueryValidator, freeQuoteStatusCountsValidator, addImagesValidator, reorderImagesValidator, presignQuoteImagesValidator, recentEngagementQueryValidator, setAcceptedValidator, detachQuoteTagValidator } from "./quote.validator";
+import { freeQuotesQueryValidator, freeQuoteStatusCountsValidator, freeQuoteIdValidator, addImagesValidator, reorderImagesValidator, presignQuoteImagesValidator, recentEngagementQueryValidator, setAcceptedValidator, detachQuoteTagValidator } from "./quote.validator";
 import { addFlightValidator, updateFlightValidator, addAccommodationValidator, updateAccommodationValidator, addTransferValidator, addPassengerValidator } from "./quote-child.validator";
 import { requireOrgRole } from "../../middlewares/auth/require-org-role";
 import { blockReadOnlyClientRoles } from "../../middlewares/auth/block-read-only-roles";
@@ -34,6 +34,7 @@ router.post("/images/presign", validate(presignQuoteImagesValidator), quoteImage
 
 router.get("/free", validate(freeQuotesQueryValidator), quoteController.listFreeQuotes);
 router.get("/free/status-counts", validate(freeQuoteStatusCountsValidator), quoteController.getFreeQuoteStatusCounts);
+router.get("/free/:id", validate(freeQuoteIdValidator), quoteController.getFreeQuoteCard);
 router.get("/engagement/recent", validate(recentEngagementQueryValidator), quoteController.listRecentClientEngagement);
 router.get("/", quoteController.listQuotes);
 // Staff preview of the public page for a share token: any state, same org/role scope as opening the quote, no view recorded.

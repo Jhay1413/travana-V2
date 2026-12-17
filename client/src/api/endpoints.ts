@@ -199,6 +199,8 @@ export const CUSTOMER_MESSAGING_STAFF_ENDPOINTS = {
 
 export const QUOTE_ENDPOINTS = {
   accepted: (quoteId: string) => `${API_V2}/quotes/${quoteId}/accepted`,
+  /** One social (free) quote as its Social Posts board card row. */
+  freeById: (quoteId: string) => `${API_V2}/quotes/free/${encodeURIComponent(quoteId)}`,
 } as const;
 
 export const QUOTE_SHARE_ENDPOINTS = {

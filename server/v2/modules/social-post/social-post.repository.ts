@@ -17,6 +17,7 @@ import {
   community_posts,
 } from "@shared/schema";
 import type { TravelDeal, InsertTravelDeal } from "@shared/schema";
+import { communitySourceWarningSql } from "../../utils/community-source-warning";
 import type {
   CommunitySourceWarning,
   GeneralPostFilters,
@@ -26,7 +27,7 @@ import type {
   NewGeneralPost,
   OrganizationBranding,
 } from "./social-post.types";
-import { and, asc, desc, eq, gte, isNotNull, isNull, lte, sql, type AnyColumn, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, getTableColumns, gte, isNotNull, isNull, lte, sql, type AnyColumn, type SQL } from "drizzle-orm";
 
 /** Derived status of a general post (never stored): same semantics as the free-quote board filter. */
 function buildGeneralStatusCondition(status: GeneralPostStatus): SQL {
@@ -66,7 +67,7 @@ const ZERO_UUID = "00000000-0000-0000-0000-000000000000";
  * "Added by MY shop": the exact slot the unique index guards (agency + shop, a missing shop being its own slot), for every
  * role. Null when the caller has no agency, so nothing ever matches (a platform admin outside any agency sees no copies).
  */
-export function communityCopySlotCond(scope: ScopeOrTrusted): SQL | null {
+function communityCopyShopCond(scope: ScopeOrTrusted): SQL | null {
   if (scope.orgId === null) return null;
   const s = scope as Scope;
   if (!s.orgId) return null;
@@ -76,11 +77,40 @@ export function communityCopySlotCond(scope: ScopeOrTrusted): SQL | null {
   ) ?? null;
 }
 
+/** A copy that still counts: a general-post copy, or one whose quote has not been deleted. */
+export function liveCopyCond(): SQL {
+  return sql`(${travel_deal.quote_id} IS NULL OR NOT EXISTS (SELECT 1 FROM ${quote} WHERE ${quote.id} = ${travel_deal.quote_id} AND (${quote.deleted_at} IS NOT NULL OR ${staleInactiveQuoteCond()})))`;
+}
+
+/** A community copy is created inactive and goes live within seconds; one still inactive after this long never finished (a crash). */
+export const COMMUNITY_STALE_COPY_MINUTES = 10;
+
+/** The quote is still inactive and was created more than COMMUNITY_STALE_COPY_MINUTES ago. */
+function staleInactiveQuoteCond(): SQL {
+  return sql`(${quote.is_active} = false AND ${quote.date_created} < now() - make_interval(mins => ${COMMUNITY_STALE_COPY_MINUTES}))`;
+}
+
+/** "Added by MY shop" for copies that still count: one whose quote was deleted frees the slot. */
+export function communityCopySlotCond(scope: ScopeOrTrusted): SQL | null {
+  const shop = communityCopyShopCond(scope);
+  return shop ? and(shop, liveCopyCond()) ?? null : null;
+}
+
 /** Correlated subquery: the id of the caller's shop copy of `communityPostId` (a community_posts.id column), or NULL. */
 export function communityCopyIdSql(communityPostId: AnyColumn, scope: ScopeOrTrusted): SQL<string | null> {
   const slot = communityCopySlotCond(scope);
   if (!slot) return sql<string | null>`NULL`;
   return sql<string | null>`(SELECT ${travel_deal.id} FROM ${travel_deal} WHERE ${and(eq(travel_deal.community_post_id, communityPostId), slot)} ORDER BY ${travel_deal.created_at} ASC, ${travel_deal.id} ASC LIMIT 1)`;
+}
+
+/**
+ * Correlated subquery: the quote id of the caller's shop copy of `communityPostId`, or NULL (also NULL for a legacy
+ * general-post copy, which has no quote).
+ */
+export function communityCopyQuoteIdSql(communityPostId: AnyColumn, scope: ScopeOrTrusted): SQL<string | null> {
+  const slot = communityCopySlotCond(scope);
+  if (!slot) return sql<string | null>`NULL`;
+  return sql<string | null>`(SELECT ${travel_deal.quote_id} FROM ${travel_deal} WHERE ${and(eq(travel_deal.community_post_id, communityPostId), slot)} ORDER BY ${travel_deal.created_at} ASC, ${travel_deal.id} ASC LIMIT 1)`;
 }
 
 /** Correlated EXISTS: the caller's shop already has a copy of `communityPostId`. */
@@ -118,11 +148,7 @@ const generalListColumns = {
   branch_name: branches.name,
   community_post_id: travel_deal.community_post_id,
   // Only a community copy can carry a warning: its source was withdrawn/hidden, or its content changed after the copy was made.
-  communitySourceWarning: sql<CommunitySourceWarning | null>`(CASE
-    WHEN ${community_posts.id} IS NULL THEN NULL
-    WHEN ${community_posts.status} <> 'active' THEN 'withdrawn'
-    WHEN date_trunc('milliseconds', ${community_posts.content_updated_at}) > COALESCE(${travel_deal.community_source_content_at}, ${travel_deal.created_at}) THEN 'changed'
-    ELSE NULL END)`,
+  communitySourceWarning: communitySourceWarningSql(),
 };
 
 export const socialPostRepository = {
@@ -131,10 +157,12 @@ export const socialPostRepository = {
     return result;
   },
 
-  async findByQuoteId(quoteId: string): Promise<TravelDeal | undefined> {
+  /** The quote's post, with the community-source warning when it is a community copy. */
+  async findByQuoteId(quoteId: string): Promise<(TravelDeal & { communitySourceWarning: CommunitySourceWarning | null }) | undefined> {
     const [result] = await db
-      .select()
+      .select({ ...getTableColumns(travel_deal), communitySourceWarning: communitySourceWarningSql() })
       .from(travel_deal)
+      .leftJoin(community_posts, eq(travel_deal.community_post_id, community_posts.id))
       .where(eq(travel_deal.quote_id, quoteId))
       .orderBy(desc(travel_deal.created_at))
       .limit(1);
@@ -173,6 +201,40 @@ export const socialPostRepository = {
       .orderBy(asc(travel_deal.created_at), asc(travel_deal.id))
       .limit(1);
     return row ?? null;
+  },
+
+  /**
+   * Ids of the not-yet-deleted quotes of the caller's shop copies of a community post that never went live (still inactive
+   * after COMMUNITY_STALE_COPY_MINUTES). The caller soft-deletes them through the quote service, then releases the slot.
+   */
+  async findStaleCommunityCopyQuoteIds(communityPostId: string, scope: ScopeOrTrusted): Promise<string[]> {
+    const shop = communityCopyShopCond(scope);
+    if (!shop) return [];
+    const rows = await db
+      .select({ quoteId: quote.id })
+      .from(travel_deal)
+      .innerJoin(quote, eq(travel_deal.quote_id, quote.id))
+      .where(and(eq(travel_deal.community_post_id, communityPostId), shop, isNull(quote.deleted_at), staleInactiveQuoteCond()));
+    return rows.map((r) => r.quoteId);
+  },
+
+  /**
+   * Frees the caller's shop slot for a community post whose copy's quote was deleted: the old post stops pointing at the
+   * community post (the unique index would otherwise refuse a new copy). Copies that still count are never touched.
+   */
+  async releaseDeletedCommunityCopies(communityPostId: string, scope: ScopeOrTrusted): Promise<number> {
+    const shop = communityCopyShopCond(scope);
+    if (!shop) return 0;
+    const released = await db
+      .update(travel_deal)
+      .set({ community_post_id: null, community_source_content_at: null })
+      .where(and(
+        eq(travel_deal.community_post_id, communityPostId),
+        shop,
+        sql`NOT ${liveCopyCond()}`,
+      ))
+      .returning({ id: travel_deal.id });
+    return released.length;
   },
 
   /** The general post with this id when the caller may see it, else null (other agency, other shop, or not a general post). */
