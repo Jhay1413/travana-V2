@@ -31,13 +31,24 @@ describe("auto message registry", () => {
     expect(() => registerAutoMessage({ ...getAutoMessageDefinition("booking_confirmation") })).toThrow(/built in/);
   });
 
+  it("the old automatic Balance reminder is gone; the four staff-sent balance messages have no switch and no timing", () => {
+    expect(() => getAutoMessageDefinition("balance_reminder" as never)).toThrow(/no definition/);
+    expect(AUTO_MESSAGE_KEYS).not.toContain("balance_reminder");
+    for (const key of ["balance_chase_1", "balance_chase_2", "balance_chase_final", "balance_new_date"] as const) {
+      const def = getAutoMessageDefinition(key);
+      expect(def).toMatchObject({ staffSent: true, available: true, days: null });
+      expect(def.timing(null)).toEqual({ kind: "event", text: "Sent by staff from the Balances page" });
+      expect(AUTO_MESSAGE_KEYS).toContain(key);
+    }
+  });
+
   it("reminder timing is days before departure; the departure sweep flag drives their scheduler", () => {
-    expect(getAutoMessageDefinition("balance_reminder").timing(14)).toEqual({ kind: "days_before", days: 14, anchor: "departure" });
+    expect(getAutoMessageDefinition("departure_reminder").timing(14)).toEqual({ kind: "days_before", days: 14, anchor: "departure" });
     const prior = process.env.SMS_DEPARTURE_SWEEP_ENABLED;
     process.env.SMS_DEPARTURE_SWEEP_ENABLED = "true";
-    expect(getAutoMessageDefinition("balance_reminder").isSchedulerEnabled?.()).toBe(true);
+    expect(getAutoMessageDefinition("departure_reminder").isSchedulerEnabled?.()).toBe(true);
     process.env.SMS_DEPARTURE_SWEEP_ENABLED = "1";
-    expect(getAutoMessageDefinition("balance_reminder").isSchedulerEnabled?.()).toBe(false);
+    expect(getAutoMessageDefinition("departure_reminder").isSchedulerEnabled?.()).toBe(false);
     if (prior === undefined) delete process.env.SMS_DEPARTURE_SWEEP_ENABLED;
     else process.env.SMS_DEPARTURE_SWEEP_ENABLED = prior;
   });

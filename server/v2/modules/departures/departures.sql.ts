@@ -2,8 +2,9 @@ import { and, eq, gte, lt, or, sql, type AnyColumn, type SQL } from "drizzle-orm
 import { booking, bookingDepartureChecks, clientTable, org_tour_operator, tour_operator } from "@shared/schema";
 import { escapeLike } from "../../utils/escape-like";
 import { bookingDealScopeConds } from "../agent-profile/agent-profile.sql";
+import { effectiveDueDateExpr, owingExpr } from "../balances/balances.sql";
 import { DEFAULT_BALANCE_DUE_WEEKS } from "./departures.math";
-import type { BalancesPageFilter, DepartureFilter, TicketsPageFilter } from "./departures.types";
+import type { DepartureFilter, TicketsPageFilter } from "./departures.types";
 
 /**
  * Where a departure row lives: organisation first (through the client), test deals out,
@@ -38,11 +39,13 @@ export function finalBalanceDateExpr(): SQL<string> {
 }
 
 /**
- * Balance due now, against London `todayYmd`: not ticked fully paid, not departed (travel date today or later) and
- * today on or after the final-balance date. The same rule as math.isBalanceDue plus the paid tick (toDepartureRow).
+ * Balance due now, against London `todayYmd`: OWING (the shared Balances rule: not paid in full, and a total above 0, so a
+ * booking with no price is never due), not departed (travel date today or later) and today on or after the due date (a moved date, else
+ * the final-balance date). The same rule as math.isDueOn plus the paid rule (toDepartureRow). Callers also join
+ * booking_balance_state.
  */
 export function dueNowExpr(todayYmd: string): SQL<boolean> {
-  return sql<boolean>`(${bookingDepartureChecks.fullyPaid} IS NOT TRUE AND ${booking.travel_date} >= ${todayYmd}::date AND ${todayYmd}::date >= ${finalBalanceDateExpr()})`;
+  return sql<boolean>`(${owingExpr()} AND ${booking.travel_date} >= ${todayYmd}::date AND ${todayYmd}::date >= ${effectiveDueDateExpr()})`;
 }
 
 /** Case-insensitive "contains" over any of the fields (wildcards in the text are literal); no text = no condition. */
@@ -60,17 +63,6 @@ export function ticketsConds(f: TicketsPageFilter): SQL[] {
   if (f.show === "done") conds.push(sql`${bookingDepartureChecks.completed} IS TRUE`);
   if (f.operator) conds.push(eq(tour_operator.name, f.operator));
   const search = searchCond(f.q, [booking.hays_ref, clientNameExpr(), destinationExpr(), tour_operator.name]);
-  if (search) conds.push(search);
-  return conds;
-}
-
-/** The Balances list's conditions: the scope (upcoming), Show (fully paid tick), supplier and search. */
-export function balancesConds(f: BalancesPageFilter): SQL[] {
-  const conds = [...departureConds({ ...f, fromYmd: f.todayYmd, toExclYmd: null })];
-  if (f.show === "unpaid") conds.push(sql`${bookingDepartureChecks.fullyPaid} IS NOT TRUE`);
-  if (f.show === "paid") conds.push(sql`${bookingDepartureChecks.fullyPaid} IS TRUE`);
-  if (f.supplier) conds.push(eq(tour_operator.name, f.supplier));
-  const search = searchCond(f.q, [booking.hays_ref, clientNameExpr(), destinationExpr(), tour_operator.name, booking.supplier_ref]);
   if (search) conds.push(search);
   return conds;
 }

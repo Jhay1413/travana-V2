@@ -38,6 +38,7 @@ import {
   linkOperatorToBooking,
 } from "../helpers/admin-money";
 import type { Page } from "@playwright/test";
+import { setLegacyPaid } from "../helpers/balances";
 
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 const londonToday = () => ukDateString(new Date());
@@ -160,8 +161,11 @@ async function depWorld(page: Page): Promise<DepWorld> {
   return { w, make };
 }
 
-const tick = async (page: Page, bookingId: string, key: string, value = true) =>
+/** Ticks a departure step through its API. "Fully paid" is no longer a tick (payments are recorded on Balances), so it writes the old tick row directly. */
+const tick = async (page: Page, bookingId: string, key: string, value = true) => {
+  if (key === "fullyPaid") return setLegacyPaid(bookingId, value);
   expect((await page.request.patch(`/api/v2/departures/${bookingId}/checks`, { data: { key, value } })).status()).toBe(200);
+};
 
 test.describe("departures", () => {
   test("lists the six departures closest to travel (any distance ahead, soonest first) with Paid / Tickets / Passports cells and one action per row, in the order paid, passport, tickets; the action only opens the booking", async ({ page }) => {
@@ -230,7 +234,7 @@ test.describe("departures", () => {
     expect(six.rows.map((r) => r.bookingId)).toEqual(listed.map((d) => d.bookingId));
   });
 
-  test("ticking Fully paid on the departures balances list turns the dashboard's Paid cell to done and the button to Request passport; the list link opens the departures list", async ({ page }) => {
+  test("recording the full balance on the Balances page turns the dashboard's Paid cell to done and the button to Request passport; the list link opens the departures list", async ({ page }) => {
     const { w, make } = await depWorld(page);
     const dA = await make("Will be paid", 3);
     await signIn(page, w.admin.email);
@@ -241,10 +245,11 @@ test.describe("departures", () => {
     await expect(card.getByTestId(`button-departure-action-${dA.bookingId}`)).toHaveText("Chase balance");
 
     await page.getByTestId("button-balances-chase").click();
-    await expect(page).toHaveURL(/\/agency\/departures\/balances$/);
-    const saved = page.waitForResponse((r) => r.url().includes(`/api/v2/departures/${dA.bookingId}/checks`) && r.request().method() === "PATCH");
-    await page.getByTestId(`tick-fullyPaid-${dA.bookingId}`).click();
-    expect((await saved).status()).toBe(200);
+    await expect(page).toHaveURL(/\/agency\/balances$/);
+    await page.getByTestId(`button-balance-pay-${dA.bookingId}`).click();
+    const saved = page.waitForResponse((r) => r.url().includes(`/api/v2/balances/${dA.bookingId}/payments`) && r.request().method() === "POST");
+    await page.getByTestId("button-payment-save").click(); // the amount starts as the full balance
+    expect((await saved).status()).toBe(201);
 
     await openOverview(page);
     await expect(card.getByTestId(`row-departure-${dA.bookingId}`).locator("td").nth(2).getByLabel("Done")).toBeVisible();
@@ -305,8 +310,8 @@ test.describe("balances and the alert strip", () => {
     await expect(alert("missing")).toContainText("Missing before travel");
     await expect(alert("missing")).toContainText("6 items"); // per trip: balance, tickets, passport
     await expect(alert("missing")).toContainText("2 passports, 2 ticket sets, 2 balances");
-    await expect(alert("not-paid-soon")).toHaveAttribute("href", "/agency/departures/balances");
-    await expect(alert("not-paid")).toHaveAttribute("href", "/agency/departures/balances");
+    await expect(alert("not-paid-soon")).toHaveAttribute("href", "/agency/balances");
+    await expect(alert("not-paid")).toHaveAttribute("href", "/agency/balances");
     await expect(alert("departing")).toHaveAttribute("href", "/agency/departures");
     await expect(alert("missing")).toHaveAttribute("href", "/agency/departures");
 
@@ -332,18 +337,17 @@ test.describe("balances and the alert strip", () => {
     void mid;
 
     await balances.getByTestId("button-balances-chase").click();
-    await expect(page).toHaveURL(/\/agency\/departures\/balances$/);
-    // The list shows every upcoming unpaid booking (the 15 week one too), balance due now first, then soonest departure.
-    const finalDay = addDays(today, 7); // 105 days out minus 14 weeks
+    await expect(page).toHaveURL(/\/agency\/balances$/);
+    // The Balances page lists every owing booking (the 15 week one too), soonest balance due date first.
     const expectedOrder = [mid, ...(later ? [later] : []), early].map((d) => `row-balance-${d.bookingId}`);
     await expect(page.getByTestId(`row-balance-${mid.bookingId}`)).toBeVisible(); // the list page, not the overview card, is on screen
     expect(await rowIds(page, "card-balances", "row-balance-")).toEqual(expectedOrder);
-    await expect(page.getByTestId(`badge-due-${mid.bookingId}`)).toHaveText("Balance due");
-    await expect(page.getByTestId(`badge-due-${early.bookingId}`)).toHaveText(`Due ${Number(finalDay.slice(8))} ${monthName(finalDay).slice(0, 3)}`);
-    await expect(page.getByTestId("text-balances-status")).toHaveText(
-      `${4 + laterCount} bookings · 2 fully paid · ${2 + laterCount} still to pay: ${1 + laterCount} balance due now, 1 not due yet`,
-    );
-    expect(await page.getByTestId("card-balances").innerText()).not.toContain("£");
+    await expect(page.getByTestId(`row-balance-${mid.bookingId}`)).toHaveAttribute("data-status", "overdue");
+    // 105 days out minus 14 weeks: due in 7 days, so "due within a month".
+    await expect(page.getByTestId(`row-balance-${early.bookingId}`)).toHaveAttribute("data-status", "month");
+    // The two ticked bookings are paid in full, so only the others still owe.
+    await expect(page.getByTestId("chip-balances-all")).toHaveText(`All owing ${2 + laterCount}`);
+    await expect(page.getByTestId("chip-balances-paid")).toHaveText("Paid in full 2");
   });
 });
 
@@ -376,22 +380,22 @@ test.describe("balances by operator weeks", () => {
     await expect(page.getByTestId("alert-not-paid")).toContainText("Balance due, not paid");
     await expect(page.getByTestId("alert-not-paid")).toContainText("2 bookings");
 
-    // The list page: due now first (98 days, then 105), then the not-due ones, each with its final-balance date.
+    // The Balances page: soonest due date first (16 week at 105 days was due 7 days ago, the 14 week at 98 days is due today, the
+    // 16 week at 113 days tomorrow), each row carrying its status.
     await balances.getByTestId("button-balances-chase").click();
-    await expect(page).toHaveURL(/\/agency\/departures\/balances$/);
+    await expect(page).toHaveURL(/\/agency\/balances$/);
     await expect(page.getByTestId(`row-balance-${fourteenAt98.bookingId}`)).toBeVisible(); // the list page, not the overview card, is on screen
     const order = await rowIds(page, "card-balances", "row-balance-");
-    expect(order.slice(0, 2)).toEqual([fourteenAt98, sixteenAt105].map((d) => `row-balance-${d.bookingId}`));
-    expect(order.at(-1)).toBe(`row-balance-${sixteenAt113.bookingId}`);
-    for (const d of [fourteenAt98, sixteenAt105]) await expect(page.getByTestId(`badge-due-${d.bookingId}`)).toHaveText("Balance due");
-    const dueDate = (n: number) => { const k = addDays(today, n); return `Due ${Number(k.slice(8))} ${monthName(k).slice(0, 3)}`; };
-    await expect(page.getByTestId(`badge-due-${fourteenAt105.bookingId}`)).toHaveText(dueDate(7));
-    await expect(page.getByTestId(`badge-due-${sixteenAt113.bookingId}`)).toHaveText(dueDate(1));
-    await expect(page.getByTestId("text-balances-status")).toHaveText("5 bookings · 0 fully paid · 5 still to pay: 2 balance due now, 3 not due yet");
+    expect(order.slice(0, 3)).toEqual([sixteenAt105, fourteenAt98, sixteenAt113].map((d) => `row-balance-${d.bookingId}`));
+    await expect(page.getByTestId(`row-balance-${sixteenAt105.bookingId}`)).toHaveAttribute("data-status", "overdue");
+    await expect(page.getByTestId(`row-balance-${fourteenAt98.bookingId}`)).toHaveAttribute("data-status", "week");
+    await expect(page.getByTestId(`row-balance-${sixteenAt113.bookingId}`)).toHaveAttribute("data-status", "week");
+    await expect(page.getByTestId(`row-balance-${fourteenAt105.bookingId}`)).toHaveAttribute("data-status", "month");
+    await expect(page.getByTestId("chip-balances-all")).toHaveText("All owing 5");
     await openOverview(page);
 
     // Pay the 16 week booking: only the 14 week one due today is left, so the 16 week one really was in the count.
-    expect((await page.request.patch(`/api/v2/departures/${sixteenAt105.bookingId}/checks`, { data: { key: "fullyPaid", value: true } })).status()).toBe(200);
+    await setLegacyPaid(sixteenAt105.bookingId, true);
     await page.reload();
     await expect(balances.getByTestId("row-balance-afterThisMonth").locator("b").last()).toHaveText("1");
   });
@@ -917,10 +921,10 @@ test.describe("read-only views of one seeded agency", () => {
     await expect(page.getByTestId("chips-team-view-shop")).toHaveCount(0);
     await expect(page.getByTestId("chips-team-view-agency")).toBeVisible();
     // The balances list link carries the picked shop, and the list page is scoped to it.
-    await expect(page.getByTestId("button-balances-chase")).toHaveAttribute("href", `/agency/departures/balances?branchId=${w.branch2Id}`);
+    await expect(page.getByTestId("button-balances-chase")).toHaveAttribute("href", `/agency/balances?branchId=${w.branch2Id}`);
 
     await chooseOption(page, page.getByTestId("select-admin-dashboard-branch"), "All branches");
-    await expect(page.getByTestId("button-balances-chase")).toHaveAttribute("href", "/agency/departures/balances");
+    await expect(page.getByTestId("button-balances-chase")).toHaveAttribute("href", "/agency/balances");
     await expect(page.getByTestId("tile-profit-month-value")).toHaveText(gbp(all.month.profit));
     await expect(page.getByTestId(`row-team-sales-${w.agent.id}`)).toBeVisible();
     await expect(page.getByTestId("chips-team-view-shop")).toBeVisible();

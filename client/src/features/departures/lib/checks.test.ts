@@ -47,18 +47,12 @@ describe("applyCheck (optimistic)", () => {
     expect(next.lastChange?.what).toBe("Passport info unticked");
   });
 
-  it("paid does not touch completed", () => {
-    const next = applyCheck(makeRow({ checks: { ...FOUR, completed: true, fullyPaid: true } }), "fullyPaid", false, ACTOR, NOW);
-    expect(next.checks.completed).toBe(true);
-    expect(next.lastChange?.what).toBe("Marked not paid");
-  });
 });
 
 describe("applyCheck and balance due", () => {
-  it("a paid tick clears dueNow at once; other ticks leave it", () => {
+  it("ticks leave dueNow alone (paid is derived from Balances now)", () => {
     const due = makeRow({ dueNow: true });
     const actor = { id: "u", name: "U" };
-    expect(applyCheck(due, "fullyPaid", true, actor, new Date()).dueNow).toBe(false);
     expect(applyCheck(due, "checkIn", true, actor, new Date()).dueNow).toBe(true);
   });
 });

@@ -3,7 +3,7 @@ import { portalUrl } from '../../utils/hosts';
 import { AppError } from '../../utils/error-handler';
 import { formatUkDate, placeholderBalanceDueDate } from '../../utils/balance-due';
 import { maskLoginCodes } from '../../utils/mask-login-code';
-import { purposesForTrigger, smsRowMatchesPurpose } from '../customer-messaging/customer-messaging.purposes';
+import { BALANCE_CATEGORY, purposesForTrigger, smsRowMatchesPurpose } from '../customer-messaging/customer-messaging.purposes';
 import { withAgencySignature } from '../customer-messaging/customer-messaging.seeds';
 import type { SkipReason } from '../customer-messaging/customer-messaging.types';
 import type { AutoMessagePurpose } from '@shared/schema';
@@ -211,6 +211,17 @@ function formatGbp(value: unknown): string {
   return `£${n.toFixed(2)}`;
 }
 
+/**
+ * The {{balance_due}} text for a booking: the amount STILL TO PAY from the shared Balances rule (total incl. extras and
+ * active upsells, minus payments and wallet credit; £0.00 when paid in full). Blank when the booking has no price.
+ * Loaded on demand: the balances sender builds on this file.
+ */
+export async function balanceDueText(bookingId: string): Promise<string> {
+  const { balancesService } = await import('../balances/balances.service');
+  const pence = await balancesService.stillToPayForMessage(bookingId);
+  return pence === null || pence === undefined ? '' : formatGbp(pence / 100);
+}
+
 function formatDate(value: unknown): string {
   if (!value) return '';
   const d = new Date(String(value));
@@ -381,10 +392,7 @@ export async function buildContextForClient(client: SmsContextClient, opts: { bo
       ctx.supplier_ref = bookingRow.supplier_ref ?? '';
       ctx.departure_date = formatUkDate(bookingRow.travel_date);
       ctx.destination = bookingRow.title ?? '';
-      const sales = bookingRow.sales_price ? parseFloat(String(bookingRow.sales_price)) : 0;
-      const deposit = bookingRow.discounts ? parseFloat(String(bookingRow.discounts)) : 0;
-      const balance = Math.max(0, sales - deposit);
-      if (sales > 0) ctx.balance_due = formatGbp(balance);
+      ctx.balance_due = await balanceDueText(bookingRow.id);
       // Placeholder rule carried over from the original reminder (see balance-due.ts): departure minus 14 days.
       const due = placeholderBalanceDueDate(bookingRow.travel_date);
       if (due) ctx.balance_due_date = formatUkDate(due);
@@ -519,13 +527,10 @@ export async function sendAutoSmsTemplates(opts: {
     const ctx = await buildContextForClient(client, { bookingId: opts.bookingId });
     const clientName = `${client.firstName ?? ''} ${client.surename ?? ''}`.trim();
 
-    // Looked up lazily, once: only a balance_due template cares whether the booking is fully paid.
-    let fullyPaid: boolean | undefined;
     for (const t of templates) {
-      if (opts.autoTrigger === 'days_before_departure' && opts.bookingId && t.category === 'balance_due') {
-        fullyPaid ??= await smsRepository.isBookingFullyPaid(opts.bookingId);
-        if (fullyPaid) { skipped++; reason = 'fully_paid'; continue; }
-      }
+      // The old automatic balance reminder is gone: staff send balance reminders from Balances, so a balance_due
+      // template is never fired by the departure sweep (its row is left in place, unused).
+      if (opts.autoTrigger === 'days_before_departure' && t.category === BALANCE_CATEGORY) { skipped++; reason = 'switched_off'; continue; }
       if (opts.dedupeSince) {
         const already = await smsRepository.hasRecentAutoSend(t.id, client.id, opts.dedupeSince);
         if (already) { skipped++; reason = 'duplicate'; continue; }

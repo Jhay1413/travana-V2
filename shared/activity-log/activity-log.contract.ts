@@ -44,6 +44,13 @@ export const ACTIVITY_ACTIONS = {
   "booking.update": { label: "Booking edited", category: "Bookings" },
   "booking.delete": { label: "Booking deleted", category: "Bookings" },
   "departure.paid": { label: "Booking marked fully paid", category: "Bookings" },
+  "balance.payment_recorded": { label: "Payment recorded", category: "Bookings" },
+  "balance.payment_edited": { label: "Payment edited", category: "Bookings" },
+  "balance.payment_deleted": { label: "Payment deleted", category: "Bookings" },
+  "balance.due_moved": { label: "Balance due date moved", category: "Bookings" },
+  "balance.reminder_sent": { label: "Balance reminder sent", category: "Bookings" },
+  "balance.reminders_bulk": { label: "Balance reminders sent in bulk", category: "Bookings" },
+  "balance.legacy_paid_undone": { label: "Paid mark undone", category: "Bookings" },
   // Clients
   "client.create": { label: "Client created", category: "Clients" },
   "client.update": { label: "Client edited", category: "Clients" },

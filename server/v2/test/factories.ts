@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { db } from "../config/database";
 import {
   organization, branches, user, transaction,
@@ -80,6 +80,25 @@ export async function makePackageType(overrides: Partial<PackageTypeInsert> = {}
   return row;
 }
 
+/**
+ * The package type with this name, created only when none exists (so repeated runs never pile up duplicates in the shared
+ * test database). `created` tells the caller whether it made the row and should remove it afterwards.
+ */
+export async function ensurePackageType(name: string): Promise<{ id: string; created: boolean }> {
+  const [existing] = await db.select().from(package_type).where(eq(package_type.name, name)).limit(1);
+  if (existing) return { id: existing.id, created: false };
+  const created = await makePackageType({ name });
+  return { id: created.id, created: true };
+}
+
+/**
+ * The ONE package type makeQuote / makeBooking use when a test gives none. The package type table is a shared catalogue that
+ * truncateAll does not clear, so inserting a new row per call would pile up duplicates in the test database.
+ */
+async function defaultPackageTypeId(): Promise<string> {
+  return (await ensurePackageType("Package")).id;
+}
+
 export async function makeBoardBasis(overrides: Partial<BoardBasisInsert> = {}) {
   const [row] = await db.insert(board_basis).values({ type: "All Inclusive", ...overrides }).returning();
   return row;
@@ -90,7 +109,7 @@ export async function makeBoardBasis(overrides: Partial<BoardBasisInsert> = {}) 
 export async function makeBooking(
   opts: Partial<BookingInsert> & { transaction_id: string },
 ) {
-  const holidayTypeId = opts.holiday_type_id ?? (await makePackageType()).id;
+  const holidayTypeId = opts.holiday_type_id ?? (await defaultPackageTypeId());
   const [row] = await db
     .insert(booking)
     .values({
@@ -114,7 +133,7 @@ export async function makeBookingAccommodation(
 // Seeds a quote. holiday_type_id (NOT NULL FK → package_type) is auto-created when
 // not supplied; travel_date and quote_type (both NOT NULL, no default) get defaults.
 export async function makeQuote(opts: Partial<QuoteInsert> & { transaction_id: string }) {
-  const holidayTypeId = opts.holiday_type_id ?? (await makePackageType()).id;
+  const holidayTypeId = opts.holiday_type_id ?? (await defaultPackageTypeId());
   const [row] = await db
     .insert(quote)
     .values({

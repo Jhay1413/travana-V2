@@ -62,9 +62,10 @@ describe("bookingDatesText", () => {
 describe("moneyText", () => {
   it("says Paid, or the balance due date, and never a pound amount", () => {
     expect(moneyText({ state: "paid" })).toBe("Paid");
-    expect(moneyText({ state: "balanceDue", date: "2027-02-12", dueNow: false })).toBe("Balance due 12 Feb");
-    expect(moneyText({ state: "balanceDue", date: "2027-02-12", dueNow: true })).not.toContain("£");
-    expect(moneyText({ state: "balanceDue", date: "bad", dueNow: false })).toBe("Balance due");
+    expect(moneyText({ state: "balanceDue", date: "2027-02-12", dueNow: false, noPrice: false })).toBe("Balance due 12 Feb");
+    expect(moneyText({ state: "balanceDue", date: "2027-02-12", dueNow: true, noPrice: false })).not.toContain("£");
+    expect(moneyText({ state: "balanceDue", date: "bad", dueNow: false, noPrice: false })).toBe("Balance due");
+    expect(moneyText({ state: "balanceDue", date: "2027-02-12", dueNow: true, noPrice: true })).toBe("No price set");
   });
 });
 
@@ -85,7 +86,7 @@ describe("bookingHeaderLine", () => {
     expect(bookingHeaderLine(base)).toBe("Fri 5 Feb to Fri 12 Feb 2027 · 4 passengers · Paid · 58 days to go");
   });
   it("shows Balance due with the date and leaves days out once departed", () => {
-    expect(bookingHeaderLine({ ...base, passengerCount: 1, money: { state: "balanceDue", date: "2027-02-12", dueNow: false }, daysToGo: null })).toBe(
+    expect(bookingHeaderLine({ ...base, passengerCount: 1, money: { state: "balanceDue", date: "2027-02-12", dueNow: false, noPrice: false }, daysToGo: null })).toBe(
       "Fri 5 Feb to Fri 12 Feb 2027 · 1 passenger · Balance due 12 Feb",
     );
   });

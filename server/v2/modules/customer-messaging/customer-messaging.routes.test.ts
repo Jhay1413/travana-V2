@@ -61,7 +61,6 @@ describe("customer-messaging routes", () => {
       "GET /templates/:purpose",
       "PUT /templates/booking_confirmation",
       "PUT /templates/portal_ready",
-      "PUT /templates/balance_reminder",
       "PUT /templates/departure_reminder",
     ]);
   });

@@ -28,7 +28,9 @@ describe("deal finder controller", () => {
     vi.mocked(service.list).mockResolvedValue(page);
     const res = mockRes();
     await dealFinderController.list(req({ query: { owner: "mine", page: "2" } }), res as never, next);
-    expect(service.list).toHaveBeenCalledWith("df-1", { page: 2, pageSize: 24, search: undefined, destination: undefined, owner: "mine" });
+    expect(service.list).toHaveBeenCalledWith("df-1", {
+      page: 2, pageSize: 24, when: "all", sort: "new", regions: [], dests: [], price: [], board: [], who: [], from: [], q: undefined, destination: undefined, owner: "mine",
+    });
     expect(res.json).toHaveBeenCalledWith({ success: true, message: expect.any(String), data: page });
   });
 

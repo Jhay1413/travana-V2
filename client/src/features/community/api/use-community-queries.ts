@@ -28,6 +28,8 @@ export function useCommunityPostsInfinite(filter: CommunityFilter) {
     initialPageParam: 1 as number,
     // "Added" depends on posts made or deleted on Social Posts, so re-read whenever the board is opened.
     refetchOnMount: "always",
+    // Changing a filter keeps the old cards on screen until the new ones arrive (no flash of the spinner).
+    placeholderData: keepPreviousData,
   });
 }
 

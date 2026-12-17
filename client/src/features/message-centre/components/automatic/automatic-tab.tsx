@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useAutoMessages, useSetAutoSwitch, useSetQuietHours, useUpdateAutoMessage } from "../../api/use-auto-messages";
 import { apiErrorMessage, readApiError } from "../../lib/api-error";
-import { AGENCY_WIDE_NOTE, SCHEDULER_OFF_LINE, channelCarrierKey, refusalText } from "../../lib/auto-messages";
+import { AGENCY_WIDE_NOTE, SCHEDULER_OFF_LINE, channelCarrierKey, refusalText, splitItems } from "../../lib/auto-messages";
 import { useDiscardGuard } from "../../state/dirty-guard";
 import type { AutoMessageKey } from "../../types";
 import { BTN_SECONDARY, CARD, CARD_PAD_EDITOR, ERROR_TEXT, FIELD_TITLE, H2, HELP, SUBTITLE, WARN_BOX } from "../classes";
@@ -9,6 +9,7 @@ import { Segmented } from "../segmented";
 import { Switch } from "../switch";
 import { AutomaticEditor } from "./automatic-editor";
 import { AutomaticTable } from "./automatic-table";
+import { StaffSentTable } from "./staff-sent-table";
 
 const CHANNEL_OPTIONS = [
   { value: "whatsapp", label: "WhatsApp" },
@@ -43,8 +44,10 @@ export function AutomaticTab() {
   }
 
   const view = query.data;
+  // The staff-sent balance reminders sit in their own group below the table (no switch, no timing).
+  const { automatic, staffSent } = splitItems(view.items);
   // Like the design, the first message is open until another row is chosen.
-  const current = view.items.find((i) => i.key === selected) ?? view.items[0] ?? null;
+  const current = view.items.find((i) => i.key === selected) ?? automatic[0] ?? null;
 
   const onSwitch = async (key: AutoMessageKey, on: boolean) => {
     setTopError(null);
@@ -72,7 +75,7 @@ export function AutomaticTab() {
 
   const onChannel = async (channel: "whatsapp" | "sms") => {
     if (channel === view.channel) return;
-    const carrier = channelCarrierKey(view.items, view.channel);
+    const carrier = channelCarrierKey(automatic, view.channel);
     if (!carrier) return;
     setTopError(null);
     try {
@@ -123,7 +126,7 @@ export function AutomaticTab() {
         ) : null}
 
         <AutomaticTable
-          items={view.items}
+          items={automatic}
           channel={view.channel}
           selectedKey={current?.key ?? null}
           rowErrors={rowErrors}
@@ -131,6 +134,8 @@ export function AutomaticTab() {
           onSwitch={(key, on) => void onSwitch(key, on)}
           onEdit={(key) => guard(() => setSelected(key))}
         />
+
+        <StaffSentTable items={staffSent} selectedKey={current?.key ?? null} onEdit={(key) => guard(() => setSelected(key))} />
       </section>
 
       {current ? <AutomaticEditor key={current.key} item={current} channel={view.channel} /> : null}

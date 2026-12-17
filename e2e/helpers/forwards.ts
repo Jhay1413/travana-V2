@@ -8,6 +8,7 @@
  */
 import type { Page } from "@playwright/test";
 import { apiCreateClient, signIn } from "./deals";
+import { setLegacyPaid } from "./balances";
 import { queryRows } from "./seed";
 import { seedBooking, seedUpsell, type Person, type WorkWorld } from "./work";
 
@@ -137,12 +138,15 @@ export async function addBooking(s: Seeder, who: Person, o: BookingOpts): Promis
   return fact;
 }
 
-/** Ticks "Fully paid" on the departures list's own API, as the org admin. Leaves the admin signed in. */
+/**
+ * Marks a booking paid in full (or not). The departures list no longer writes the "Fully paid" tick (payments are recorded on Balances),
+ * so this writes the old tick row directly: the shared paid-in-full rule still honours it, which is what Forwards reads.
+ */
 export async function markPaid(s: Seeder, fact: FwFact, value = true): Promise<void> {
+  // Leaves the org admin signed in, as the old API tick did.
   await signIn(s.page, s.w.admin.email);
   s.signedInAs = s.w.admin.id;
-  const res = await s.page.request.patch(`/api/v2/departures/${fact.bookingId}/checks`, { data: { key: "fullyPaid", value } });
-  if (res.status() !== 200) throw new Error(`could not tick Fully paid: ${res.status()} ${await res.text()}`);
+  await setLegacyPaid(fact.bookingId, value);
   fact.paid = value;
 }
 

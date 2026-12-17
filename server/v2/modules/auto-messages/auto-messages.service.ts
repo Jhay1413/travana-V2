@@ -37,7 +37,7 @@ import { pinResetTemplateSettingsBody } from "../whatsapp-templates/whatsapp-set
 import { whatsappTemplatesRepository } from "../whatsapp-templates/whatsapp-templates.repository";
 import type { SsWhatsappTemplate, WhatsappTemplateSettings } from "../whatsapp-templates/whatsapp-templates.types";
 import { RulesUnavailableError, autoMessagesRepository, type RulePatch, type SmsRuleRow } from "./auto-messages.repository";
-import { getAutoMessageDefinition, isBuiltInKey, isReminderKey, listAutoMessageDefinitions } from "./auto-messages.registry";
+import { getAutoMessageDefinition, isBuiltInKey, isReminderKey, listAutoMessageDefinitions, type StaffSentKey } from "./auto-messages.registry";
 import type { AutoMessageDefinition } from "./auto-messages.types";
 import { activityLogService } from "../activity-log/activity-log.service";
 
@@ -81,9 +81,11 @@ const DETAIL_SOURCE: Partial<Record<MessageDetailKey, WhatsappTemplateVariable["
   portal_link: "portal_link",
   sign_in_link: "sign_in_link",
   booking_reference: "booking_reference",
+  balance_amount: "balance_amount",
+  balance_due_date: "balance_due_date",
 };
 
-type PurposeKey = "booking_confirmation" | "portal_ready" | "balance_reminder" | "departure_reminder";
+type PurposeKey = "booking_confirmation" | "portal_ready" | "departure_reminder";
 const isPurposeKey = (key: AutoMessageKey): key is PurposeKey => isBuiltInKey(key) && key !== "portal_sign_in";
 
 // ── context: everything one request reads, once ──
@@ -222,8 +224,11 @@ function effectiveDays(ctx: Context, def: AutoMessageDefinition): number | null 
   return row?.triggerDaysBefore ?? def.days.default;
 }
 
+/** The sign-in link and the staff-sent balance messages have no switch: they are always available. */
+const isAlwaysOn = (def: AutoMessageDefinition): boolean => def.key === "portal_sign_in" || def.staffSent === true;
+
 function isOn(ctx: Context, def: AutoMessageDefinition): boolean {
-  if (def.key === "portal_sign_in") return true;
+  if (isAlwaysOn(def)) return true;
   const rule = ctx.rules.get(def.key);
   if (rule) return rule.enabled;
   return matchingSmsRows(ctx, def.key).some((r) => r.active);
@@ -294,14 +299,18 @@ async function problemFor(ctx: Context, def: AutoMessageDefinition): Promise<Aut
     if (reason) return reason;
   }
   const textOnly = def.delivery === "text";
-  if (textOnly || ctx.channel === "sms") {
+  // Staff-sent messages ignore the agency's automatic channel: they try WhatsApp first whatever it says.
+  const staff = def.staffSent === true;
+  if (staff) await ensureConnection(ctx);
+  if (!staff && (textOnly || ctx.channel === "sms")) {
     if (def.key !== "portal_sign_in" && !(smsBodyOf(ctx, def) ?? "").trim()) return "pick_template";
     if (!textOnly && !ctx.smsConfigured) return "sms_not_configured";
     return null;
   }
   const chosen = chosenTemplate(ctx, def);
   // The sign-in link is customer-initiated and still works as plain text inside the 24-hour window: no template is fine.
-  if (!chosen) return def.key === "portal_sign_in" ? connectionProblem(ctx) : "pick_template";
+  // So do the staff-sent balance messages (and a missing template still ends in a wa.me hand-over).
+  if (!chosen) return def.key === "portal_sign_in" || staff ? connectionProblem(ctx) : "pick_template";
   const down = connectionProblem(ctx);
   if (down) return down;
   const { template, unknown } = await lookupTemplate(ctx, chosen.name, chosen.channelId, chosen.language);
@@ -321,7 +330,7 @@ function stateOf(on: boolean, problem: AutoStateReason, def: AutoMessageDefiniti
 
 async function buildItem(ctx: Context, def: AutoMessageDefinition): Promise<AutoMessageItem> {
   const on = def.available && isOn(ctx, def);
-  const alwaysOn = def.key === "portal_sign_in";
+  const alwaysOn = isAlwaysOn(def);
   const problem = def.available ? await problemFor(ctx, def) : null;
   const chosen = chosenTemplate(ctx, def);
   let template: AutoMessageItem["template"] = null;
@@ -353,7 +362,7 @@ async function listAutoMessages(orgId: string): Promise<AutoMessagesView> {
   const ctx = await loadContext(orgId);
   const items: AutoMessageItem[] = [];
   for (const def of listAutoMessageDefinitions()) items.push(await buildItem(ctx, def));
-  const sweepOn = getAutoMessageDefinition("balance_reminder").isSchedulerEnabled?.() ?? false;
+  const sweepOn = getAutoMessageDefinition("departure_reminder").isSchedulerEnabled?.() ?? false;
   return { channel: ctx.channel, schedulerEnabled: sweepOn, quietHours: { on: ctx.quietHours, from: "21:00", to: "08:00" }, items };
 }
 
@@ -405,7 +414,7 @@ async function saveRule(ctx: Context, def: AutoMessageDefinition, patch: RulePat
 
 async function setSwitch(orgId: string, key: AutoMessageKey, on: boolean, userId: string | null): Promise<AutoMessageItem> {
   const def = getAutoMessageDefinition(key);
-  if (def.key === "portal_sign_in") throw new AppError("The sign-in link is always on.", 409, true, "auto_message_always_on");
+  if (isAlwaysOn(def)) throw new AppError(def.staffSent ? "This message is sent by staff, so it has no switch." : "The sign-in link is always on.", 409, true, "auto_message_always_on");
   if (!def.available) throw unavailable();
   const ctx = await loadContext(orgId);
   // Switching OFF is always allowed (the text rows are switched off too); anything else would create or change the rule.
@@ -475,7 +484,7 @@ async function applyTemplate(ctx: Context, def: AutoMessageDefinition, tpl: Temp
   if (def.delivery === "text") throw new AppError("This message is plain text; it has no template.", 400);
   if (tpl === null) {
     // Clearing the template of a message that is on would leave it on with nothing to send.
-    if (isOn(ctx, def) && def.key !== "portal_sign_in") throw blocked("pick_template");
+    if (isOn(ctx, def) && !isAlwaysOn(def)) throw blocked("pick_template");
     await clearTemplate(ctx, def, userId);
     return;
   }
@@ -676,7 +685,35 @@ async function testByWhatsapp(ctx: Context, def: AutoMessageDefinition, firstNam
   }
 }
 
+// ── wording of the messages staff send by hand ──
+
+/** What a staff-sent message (the balance reminders) says and how it is templated; read by the Balances sender. */
+export interface StaffMessageWording {
+  /** The approved template the agency chose, with its saved mapping; null when none is chosen or its mapping is unknown. */
+  template: { name: string; channelId: string; language: string; variables: Record<string, WhatsappTemplateVariable> } | null;
+  /** The agency's own text (`{{first_name}}` style); null = the built-in text. */
+  smsBody: string | null;
+}
+
+async function staffMessageWording(orgId: string, key: StaffSentKey): Promise<StaffMessageWording> {
+  const rule = rulesByPurpose(await autoMessagesRepository.findRulesForPurpose(orgId, key)).get(key);
+  if (!rule) return { template: null, smsBody: null };
+  const smsBody = rule.smsBody?.trim() ? rule.smsBody : null;
+  if (!rule.templateName || !rule.templateChannelId || !rule.templateLanguage) return { template: null, smsBody };
+  // The template's details line up with its placeholders only when it was authored on the Messages page.
+  const details = await autoMessagesRepository.findLiveTemplateDetails(orgId, rule.templateChannelId, rule.templateName);
+  if (!details) return { template: null, smsBody };
+  const variables: Record<string, WhatsappTemplateVariable> = {};
+  for (let i = 0; i < details.length; i++) {
+    const source = DETAIL_SOURCE[details[i] as MessageDetailKey];
+    if (!source) return { template: null, smsBody };
+    variables[String(i + 1)] = { source };
+  }
+  return { template: { name: rule.templateName, channelId: rule.templateChannelId, language: rule.templateLanguage, variables }, smsBody };
+}
+
 export const autoMessagesService = {
+  staffMessageWording,
   list: listAutoMessages,
   update: updateAutoMessage,
   setSwitch,

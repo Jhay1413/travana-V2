@@ -5,7 +5,6 @@ import { channelsService } from "../channels/channels.service";
 import type { SsChannelHealth } from "../channels/channels.types";
 import { conversationIntegrationService } from "../conversation-integration/conversation-integration.service";
 import { buildContextForClient, normalisePhone } from "../sms/sms.service";
-import { smsRepository } from "../sms/sms.repository";
 import { usageService } from "../usage/usage.service";
 import { pickWhatsappChannel, resolveVariableValues, sendTemplate, templateRecipient, type VariableContext } from "../whatsapp-templates/whatsapp-delivery.service";
 import { whatsappSettingsService } from "../whatsapp-templates/whatsapp-settings.service";
@@ -119,8 +118,6 @@ async function sendWhatsappTemplate(input: CoreInput, scheduled: ScheduledTempla
   const phone = normalisePhone(client.phoneNumber);
   if (!phone) return skip("no_phone");
   if (await isHandledByHomeworker(client, orgId, context.bookingId)) return skip("homeworker");
-
-  if (purpose === "balance_reminder" && context.bookingId && (await smsRepository.isBookingFullyPaid(context.bookingId))) return skip("fully_paid");
 
   // The duplicate guard reads the log; with no log table nothing is sent (SMS is unaffected).
   try {

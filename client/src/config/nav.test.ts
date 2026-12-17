@@ -38,7 +38,7 @@ describe("admin menu (Trip Explorer layout)", () => {
 
   it("puts the Daily Brief first and the everyday pages after it, in order", () => {
     expect(admin[0]?.label).toBeUndefined();
-    expect(topLevel).toEqual(["/agency/daily-brief", "/agency/overview", "/pipeline", "/trip-explorer", "/clients", "/agency/departures", "/agency/messages", "/social-posts", "/community-posts", "/agency/integrations"]);
+    expect(topLevel).toEqual(["/agency/daily-brief", "/agency/overview", "/community-posts", "/pipeline", "/trip-explorer", "/clients", "/agency/departures", "/agency/balances", "/agency/messages", "/social-posts", "/agency/integrations"]);
     expect(admin[0]?.items.filter(isNavItem)[0]?.label).toBe("Daily Brief");
     expect(admin[0]?.items.filter(isNavItem)[1]?.label).toBe("Home");
   });
@@ -104,6 +104,18 @@ describe("departures nav", () => {
 
   it.each(["agent", "homeworker", "referral_agent", "social_media_manager"] as const)("is not offered to %s", (role) => {
     expect(allPaths(role)).not.toContain("/agency/departures");
+  });
+});
+
+describe("balances nav", () => {
+  it.each(["org_admin", "branch_manager"] as const)("offers Balances right after Departures to %s", (role) => {
+    const all = allPaths(role);
+    expect(all).toContain("/agency/balances");
+    expect(all.indexOf("/agency/balances")).toBe(all.indexOf("/agency/departures") + 1);
+  });
+
+  it.each(["agent", "homeworker", "referral_agent", "social_media_manager"] as const)("is not offered to %s", (role) => {
+    expect(allPaths(role)).not.toContain("/agency/balances");
   });
 });
 
@@ -206,11 +218,17 @@ describe("homeworker nav", () => {
 });
 
 describe("community posts nav", () => {
-  it.each(["agent", "branch_manager", "org_admin", "social_media_manager"] as const)("offers Social Posts then Community Posts to %s", (role) => {
+  it.each(["agent", "branch_manager", "social_media_manager"] as const)("offers Social Posts then Community Posts to %s", (role) => {
     const all = allPaths(role);
     expect(all).toContain("/social-posts");
     expect(all).toContain("/community-posts");
     expect(all.indexOf("/community-posts")).toBe(all.indexOf("/social-posts") + 1);
+  });
+
+  it("puts Community Posts third in the admin menu, after Daily Brief and Home", () => {
+    const all = allPaths("org_admin");
+    expect(all.slice(0, 3)).toEqual(["/agency/daily-brief", "/agency/overview", "/community-posts"]);
+    expect(all).toContain("/social-posts");
   });
 
   it.each(["homeworker", "referral_agent"] as const)("does not offer either page to %s", (role) => {

@@ -24,7 +24,7 @@ import { CUSTOMER_HUB_ACTOR, SYSTEM_ACTOR, type BookingFacts, type ChecksState }
 
 const FACTS: BookingFacts = {
   bookingId: "b1", transactionId: "t1", clientId: "c1", orgId: "o1", title: "Crete", destination: null, reference: "HAY-1",
-  travelDate: "2027-08-01", nights: 7, adult: 2, child: 0, infant: 0, operatorName: null, balanceDueWeeks: null,
+  travelDate: "2027-08-01", nights: 7, adult: 2, child: 0, infant: 0, operatorName: null, effectiveDue: "2027-04-25", paidInFull: false, owing: true,
   clientTitle: "Mr", clientFirstName: "Ann", clientSurname: "Lee", clientDob: "1985-01-01", clientDeleted: false,
 };
 const state = (over: Partial<ChecksState> = {}): ChecksState => ({ ...DEFAULT_STATE, ...over });

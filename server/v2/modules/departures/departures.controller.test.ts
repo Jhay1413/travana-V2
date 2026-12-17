@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 vi.mock("./departures.service", () => ({
-  departuresService: { list: vi.fn(), summary: vi.fn(), setCheck: vi.fn(), ticketsPage: vi.fn(), balancesPage: vi.fn(), facets: vi.fn() },
+  departuresService: { list: vi.fn(), summary: vi.fn(), setCheck: vi.fn(), ticketsPage: vi.fn(), facets: vi.fn() },
 }));
 
 import { departuresController } from "./departures.controller";
@@ -91,18 +91,6 @@ describe("departuresController", () => {
     await departuresController.ticketsPage(req(), mockRes() as never, vi.fn());
     expect(departuresService.ticketsPage).toHaveBeenCalledWith(scopeMatcher, {
       show: undefined, q: undefined, operator: undefined, branchId: undefined, page: undefined, pageSize: undefined,
-    });
-  });
-
-  it("balancesPage forwards show, q, supplier, branch and the converted numbers", async () => {
-    vi.mocked(departuresService.balancesPage).mockResolvedValue({} as never);
-    await departuresController.balancesPage(
-      req({ query: { show: "paid", q: "S1", supplier: "Jet2", page: "3", pageSize: "50" } }),
-      mockRes() as never,
-      vi.fn(),
-    );
-    expect(departuresService.balancesPage).toHaveBeenCalledWith(scopeMatcher, {
-      show: "paid", q: "S1", supplier: "Jet2", branchId: undefined, page: 3, pageSize: 50,
     });
   });
 

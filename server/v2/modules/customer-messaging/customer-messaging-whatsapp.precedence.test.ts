@@ -21,10 +21,10 @@ import { customerMessagingRepository as repo } from "./customer-messaging.reposi
 
 const input = (over: Partial<{ triggerDaysBefore: number; bookingId: string }> = {}) => ({
   orgId: "o1",
-  purpose: "balance_reminder" as const,
+  purpose: "departure_reminder" as const,
   context: { bookingId: "b1", triggerDaysBefore: 14, ...over },
 });
-const activeRow = { autoTrigger: "days_before_departure", category: "balance_due", triggerDaysBefore: 14 };
+const activeRow = { autoTrigger: "days_before_departure", category: "custom", triggerDaysBefore: 14 };
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -56,6 +56,6 @@ describe("isSwitchedOn precedence", () => {
   it("asks the gate with the org, purpose, days and booking", async () => {
     gate.ruleVerdict.mockResolvedValue("off");
     await isSwitchedOn(input());
-    expect(gate.ruleVerdict).toHaveBeenCalledWith({ orgId: "o1", purpose: "balance_reminder", triggerDaysBefore: 14, bookingId: "b1" });
+    expect(gate.ruleVerdict).toHaveBeenCalledWith({ orgId: "o1", purpose: "departure_reminder", triggerDaysBefore: 14, bookingId: "b1" });
   });
 });

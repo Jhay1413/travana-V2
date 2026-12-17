@@ -49,9 +49,9 @@ describe("toTourOperator", () => {
 
 describe("buildDealFinderListQuery", () => {
   it("trims, leaves out the defaults and caps the search", () => {
-    expect(buildDealFinderListQuery({ page: 1, pageSize: 24, search: "  ", owner: "all" })).toEqual({ page: 1, pageSize: 24 });
-    const q = buildDealFinderListQuery({ page: 3, pageSize: 24, search: "x".repeat(300), destination: " Bali ", owner: "mine" });
-    expect(String(q.search)).toHaveLength(MAX_SEARCH_LENGTH);
-    expect(q).toMatchObject({ page: 3, destination: "Bali", owner: "mine" });
+    expect(buildDealFinderListQuery({ page: 1, pageSize: 24, q: "  ", owner: "all" })).toEqual({ page: 1, pageSize: 24 });
+    const q = buildDealFinderListQuery({ page: 3, pageSize: 24, q: "x".repeat(300), dests: ["Bali"], owner: "mine" });
+    expect(String(q.q)).toHaveLength(MAX_SEARCH_LENGTH);
+    expect(q).toMatchObject({ page: 3, dests: "Bali", owner: "mine" });
   });
 });

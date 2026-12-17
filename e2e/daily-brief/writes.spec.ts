@@ -86,7 +86,7 @@ test.describe("the shared morning meeting", () => {
 });
 
 test.describe("Paid on the payments card", () => {
-  test("sets the Fully paid tick, takes the row off the list and shows in the feed", async ({ page }) => {
+  test("'Record payment' opens that booking's drawer on Balances; recording the full balance takes the row off the list and shows in the feed", async ({ page }) => {
     const w = await workWorld(page);
     const now = new Date();
     const b = await bookAs(page, w, w.agent, { title: "Chase me", pkg: 120, at: now, travelDate: dayKey(now, 3) });
@@ -95,18 +95,27 @@ test.describe("Paid on the payments card", () => {
 
     await expect(page.getByTestId(`brief-payment-${b.bookingId}`)).toBeVisible();
     await expect(page.getByTestId("brief-payments-sub")).toContainText("1 overdue");
+    // The button is a link to the booking's drawer on Balances; nothing is ticked from the brief any more.
+    await expect(page.getByTestId(`brief-paid-${b.bookingId}`)).toHaveText(/Record payment/);
+    await expect(page.getByTestId(`brief-paid-${b.bookingId}`)).toHaveAttribute("href", `/agency/balances?booking=${b.bookingId}`);
     await page.getByTestId(`brief-paid-${b.bookingId}`).click();
+    await expect(page).toHaveURL(new RegExp(`/agency/balances\\?booking=${b.bookingId}`));
+    await expect(page.getByTestId("balance-drawer")).toBeVisible({ timeout: 90_000 });
+    const saved = page.waitForResponse((r) => r.url().includes(`/api/v2/balances/${b.bookingId}/payments`) && r.request().method() === "POST");
+    await page.getByTestId("button-payment-save").click(); // the amount starts as the full balance
+    expect((await saved).status()).toBe(201);
+    // No tick is written: the money is a payment row.
+    expect(await queryRows(`select 1 from booking_payments where booking_id = $1 and deleted_at is null`, [b.bookingId])).toHaveLength(1);
+    expect(await queryRows(`select 1 from booking_departure_checks where booking_id = $1 and fully_paid`, [b.bookingId])).toHaveLength(0);
 
+    await openBrief(page);
     await expect(page.getByTestId(`brief-payment-${b.bookingId}`)).toHaveCount(0);
     await expect(page.getByTestId("brief-payments-empty")).toHaveText("Nothing left to chase this week.");
     await expect(page.getByTestId("brief-payments-sub")).toHaveText(/^0 overdue · 0 due by /);
-    // The same tick the Departures page uses.
-    const [checks] = await queryRows<{ fully_paid: boolean }>(`select fully_paid from booking_departure_checks where booking_id = $1`, [b.bookingId]);
-    expect(checks?.fully_paid).toBe(true);
     // The trip no longer shows "Balance due".
     await expect(page.getByTestId(`brief-trip-${b.bookingId}`).getByTestId("brief-pill-balance")).toHaveCount(0);
-    // The feed notes who ticked it, and it is the same on a fresh read.
-    await expect(page.getByTestId("brief-feed").getByTestId("brief-feed-item-payment")).toContainText("as fully paid");
+    // The feed notes who recorded it, and it is the same on a fresh read.
+    await expect(page.getByTestId("brief-feed").getByTestId("brief-feed-item-payment")).toContainText("recorded a payment");
     await page.reload();
     await expect(page.getByTestId("brief-payments-empty")).toBeVisible();
     const brief = await fetchBrief(page);

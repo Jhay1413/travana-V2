@@ -279,11 +279,16 @@ describe("status, days to go and money", () => {
     expect(daysToGo("2026-12-09", "2026-12-09")).toBeNull();
     expect(daysToGo("2026-12-01", "2026-12-09")).toBeNull();
   });
-  it("money line: Paid when ticked, else the final balance date and whether it is due now (never an amount)", () => {
-    expect(moneyLine(state({ fullyPaid: true }), "2027-03-01", 14, "2026-12-09")).toEqual({ state: "paid" });
-    expect(moneyLine(state(), "2027-03-01", 14, "2026-12-09")).toEqual({ state: "balanceDue", date: "2026-11-23", dueNow: true });
-    expect(moneyLine(state(), "2027-06-01", 14, "2026-12-09")).toEqual({ state: "balanceDue", date: "2027-02-23", dueNow: false });
-    expect(moneyLine(state(), "2027-03-01", null, "2026-12-09")).toMatchObject({ date: "2026-11-23" });
+  it("money line: Paid when the shared paid rule says so, else the due date in force and whether it is due now (never an amount)", () => {
+    expect(moneyLine(true, false, "2027-03-01", "2026-11-23", "2026-12-09")).toEqual({ state: "paid" });
+    expect(moneyLine(false, true, "2027-03-01", "2026-11-23", "2026-12-09")).toEqual({ state: "balanceDue", date: "2026-11-23", dueNow: true, noPrice: false });
+    expect(moneyLine(false, true, "2027-06-01", "2027-02-23", "2026-12-09")).toEqual({ state: "balanceDue", date: "2027-02-23", dueNow: false, noPrice: false });
+    // No price: never owing, so never due now, however late the date.
+    expect(moneyLine(false, false, "2027-03-01", "2026-11-23", "2026-12-09")).toEqual({ state: "balanceDue", date: "2026-11-23", dueNow: false, noPrice: true });
+    // A booking paid in full is never "no price", whatever its total.
+    expect(moneyLine(true, false, "2027-03-01", "2026-11-23", "2026-12-09")).toEqual({ state: "paid" });
+    // A moved due date is the one shown, and the boundary day itself is due.
+    expect(moneyLine(false, true, "2027-03-01", "2026-12-09", "2026-12-09")).toEqual({ state: "balanceDue", date: "2026-12-09", dueNow: true, noPrice: false });
   });
 });
 
@@ -344,7 +349,7 @@ describe("documents", () => {
 describe("buildCard and ordering", () => {
   const facts: BookingFacts = {
     bookingId: "b1", transactionId: "t1", clientId: "c1", orgId: "o1", title: null, destination: "Lanzarote", reference: "HAY-1",
-    travelDate: "2027-03-01", nights: 7, adult: 2, child: 1, infant: 0, operatorName: "Jet2", balanceDueWeeks: 14,
+    travelDate: "2027-03-01", nights: 7, adult: 2, child: 1, infant: 0, operatorName: "Jet2", effectiveDue: "2026-11-23", paidInFull: false, owing: true,
     clientTitle: "Mr", clientFirstName: "Ann", clientSurname: "Lee", clientDob: "1985-01-01", clientDeleted: false,
   };
   const all = [pax("lead", { name: "Ann Lee" }), pax("p1", { name: "Tom Lee", passportNumber: null })];
@@ -357,7 +362,7 @@ describe("buildCard and ordering", () => {
       bookingId: "b1", title: "Lanzarote", travelDate: "2027-03-01", returnDate: "2027-03-08", nights: 7, passengerCount: 2, partySize: 3,
       passengersExplicit: false, status: "upcoming", daysToGo: 82, doneCount: 0, canEdit: true,
     });
-    expect(c.money).toEqual({ state: "balanceDue", date: "2026-11-23", dueNow: true });
+    expect(c.money).toEqual({ state: "balanceDue", date: "2026-11-23", dueNow: true, noPrice: false });
     expect(c.passengers.map((p) => [p.id, p.flag])).toEqual([["lead", null], ["p1", "missing"]]);
     const json = JSON.stringify(c);
     expect(json).not.toContain("123456789");

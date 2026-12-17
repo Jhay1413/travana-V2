@@ -3,6 +3,7 @@ import { db } from "../../config/database";
 import {
   booking,
   booking_upsell,
+  bookingBalanceState,
   bookingDepartureChecks,
   branches,
   shopBreakEvenTable,
@@ -69,6 +70,7 @@ export const forwardsRepository = {
       .innerJoin(transaction, eq(booking.transaction_id, transaction.id))
       .innerJoin(clientTable, eq(transaction.client_id, clientTable.id))
       .leftJoin(bookingDepartureChecks, eq(bookingDepartureChecks.bookingId, booking.id))
+      .leftJoin(bookingBalanceState, eq(bookingBalanceState.bookingId, booking.id))
       .leftJoin(up, eq(up.bookingId, booking.id))
       .where(forwardConds(orgId, travelFrom, travelTo))
       .as("per");
@@ -177,6 +179,7 @@ export const forwardsRepository = {
       .innerJoin(clientTable, eq(transaction.client_id, clientTable.id))
       .leftJoin(tour_operator, eq(tour_operator.id, booking.main_tour_operator_id))
       .leftJoin(bookingDepartureChecks, eq(bookingDepartureChecks.bookingId, booking.id))
+      .leftJoin(bookingBalanceState, eq(bookingBalanceState.bookingId, booking.id))
       .leftJoin(user, eq(user.id, transaction.user_id))
       .leftJoin(up, eq(up.bookingId, booking.id))
       .where(forwardConds(orgId, travelFrom, travelTo))

@@ -1,16 +1,12 @@
-import { and, desc, eq, or, sql, type SQL } from "drizzle-orm";
+import { and, eq, or, sql, type SQL } from "drizzle-orm";
 import { db } from "../../config/database";
 import { COMMUNITY_POST_SOURCE_DEAL_FINDER, community_posts } from "@shared/schema";
 import type { CommunityPost, InsertCommunityPost } from "@shared/schema";
-import { cardColumns, likePattern, searchCond, visibleToStaff } from "../community-post/community-post.repository";
-import type { CommunityPostCardRow } from "../community-post/community-post.types";
+import { findCommunityFeed, visibleToStaff, type CommunityFeedResult, type CommunityFeedRow } from "../community-post/community-post.repository";
 import type { DealFinderFeedFilters, DealFinderPostColumns } from "./deal-finder.types";
 
-/** A feed row: the card columns plus who owns it and its stored status. */
-export interface DealFinderFeedRow extends CommunityPostCardRow {
-  created_by: string | null;
-  status: CommunityPost["status"];
-}
+/** A feed row: the card columns, the derived figures, who owns it and its stored status. */
+export type DealFinderFeedRow = CommunityFeedRow;
 
 /**
  * The caller's own, still-live post. A post is gone once it has a withdrawal time, even when it is hidden (a hidden post
@@ -26,23 +22,12 @@ export const dealFinderRepository = {
    * all: what staff see (active, travel date not past) OR the caller's own live posts (hidden ones included).
    * mine: the caller's own live posts, any travel date.
    */
-  async findFeedPaginated(filters: DealFinderFeedFilters, userId: string): Promise<{ rows: DealFinderFeedRow[]; total: number }> {
-    const where = and(
-      filters.owner === "mine" ? ownLive(userId) : or(visibleToStaff(), ownLive(userId)),
-      filters.search ? searchCond(filters.search) : undefined,
-      filters.destination ? sql`LOWER(COALESCE(${community_posts.destination}, '')) LIKE ${likePattern(filters.destination)}` : undefined,
-    );
-    const [rows, [count]] = await Promise.all([
-      db
-        .select({ ...cardColumns, created_by: community_posts.created_by, status: community_posts.status })
-        .from(community_posts)
-        .where(where)
-        .orderBy(desc(community_posts.created_at), desc(community_posts.id))
-        .limit(filters.pageSize)
-        .offset((filters.page - 1) * filters.pageSize),
-      db.select({ total: sql<number>`count(*)::int` }).from(community_posts).where(where),
-    ]);
-    return { rows, total: Number(count?.total ?? 0) };
+  async findFeedPaginated(filters: DealFinderFeedFilters, userId: string): Promise<CommunityFeedResult> {
+    // The same filters, facets and summary as the staff feed (one shared query); only who may see which posts differs.
+    return findCommunityFeed({
+      filters,
+      base: (filters.owner === "mine" ? ownLive(userId) : or(visibleToStaff(), ownLive(userId))) as SQL,
+    });
   },
 
   /** The caller's own post by id (any status except withdrawn), else null. */

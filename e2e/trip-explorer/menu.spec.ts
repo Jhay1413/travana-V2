@@ -43,17 +43,19 @@ test.describe("Trip Explorer in the side menu", () => {
     await openAdminMenu(page, w.agency.adminEmail);
 
     // Closed: the eight pages and the Settings button, nothing else.
-    expect(await menuTestIds(page)).toEqual(["nav-daily-brief", "nav-home", "nav-pipeline", "nav-trip-explorer", "nav-clients", "nav-departures", "nav-messages", "nav-social-posts", "nav-community-posts", "nav-integrations", "nav-section-settings"]);
+    // Community Posts is third, right after Daily Brief and the admin dashboard (Home).
+    expect(await menuTestIds(page)).toEqual(["nav-daily-brief", "nav-home", "nav-community-posts", "nav-pipeline", "nav-trip-explorer", "nav-clients", "nav-departures", "nav-balances", "nav-messages", "nav-social-posts", "nav-integrations", "nav-section-settings"]);
     const hrefs: Array<[string, string]> = [
       ["nav-daily-brief", "/agency/daily-brief"],
       ["nav-home", "/agency/overview"],
+      ["nav-community-posts", "/community-posts"],
       ["nav-pipeline", "/pipeline"],
       ["nav-trip-explorer", "/trip-explorer"],
       ["nav-clients", "/clients"],
       ["nav-departures", "/agency/departures"],
+      ["nav-balances", "/agency/balances"],
       ["nav-messages", "/agency/messages"],
       ["nav-social-posts", "/social-posts"],
-      ["nav-community-posts", "/community-posts"],
       ["nav-integrations", "/agency/integrations"],
     ];
     for (const [id, href] of hrefs) expect(await hrefOf(page, id), id).toBe(href);
@@ -62,7 +64,7 @@ test.describe("Trip Explorer in the side menu", () => {
 
     // Settings opens onto its groups, with Tools as a loose item at the end.
     await page.getByTestId("nav-section-settings").click();
-    await expect.poll(async () => (await menuTestIds(page)).slice(10)).toEqual([
+    await expect.poll(async () => (await menuTestIds(page)).slice(11)).toEqual([
       "nav-section-settings",
       "nav-section-organisation",
       "nav-section-sales",

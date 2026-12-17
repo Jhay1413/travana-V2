@@ -14,13 +14,14 @@ import {
   orderedImageUrls,
   overImageLimit,
   uploadImagesDirect,
+  type CommunityCardValue,
   type FormImageItem,
   type QuoteFormValues,
 } from "@/features/quote";
 import { useCreateDealFinderPost, useDealFinderPost, useUpdateDealFinderPost, DEAL_FINDER_FORM_SOURCES } from "../api/use-deal-finder-queries";
 import { editedToast } from "../lib/deal-finder-card";
 import { resolveDealNames } from "../lib/resolve-deal-names";
-import { dealLinkDropped, sanitiseDealFinderValues, toDealFinderPostBody } from "../lib/to-community-deal";
+import { dealLinkDropped, sanitiseDealFinderValues, toCommunityCardValue, toDealFinderPostBody } from "../lib/to-community-deal";
 
 export interface CommunityDealDialogProps {
   /** The deal being edited; null adds a new one. */
@@ -53,6 +54,11 @@ export function CommunityDealDialog({ editId, onClose }: CommunityDealDialogProp
   const [dirty, setDirty] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const busy = uploading || createPost.isPending || updatePost.isPending;
+  // The "Community card" section (hook, caption, who it's for): null until the user changes it, else what they typed.
+  const [cardEdit, setCardEdit] = useState<CommunityCardValue | null>(null);
+  const savedCard = useMemo(() => toCommunityCardValue(existing.data), [existing.data]);
+  const card = cardEdit ?? savedCard;
+  const cardDirty = cardEdit !== null && (cardEdit.hook !== savedCard.hook || cardEdit.caption !== savedCard.caption || cardEdit.whoFor !== savedCard.whoFor);
 
   const defaultValues = useMemo<Partial<QuoteFormValues> | undefined>(
     () => (existing.data?.formValues ?? undefined) as Partial<QuoteFormValues> | undefined,
@@ -106,9 +112,14 @@ export function CommunityDealDialog({ editId, onClose }: CommunityDealDialogProp
       ? orderedImageUrls(images.items, urlByFile)
       : [...(images?.urls ?? []), ...Array.from(urlByFile.values())];
 
-    const packageTypeName = packageTypes?.find((p: { id: string; name: string }) => p.id === values.packageType)?.name ?? null;
+    // The holiday type name decides the card's type tile (cruise / lodge), so never save before the list has loaded.
+    if (!packageTypes) {
+      fail("Can't save yet", "The holiday types are still loading. Try again in a moment.");
+      return;
+    }
+    const packageTypeName = packageTypes.find((p: { id: string; name: string }) => p.id === values.packageType)?.name ?? null;
     const names = await resolveDealNames(values, { queryClient, operators, airports });
-    const body = toDealFinderPostBody(values, names, packageTypeName, imageUrls);
+    const body = toDealFinderPostBody(values, names, packageTypeName, imageUrls, card);
     if (!body.deal.title) {
       fail("Can't save yet", "Add a deal title, or pick a hotel or destination, so the card has a name.");
       return;
@@ -139,7 +150,7 @@ export function CommunityDealDialog({ editId, onClose }: CommunityDealDialogProp
   const waitingForDeal = isEdit && !existing.data;
 
   return (
-    <FormOverlay label={label} onClose={onClose} preventClose={busy} isDirty={dirty} variant="popup" data-testid="community-deal-dialog">
+    <FormOverlay label={label} onClose={onClose} preventClose={busy} isDirty={dirty || cardDirty} variant="popup" data-testid="community-deal-dialog">
       {waitingForDeal ? (
         <div className="flex flex-1 flex-col items-center justify-center gap-3 p-10 text-sm" data-testid="community-deal-loading">
           {existing.isError ? (
@@ -171,6 +182,7 @@ export function CommunityDealDialog({ editId, onClose }: CommunityDealDialogProp
               onCancel={onClose}
               onDirtyChange={setDirty}
               existingImages={existingImages}
+              communityCard={{ value: card, onChange: setCardEdit }}
             />
           </CatalogueAddProvider>
         </QuoteFormSourcesProvider>

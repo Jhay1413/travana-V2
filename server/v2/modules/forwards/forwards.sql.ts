@@ -1,5 +1,6 @@
 import { and, gte, lte, sql, type SQL, type SQLWrapper } from "drizzle-orm";
-import { booking, bookingDepartureChecks } from "@shared/schema";
+import { booking } from "@shared/schema";
+import { paidInFullExpr } from "../balances/balances.sql";
 import { totalBookingCommissionExpr } from "../../utils/commission-sql";
 import { bookingDealScopeConds } from "../agent-profile/agent-profile.sql";
 import { FORWARD_LEAD_DAYS } from "./forwards.types";
@@ -49,7 +50,10 @@ export function forwardSalesExpr(upsellSales: SQLWrapper): SQL<number> {
   return sql<number>`(COALESCE(CAST(${booking.sales_price} AS DECIMAL), 0) + COALESCE(${upsellSales}, 0))`;
 }
 
-/** Balance paid: the checks row exists and fully_paid is true. No row = not paid. */
+/**
+ * Balance paid: THE shared paid-in-full rule (balances.sql): payments reach the booking total, or the old Fully paid tick
+ * still counts. Callers LEFT JOIN booking_departure_checks and booking_balance_state.
+ */
 export function fullyPaidExpr(): SQL<boolean> {
-  return sql<boolean>`(${bookingDepartureChecks.fullyPaid} IS TRUE)`;
+  return paidInFullExpr();
 }

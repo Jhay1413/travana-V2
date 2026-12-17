@@ -60,7 +60,12 @@ export interface BookingFacts {
   child: number;
   infant: number;
   operatorName: string | null;
-  balanceDueWeeks: number | null;
+  /** The due date in force (YYYY-MM-DD): a date moved on Balances, else travel date minus the operator's weeks. */
+  effectiveDue: string;
+  /** THE shared paid-in-full rule (balances.sql): payments reach the total, or the old tick still counts. */
+  paidInFull: boolean;
+  /** Not paid in full AND a total above 0. A booking with no price is never owing, so it is never "due". */
+  owing: boolean;
   clientTitle: string | null;
   clientFirstName: string;
   clientSurname: string;

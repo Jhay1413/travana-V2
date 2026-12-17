@@ -11,7 +11,11 @@ export interface SmsRowShape {
   triggerDaysBefore?: number | null;
 }
 
-/** The SMS template category that makes a days-before-departure row a balance reminder (all others are departure reminders). */
+/**
+ * The SMS template category of the OLD automatic balance reminder. Those rows are left in place but never sent: the
+ * balance reminders are now sent by staff from the Balances page, so a days-before-departure row of this category
+ * matches no message type.
+ */
 export const BALANCE_CATEGORY = "balance_due";
 
 export function purposesForTrigger(trigger: SmsAutoTriggerName): AutoMessagePurpose[] {
@@ -21,7 +25,7 @@ export function purposesForTrigger(trigger: SmsAutoTriggerName): AutoMessagePurp
     case "on_pin_set":
       return ["portal_ready"];
     case "days_before_departure":
-      return ["balance_reminder", "departure_reminder"];
+      return ["departure_reminder"];
   }
 }
 
@@ -31,7 +35,6 @@ export function triggerForPurpose(purpose: AutoMessagePurpose): SmsAutoTriggerNa
       return "on_booking_create";
     case "portal_ready":
       return "on_pin_set";
-    case "balance_reminder":
     case "departure_reminder":
       return "days_before_departure";
   }
@@ -40,7 +43,6 @@ export function triggerForPurpose(purpose: AutoMessagePurpose): SmsAutoTriggerNa
 /** Does this (already active) SMS row switch the given message type on? */
 export function smsRowMatchesPurpose(row: SmsRowShape, purpose: AutoMessagePurpose): boolean {
   if (row.autoTrigger !== triggerForPurpose(purpose)) return false;
-  if (purpose === "balance_reminder") return row.category === BALANCE_CATEGORY;
   if (purpose === "departure_reminder") return row.category !== BALANCE_CATEGORY;
   return true;
 }

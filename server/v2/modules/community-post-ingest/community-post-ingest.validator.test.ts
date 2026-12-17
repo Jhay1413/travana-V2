@@ -21,6 +21,22 @@ describe("parseCommunityPostBody", () => {
   it("defaults: GBP, no images, no hashtags", () => {
     expect(parseCommunityPostBody({ title: "T" })).toMatchObject({ currency: "GBP", images: [], hashtags: [], price: null, travelDate: null });
   });
+  it("takes the optional card fields (hook, caption, whoFor, holidayType) and defaults them to null", () => {
+    expect(parseCommunityPostBody({ title: "T" })).toMatchObject({ hook: null, caption: null, whoFor: null, holidayType: null });
+    expect(parseCommunityPostBody({ title: "T", hook: "<b>Hot deal</b>", caption: "Nice  resort", whoFor: "Adults only", holidayType: "Cruise Package" })).toMatchObject({
+      hook: "Hot deal", caption: "Nice resort", whoFor: "Adults only", holidayType: "Cruise Package",
+    });
+    expect(() => parseCommunityPostBody({ title: "T", hook: "x".repeat(41) })).toThrow();
+    expect(() => parseCommunityPostBody({ title: "T", caption: "x".repeat(501) })).toThrow();
+    expect(() => parseCommunityPostBody({ title: "T", whoFor: "Anyone" })).toThrow();
+  });
+  it("measures the hook after stripping HTML and entities", () => {
+    expect(parseCommunityPostBody({ title: "T", hook: "<b>Sale</b> &amp; more &lt;now&gt;" }).hook).toBe("Sale & more now");
+    expect(parseCommunityPostBody({ title: "T", hook: "&amp;".repeat(30) }).hook).toBe("&".repeat(30));
+    expect(parseCommunityPostBody({ title: "T", hook: "<i></i>" }).hook).toBeNull();
+    expect(() => parseCommunityPostBody({ title: "T", hook: `<b>${"x".repeat(41)}</b>` })).toThrow();
+    expect(() => parseCommunityPostBody({ title: "T", hook: "x".repeat(161) })).toThrow();
+  });
   it("rejects unknown keys, missing/blank title, bad dates, non-https urls and too many images", () => {
     expect(() => parseCommunityPostBody({ title: "T", post: "text" })).toThrow();
     expect(() => parseCommunityPostBody({})).toThrow();

@@ -4,19 +4,20 @@ import { keyParamsValidator, quietHoursValidator, switchValidator, updateAutoMes
 const update = (key: string, body: unknown) => updateAutoMessageValidator.safeParse({ params: { key }, body });
 
 describe("auto-messages validators", () => {
-  it("accepts the nine keys and rejects anything else", () => {
-    for (const key of ["booking_confirmation", "portal_ready", "balance_reminder", "departure_reminder", "portal_sign_in", "quote_follow_up", "welcome_home", "birthday", "out_of_hours"]) {
+  it("accepts the thirteen keys and rejects anything else (the old balance_reminder is gone)", () => {
+    for (const key of ["booking_confirmation", "portal_ready", "departure_reminder", "portal_sign_in", "quote_follow_up", "welcome_home", "birthday", "out_of_hours", "balance_chase_1", "balance_chase_2", "balance_chase_final", "balance_new_date"]) {
       expect(keyParamsValidator.safeParse({ params: { key } }).success).toBe(true);
     }
     expect(keyParamsValidator.safeParse({ params: { key: "quiet-hours" } }).success).toBe(false);
+    expect(keyParamsValidator.safeParse({ params: { key: "balance_reminder" } }).success).toBe(false);
   });
 
   it("days must be a whole number from 0 to 365", () => {
-    expect(update("balance_reminder", { days: 0 }).success).toBe(true);
-    expect(update("balance_reminder", { days: 365 }).success).toBe(true);
-    expect(update("balance_reminder", { days: 366 }).success).toBe(false);
-    expect(update("balance_reminder", { days: -1 }).success).toBe(false);
-    expect(update("balance_reminder", { days: 1.5 }).success).toBe(false);
+    expect(update("departure_reminder", { days: 0 }).success).toBe(true);
+    expect(update("departure_reminder", { days: 365 }).success).toBe(true);
+    expect(update("departure_reminder", { days: 366 }).success).toBe(false);
+    expect(update("departure_reminder", { days: -1 }).success).toBe(false);
+    expect(update("departure_reminder", { days: 1.5 }).success).toBe(false);
   });
 
   it("SMS text is 1..480 characters and GSM-safe", () => {

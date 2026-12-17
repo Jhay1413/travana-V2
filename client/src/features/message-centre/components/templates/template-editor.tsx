@@ -22,7 +22,8 @@ import {
   rejectionBox,
   sendBlockReason,
   sendButtonLabel,
-  TEMPLATE_DETAIL_KEYS,
+  detailKeysFor,
+  isBalanceTemplate,
   toDraftInput,
   type EditorState,
 
@@ -75,6 +76,9 @@ export function TemplateEditor({ item, items, channelId, connection, error, onEr
   const mode = editorMode(item);
   const saved = useMemo(() => editorFromItem(item), [item]);
   const [editor, setEditor] = useState<EditorState>(saved);
+  const [balanceOptIn, setBalanceOptIn] = useState(false);
+  const alreadyBalance = isBalanceTemplate(item, editor.details);
+  const forBalance = alreadyBalance || balanceOptIn;
   const [assigned, setAssigned] = useState<(MessageDetailKey | null)[]>(() => emptyAssignment(saved.body));
   const bodyRef = useRef<HTMLTextAreaElement>(null);
   const cursorRef = useRef<number | null>(null);
@@ -282,8 +286,14 @@ export function TemplateEditor({ item, items, channelId, connection, error, onEr
 
         <div>
           <div data-testid="template-detail-chips">
-            <DetailChips heading="Add a detail from the booking" keys={TEMPLATE_DETAIL_KEYS} onPick={pickDetail} disabled={readonly || (detailsOnly && complete !== null)} />
+            <DetailChips heading="Add a detail from the booking" keys={detailKeysFor(forBalance)} onPick={pickDetail} disabled={readonly || (detailsOnly && complete !== null)} />
           </div>
+          {!alreadyBalance && !readonly ? (
+            <label className="mt-2 flex cursor-pointer items-center gap-2 text-[12px] text-[#4B5563]" data-testid="template-balance-toggle">
+              <input type="checkbox" checked={balanceOptIn} onChange={(e) => setBalanceOptIn(e.target.checked)} />
+              This template is for balance reminders (adds the amount and due date)
+            </label>
+          ) : null}
           {pills.length > 0 ? (
             <div className="mt-2.5 flex flex-wrap gap-1.5" data-testid="template-mapping">
               {pills.map((pill, i) => (

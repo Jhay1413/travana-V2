@@ -6,7 +6,6 @@ vi.mock("./departures.repository", () => ({
     listBriefRows: vi.fn(),
     listBalanceCandidates: vi.fn(),
     findTicketsPage: vi.fn(),
-    findBalancesPage: vi.fn(),
     listBookingIds: vi.fn(),
     findFacets: vi.fn(),
     findRow: vi.fn(),
@@ -20,6 +19,7 @@ vi.mock("../booking-checklist/booking-checklist-sync.service", () => ({ bookingC
 vi.mock("../branch/branch.service", () => ({ branchService: { assertBranchInOrg: vi.fn() } }));
 
 import { departuresService, resolveAccess } from "./departures.service";
+import { finalBalanceDate } from "./departures.math";
 import { branchService } from "../branch/branch.service";
 import { departuresRepository as repo } from "./departures.repository";
 import { bookingChecklistService } from "../booking-checklist/booking-checklist.service";
@@ -32,14 +32,18 @@ const admin = { orgId: "o1", branchId: null, orgRole: "org_admin", orgRoles: ["o
 const manager = { orgId: "o1", branchId: "b1", orgRole: "branch_manager", orgRoles: ["branch_manager"], userId: "u1" } as never;
 
 function raw(over: Partial<DepartureRawRow> = {}): DepartureRawRow {
-  return {
+  const base = {
     bookingId: "bk1", transactionId: "t1", clientId: "c1", firstName: "Ann", surename: "Lee",
     travelDate: "2026-10-22", nights: 7, travellers: 2, title: "Crete", destination: "Crete",
     operatorName: "Jet2", operatorLogoUrl: null, haysRef: "H1", supplierRef: "S1",
     checkIn: null, ticketsInHouse: null, passportInfo: null, ticketsPickUp: null, completed: null, fullyPaid: null,
     lastChangeBy: null, lastChangeByName: null, lastChangeAt: null, lastChangeWhat: null, balanceDueWeeks: null,
+    paidVia: null,
+    owing: !over.fullyPaid,
     ...over,
   };
+  // The due date in force defaults to the operator-weeks date, as the database computes it when nothing was moved.
+  return { effectiveDue: finalBalanceDate(base.travelDate, base.balanceDueWeeks), ...base };
 }
 
 function stored(over: Partial<StoredChecks> = {}): StoredChecks {
@@ -170,31 +174,6 @@ describe("ticketsPage", () => {
     const out = await departuresService.ticketsPage(admin, {}, NOW);
     expect(repo.findTicketsPage).toHaveBeenCalledTimes(2);
     expect(out.rows[0].checks.passportInfo).toBe(true);
-  });
-});
-
-describe("balancesPage", () => {
-  it("defaults to not paid, maps dueNow from the weeks against London today, and passes the supplier", async () => {
-    vi.mocked(repo.findBalancesPage).mockResolvedValue({ rows: [raw({ travelDate: "2026-10-22", balanceDueWeeks: 14 })], total: 1 });
-    const out = await departuresService.balancesPage(admin, { supplier: "Jet2", q: "S1", page: 2 }, NOW);
-    expect(repo.findBalancesPage).toHaveBeenCalledWith({
-      orgId: "o1", branchId: null, todayYmd: "2026-10-20", show: "unpaid", q: "S1", supplier: "Jet2", limit: 25, offset: 25,
-    });
-    expect(out).toMatchObject({ total: 1, page: 2, pageSize: 25 });
-    expect(out.rows[0].dueNow).toBe(true);
-  });
-
-  it("syncs the page's bookings and re-reads when something changed", async () => {
-    vi.mocked(bookingChecklistSync.syncMany).mockResolvedValue(2);
-    vi.mocked(repo.findBalancesPage).mockResolvedValue({ rows: [raw({ bookingId: "a" })], total: 1 });
-    await departuresService.balancesPage(admin, {}, NOW);
-    expect(bookingChecklistSync.syncMany).toHaveBeenCalledWith(["a"]);
-    expect(repo.findBalancesPage).toHaveBeenCalledTimes(2);
-  });
-
-  it("refuses a manager asking for another branch", async () => {
-    await expect(departuresService.balancesPage(manager, { branchId: "b9" }, NOW)).rejects.toMatchObject({ statusCode: 403 });
-    expect(repo.findBalancesPage).not.toHaveBeenCalled();
   });
 });
 
@@ -338,9 +317,7 @@ describe("setCheck", () => {
     vi.mocked(repo.upsertCheck).mockResolvedValue(stored());
     const whatFor = async (key: Parameters<typeof departuresService.setCheck>[2], value: boolean) => {
       await departuresService.setCheck(admin, "bk1", key, value, NOW);
-      return key === "fullyPaid"
-        ? vi.mocked(repo.upsertCheck).mock.lastCall?.[3].what
-        : vi.mocked(bookingChecklistService.applyDepartureCheck).mock.lastCall?.[0].stampWhat;
+      return vi.mocked(bookingChecklistService.applyDepartureCheck).mock.lastCall?.[0].stampWhat;
     };
     expect(await whatFor("passportInfo", false)).toBe("Passport info unticked");
     expect(await whatFor("ticketsInHouse", false)).toBe("Tickets in house unticked");
@@ -348,8 +325,6 @@ describe("setCheck", () => {
     expect(await whatFor("checkIn", false)).toBe("Check in unticked");
     expect(await whatFor("completed", false)).toBe("Reopened");
     expect(await whatFor("completed", true)).toBe("Completed");
-    expect(await whatFor("fullyPaid", true)).toBe("Fully paid");
-    expect(await whatFor("fullyPaid", false)).toBe("Marked not paid");
   });
 
   it("refuses completed=true until the four checks are ticked (400)", async () => {
@@ -370,12 +345,23 @@ describe("setCheck", () => {
     expect(row.checks.completed).toBe(true);
   });
 
-  it("the paid tick is NOT part of the checklist: it keeps its own single-column write", async () => {
+  it("the paid tick is refused (400): paid is derived from the payments recorded on Balances", async () => {
     vi.mocked(repo.findRow).mockResolvedValue(raw(allFour));
-    vi.mocked(repo.upsertCheck).mockResolvedValue(stored());
-    await departuresService.setCheck(admin, "bk1", "fullyPaid", false, NOW);
-    expect(vi.mocked(repo.upsertCheck).mock.lastCall?.[2]).toEqual({ fullyPaid: false });
+    await expect(departuresService.setCheck(admin, "bk1", "fullyPaid", true, NOW)).rejects.toMatchObject({
+      statusCode: 400,
+      message: "Record payments on Balances instead of ticking Fully paid.",
+    });
+    expect(repo.upsertCheck).not.toHaveBeenCalled();
+    expect(repo.findRow).not.toHaveBeenCalled();
     expect(bookingChecklistService.applyDepartureCheck).not.toHaveBeenCalled();
+  });
+
+  it("a tick on another check keeps the derived paid flag and dueNow of the row", async () => {
+    vi.mocked(repo.findRow).mockResolvedValue(raw({ travelDate: "2026-12-01", balanceDueWeeks: 14, fullyPaid: true, paidVia: "payments" }));
+    vi.mocked(bookingChecklistService.applyDepartureCheck).mockResolvedValue(checklistResult({ checkIn: true, fullyPaid: false }));
+    const row = await departuresService.setCheck(admin, "bk1", "checkIn", true, NOW);
+    expect(row.checks.fullyPaid).toBe(true);
+    expect(row).toMatchObject({ dueNow: false, paidVia: "payments" });
   });
 
   it("records no user when the scope has none", async () => {
@@ -414,16 +400,17 @@ describe("summary balancesDueByDeparture (final-balance rule)", () => {
   // NOW is 2026-10-20 (London). 14 weeks = 98 days -> 2027-01-26; 16 weeks = 112 days -> 2027-02-09.
   it("asks for upcoming unpaid candidates in scope and keeps only those inside their operator's weeks", async () => {
     vi.mocked(repo.listRows).mockResolvedValue([]);
+    const c = (travelDate: string, weeks: number | null) => ({ travelDate, effectiveDue: finalBalanceDate(travelDate, weeks) });
     vi.mocked(repo.listBalanceCandidates).mockResolvedValue([
-      { travelDate: "2026-10-20", balanceDueWeeks: 14 }, // departs today: in, 0-7 bucket
-      { travelDate: "2026-10-19", balanceDueWeeks: 14 }, // departed yesterday: out
-      { travelDate: "2026-10-30", balanceDueWeeks: 14 }, // 8-14 bucket
-      { travelDate: "2027-01-26", balanceDueWeeks: 14 }, // boundary day: in
-      { travelDate: "2027-01-27", balanceDueWeeks: 14 }, // one day before the window: out
-      { travelDate: "2027-02-09", balanceDueWeeks: 16 }, // 16 week boundary: in
-      { travelDate: "2027-02-10", balanceDueWeeks: 16 }, // out
-      { travelDate: "2027-01-26", balanceDueWeeks: null }, // no operator: 14 weeks, in
-      { travelDate: "2027-01-27", balanceDueWeeks: null }, // no operator: out
+      c("2026-10-20", 14), // departs today: in, 0-7 bucket
+      c("2026-10-19", 14), // departed yesterday: out
+      c("2026-10-30", 14), // 8-14 bucket
+      c("2027-01-26", 14), // boundary day: in
+      c("2027-01-27", 14), // one day before the window: out
+      c("2027-02-09", 16), // 16 week boundary: in
+      c("2027-02-10", 16), // out
+      c("2027-01-26", null), // no operator: 14 weeks, in
+      c("2027-01-27", null), // no operator: out
     ]);
     const s = await departuresService.summary(admin, 14, NOW);
     expect(repo.listBalanceCandidates).toHaveBeenCalledWith({ orgId: "o1", branchId: null, fromYmd: "2026-10-20", toExclYmd: null });
@@ -432,7 +419,7 @@ describe("summary balancesDueByDeparture (final-balance rule)", () => {
 
   it("is zero when nothing is past its final balance date", async () => {
     vi.mocked(repo.listRows).mockResolvedValue([]);
-    vi.mocked(repo.listBalanceCandidates).mockResolvedValue([{ travelDate: "2027-06-01", balanceDueWeeks: 14 }]);
+    vi.mocked(repo.listBalanceCandidates).mockResolvedValue([{ travelDate: "2027-06-01", effectiveDue: "2027-02-23" }]);
     const s = await departuresService.summary(admin, 14, NOW);
     expect(s.balancesDueByDeparture.total).toBe(0);
   });
@@ -440,10 +427,10 @@ describe("summary balancesDueByDeparture (final-balance rule)", () => {
   it("an operator with 0 weeks and a booking 3 days out is not due; 16 weeks is due earlier than 14; the tiles' within-7 bucket is from the same set", async () => {
     vi.mocked(repo.listRows).mockResolvedValue([]);
     vi.mocked(repo.listBalanceCandidates).mockResolvedValue([
-      { travelDate: "2026-10-23", balanceDueWeeks: 0 }, // 3 days out, 0 weeks: not due
-      { travelDate: "2026-10-23", balanceDueWeeks: 14 }, // due, 0-7 bucket
-      { travelDate: "2027-02-09", balanceDueWeeks: 16 }, // due on its 16 week boundary
-      { travelDate: "2027-02-09", balanceDueWeeks: 14 }, // not due yet
+      { travelDate: "2026-10-23", effectiveDue: "2026-10-23" }, // 3 days out, due on the travel day (0 weeks): not due
+      { travelDate: "2026-10-23", effectiveDue: "2026-07-17" }, // due, 0-7 bucket
+      { travelDate: "2027-02-09", effectiveDue: "2026-10-20" }, // due on its 16 week boundary
+      { travelDate: "2027-02-09", effectiveDue: "2026-11-03" }, // not due yet
     ]);
     const s = await departuresService.summary(admin, 14, NOW);
     expect(s.balancesDueByDeparture).toMatchObject({ within7Days: 1, total: 2 });
@@ -458,11 +445,9 @@ describe("summary balancesDueByDeparture (final-balance rule)", () => {
     const { rows } = await departuresService.list(admin, undefined, undefined, NOW);
     expect(rows.map((r) => [r.finalBalanceDate, r.dueNow])).toEqual([["2026-08-25", true], ["2026-11-09", false], ["2026-08-25", false]]);
 
-    vi.mocked(repo.findRow).mockResolvedValue(raw({ bookingId: "a", travelDate: "2026-12-01", balanceDueWeeks: 14 }));
-    vi.mocked(repo.upsertCheck).mockResolvedValue(stored({ fullyPaid: true }));
-    expect((await departuresService.setCheck(admin, "a", "fullyPaid", true, NOW)).dueNow).toBe(false);
-    vi.mocked(repo.upsertCheck).mockResolvedValue(stored({ fullyPaid: false }));
-    expect((await departuresService.setCheck(admin, "a", "fullyPaid", false, NOW)).dueNow).toBe(true);
+    // A moved due date (a later one) is what dueNow follows.
+    vi.mocked(repo.listRows).mockResolvedValue([raw({ bookingId: "m", travelDate: "2026-12-01", balanceDueWeeks: 14, effectiveDue: "2026-10-21" })]);
+    expect((await departuresService.list(admin, undefined, undefined, NOW)).rows[0]).toMatchObject({ finalBalanceDate: "2026-08-25", effectiveDue: "2026-10-21", dueNow: false });
   });
 
   it("narrows candidates to the requested branch", async () => {

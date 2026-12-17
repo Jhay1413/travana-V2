@@ -179,14 +179,6 @@ describe("sendAutoWhatsapp: every reason it sends nothing", () => {
     expect(out).toMatchObject({ status: "skipped", reason: "switched_off" });
   });
 
-  it("fully_paid: a balance reminder for a paid booking", async () => {
-    vi.mocked(repo.listActiveSwitchRows).mockResolvedValue([{ autoTrigger: "days_before_departure", category: "balance_due", triggerDaysBefore: 14 }]);
-    vi.mocked(smsRepository.isBookingFullyPaid).mockResolvedValue(true);
-    const out = await sendAutoWhatsapp(input({ purpose: "balance_reminder", context: { bookingId: "bk1", triggerDaysBefore: 14 } }));
-    expect(out).toMatchObject({ status: "skipped", reason: "fully_paid" });
-    expectNothingSent();
-  });
-
   it("duplicate: already sent inside the window", async () => {
     const since = new Date("2026-11-24T00:00:00Z");
     vi.mocked(repo.hasRecentSent).mockResolvedValue(true);

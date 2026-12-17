@@ -26,7 +26,7 @@ async function bookingFor(orgId: string, client: Partial<typeof clientTable.$inf
   return { client: c, booking: b };
 }
 
-const window = (orgId: string, purpose: "balance_reminder" | "departure_reminder" = "departure_reminder") =>
+const window = (orgId: string, purpose: "departure_reminder" = "departure_reminder") =>
   repo.listUpcomingReminderBookings({ orgId, purpose, fromDate: "2026-12-20", toDate: "2026-12-31", limit: 20 });
 
 describe("rules", () => {
@@ -41,8 +41,10 @@ describe("rules", () => {
   });
 
   it("sweep days come from enabled, timed rules of active agencies only", async () => {
-    await repo.upsertRule(orgA.id, "balance_reminder", { enabled: true }, { enabled: false, daysOffset: 14 }, user.id);
+    await repo.upsertRule(orgA.id, "departure_reminder", { enabled: true }, { enabled: false, daysOffset: 14 }, user.id);
     await repo.upsertRule(orgB.id, "departure_reminder", { enabled: false }, { enabled: false, daysOffset: 3 }, user.id);
+    // A leftover enabled rule of the removed balance reminder no longer drives the sweep.
+    await repo.upsertRule(orgB.id, "balance_reminder", { enabled: true }, { enabled: false, daysOffset: 9 }, user.id);
     expect(await repo.listEnabledReminderDays()).toEqual([14]);
     await db.execute(sql`update organization set is_active = false where id = ${orgA.id}`);
     expect(await repo.listEnabledReminderDays()).toEqual([]);
@@ -95,14 +97,13 @@ describe("upcoming reminders", () => {
     expect((await window(orgA.id)).map((r) => r.bookingId)).toEqual([ok.booking.id]);
   });
 
-  it("excludes bookings already reminded under a rule (ledger), and fully paid ones for balance reminders", async () => {
+  it("excludes bookings already reminded under a rule (ledger); the paid tick no longer matters (no balance reminder any more)", async () => {
     const reminded = await bookingFor(orgA.id);
     await db.execute(sql`insert into auto_message_sends (org_id, purpose, subject_type, subject_id, period_key) values (${orgA.id}, 'departure_reminder', 'booking', ${reminded.booking.id}, 'once')`);
     const paid = await bookingFor(orgA.id);
     await db.execute(sql`insert into booking_departure_checks (booking_id, org_id, fully_paid) values (${paid.booking.id}, ${orgA.id}, true)`);
     const open = await bookingFor(orgA.id);
     expect((await window(orgA.id, "departure_reminder")).map((r) => r.bookingId).sort()).toEqual([paid.booking.id, open.booking.id].sort());
-    expect((await window(orgA.id, "balance_reminder")).map((r) => r.bookingId).sort()).toEqual([reminded.booking.id, open.booking.id].sort());
   });
 
   it("excludes inactive bookings and dates outside the window, soonest first", async () => {

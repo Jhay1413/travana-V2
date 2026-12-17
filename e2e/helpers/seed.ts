@@ -193,6 +193,9 @@ export async function resetDatabase(): Promise<void> {
   // The airport catalogue is global too. An earlier community add by a shop manager (Import Deal's mapper) created a junk
   // "Manchester" airport coded "MANCHESTER", which changes the airport order other specs expect. Remove it.
   await db.execute(sql`DELETE FROM airport_table WHERE airport_code = 'MANCHESTER'`);
+  // access/deal-images.spec.ts adds "hotel master" photos on a seeded accommodation (a global row) and never removes them. Any later
+  // quote for that hotel (a community add, say) then shows a photo from the fake host, which the browser guard rightly refuses.
+  await db.execute(sql`DELETE FROM accommodation_images WHERE image_url LIKE 'https://images.e2e.test/%'`);
 }
 
 /** Runs scripts/seed-plans.ts against the test database (same plan rows as production). */

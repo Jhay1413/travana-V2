@@ -48,6 +48,8 @@ export function bookingKicker(card: Pick<BookingChecklistCard, "operatorName" | 
 /** "Paid" or "Balance due 12 Feb". Never a pound amount. */
 export function moneyText(money: BookingMoneyLine): string {
   if (money.state === "paid") return "Paid";
+  // A booking with no price has no balance to be due: say so, with no date.
+  if (money.noPrice) return "No price set";
   const due = parseYmd(money.date);
   return due ? `Balance due ${format(due, "d MMM")}` : "Balance due";
 }

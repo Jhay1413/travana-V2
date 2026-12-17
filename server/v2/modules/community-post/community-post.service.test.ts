@@ -28,8 +28,13 @@ const scope = (over: Partial<Scope> = {}): Scope => ({ orgId: "o1", branchId: "b
 const row = (over: Record<string, unknown> = {}) => ({
   id: "c1", title: "T", subtitle: null, destination: "Spain", country: null, hotel_name: "H", tour_operator: null, departure_airport: null, board_basis: null,
   nights: 7, travel_date: "2027-06-01", price: "499.00", price_basis: "pp", currency: "GBP", deal_url: null,
-  images: [{ url: "/u", sourceUrl: "https://x/a.jpg" }], created_at: new Date("2026-12-01T10:00:00Z"), added_post_id: null, added_quote_id: null, ...over,
+  images: [{ url: "/u", sourceUrl: "https://x/a.jpg" }], created_at: new Date("2026-12-01T10:00:00Z"), added_post_id: null, added_quote_id: null,
+  region: "med", hook: null, caption: null, who_for: null, poster_name: null, price_per_person: "499.00", is_new: false, ...over,
 });
+const FACETS = {
+  when: { today: 0, yesterday: 0, week: 0, all: 1 }, regions: [], dests: [], price: [], board: [], who: [], from: [],
+};
+const FILTERS = { page: 1, pageSize: 24, when: "all" as const, sort: "new" as const, regions: [], dests: [], price: [], board: [], who: [], from: [], added: "all" as const };
 const post = (over: Record<string, unknown> = {}) => ({
   id: "c1", title: "Costa Escape", subtitle: null, destination: "Majorca", country: "Spain", hotel_name: "Hotel Sol", tour_operator: "Jet2 Holidays",
   departure_airport: "Manchester", board_basis: "All Inclusive", nights: 7, travel_date: "2027-06-01", price: "499.00", price_basis: "pp", currency: "GBP",
@@ -60,18 +65,31 @@ beforeEach(() => {
 
 describe("list and get", () => {
   it("maps rows to the staff item shape (no sourceUrl, ISO createdAt) and passes the scope", async () => {
-    mocks.repo.findVisiblePaginated.mockResolvedValue({ rows: [row({ added_post_id: "g1" })], total: 1 });
+    mocks.repo.findVisiblePaginated.mockResolvedValue({ rows: [row({ added_post_id: "g1" })], total: 1, facets: FACETS, summary: { all: 1, newToday: 0 } });
     const s = scope();
-    const page = await communityPostService.list({ page: 1, pageSize: 24, added: "all" }, s);
-    expect(mocks.repo.findVisiblePaginated).toHaveBeenCalledWith({ page: 1, pageSize: 24, added: "all" }, s);
+    const page = await communityPostService.list(FILTERS, s);
+    expect(mocks.repo.findVisiblePaginated).toHaveBeenCalledWith(FILTERS, s);
     expect(page).toEqual({
-      total: 1, page: 1, pageSize: 24,
+      total: 1, page: 1, pageSize: 24, facets: FACETS, summary: { all: 1, newToday: 0 },
       items: [{
         id: "c1", title: "T", subtitle: null, destination: "Spain", country: null, hotelName: "H", tourOperator: null, departureAirport: null, boardBasis: null,
         nights: 7, travelDate: "2027-06-01", price: "499.00", priceBasis: "pp", currency: "GBP", dealUrl: null, images: [{ url: "/u" }],
-        createdAt: "2026-12-01T10:00:00.000Z", addedPostId: "g1", addedQuoteId: null,
+        createdAt: "2026-12-01T10:00:00.000Z", region: "med", regionLabel: "Mediterranean", hook: null, caption: null, whoFor: null, posterName: null,
+        pricePerPerson: "499.00", isNew: false, addedPostId: "g1", addedQuoteId: null,
       }],
     });
+  });
+  it("shows a stored tile, hook, caption, audience, poster and the derived figures; a row with no tile reads as Other", async () => {
+    mocks.repo.findVisiblePaginated.mockResolvedValue({
+      rows: [
+        row({ region: "car", hook: "Price drop", caption: "Lovely", who_for: "Families", poster_name: "Dana Finder", price_per_person: "250.00", is_new: true, price: "500.00", price_basis: "total" }),
+        row({ id: "c2", region: null }),
+      ],
+      total: 2, facets: FACETS, summary: { all: 2, newToday: 1 },
+    });
+    const { items } = await communityPostService.list(FILTERS, scope());
+    expect(items[0]).toMatchObject({ region: "car", regionLabel: "Caribbean", hook: "Price drop", caption: "Lovely", whoFor: "Families", posterName: "Dana Finder", pricePerPerson: "250.00", isNew: true, priceBasis: "total" });
+    expect(items[1]).toMatchObject({ region: "other", regionLabel: "Other" });
   });
   it("404s a post that is hidden, withdrawn, past or unknown", async () => {
     mocks.repo.findVisibleRowById.mockResolvedValue(null);

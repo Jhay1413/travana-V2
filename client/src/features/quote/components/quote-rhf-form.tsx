@@ -40,6 +40,7 @@ import { QuoteLodgeDetailsSection } from "@/features/quote/components/sections/Q
 import { QuoteCruiseDetailsSection } from "@/features/quote/components/sections/QuoteCruiseDetailsSection";
 import { QuoteDestinationAccomSection } from "@/features/quote/components/sections/QuoteDestinationAccomSection";
 import { QuoteTagsSection } from "@/features/quote/components/sections/QuoteTagsSection";
+import { QuoteCommunityCardSection } from "@/features/quote/components/sections/QuoteCommunityCardSection";
 import type { ExtrasFormValues } from "@/features/booking/types";
 import { quoteFormSchema, defaultQuoteFormValues } from "@/features/quote/types";
 import type { QuoteFormValues, QuoteRHFFormProps } from "@/features/quote/types";
@@ -94,6 +95,7 @@ export function QuoteRHFForm({
   socialPost: socialPostProp = false,
   initialSection,
   variant = "quote",
+  communityCard,
 }: QuoteRHFFormProps) {
   // The deal-finder variant implies social-post behaviour and drops what only an agency needs; "quote" changes nothing.
   const rules = quoteFormVariantRules(variant, socialPostProp);
@@ -576,6 +578,7 @@ export function QuoteRHFForm({
                 setDeletedImageIds={setDeletedImageIds}
               />
               <QuoteDrawerCostingsSection priceOnly={rules.priceOnlyCostings} />
+              {variant === "deal-finder" && communityCard && <QuoteCommunityCardSection value={communityCard.value} onChange={communityCard.onChange} />}
               {!rules.hiddenSections.has("tags") && (
               <FormSection id={formSectionDomId("tags")} title="Tags" icon={<Tag size={16} color="#D97706" aria-hidden="true" />} data-testid="drawer-section-tags">
                 <QuoteTagsSection quoteId={quoteId} />

@@ -35,7 +35,7 @@ function input(over: Partial<DealFinderPostInput["deal"]> = {}, rest: Partial<De
     deal: {
       title: "Costa Escape", subtitle: null, destination: "Costa del Sol", country: "Spain", hotelName: "Hotel Sol", tourOperator: "TUI",
       departureAirport: "Manchester (MAN)", boardBasis: "All Inclusive", nights: 7, travelDate: "2027-06-01", price: "499.00", priceBasis: "pp",
-      currency: "GBP", dealUrl: null, hashtags: ["sun"], ...over,
+      currency: "GBP", dealUrl: null, hashtags: ["sun"], hook: null, caption: null, whoFor: null, holidayType: null, ...over,
     },
     images: ["https://cdn.test/a.jpg"],
     formValues: { quoteTitle: "Costa Escape" },
@@ -51,9 +51,14 @@ function stored(over: Record<string, unknown> = {}) {
     departure_airport: "Manchester (MAN)", board_basis: "All Inclusive", nights: 7, travel_date: "2027-06-01", price: "499.00", price_basis: "pp",
     currency: "GBP", deal_url: null, hashtags: ["sun"],
     images: [{ url: "/stored.jpg", sourceUrl: "https://cdn.test/a.jpg" }], source_image_urls: ["https://cdn.test/a.jpg"],
-    form_values: { quoteTitle: "Costa Escape" }, created_at: T0, updated_at: T0, content_updated_at: T0, withdrawn_at: null, ...over,
+    form_values: { quoteTitle: "Costa Escape" }, created_at: T0, updated_at: T0, content_updated_at: T0, withdrawn_at: null,
+    hook: null, caption: null, who_for: null, region: "med", ...over,
   };
 }
+
+const FACETS = { when: { today: 0, yesterday: 0, week: 0, all: 0 }, regions: [], dests: [], price: [], board: [], who: [], from: [] };
+const FEED_FILTERS = { page: 1, pageSize: 24, when: "all" as const, sort: "new" as const, regions: [], dests: [], price: [], board: [], who: [], from: [], owner: "all" as const };
+const derived = { price_per_person: "499.00", is_new: false, poster_name: null };
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -62,15 +67,16 @@ beforeEach(() => {
 
 describe("list", () => {
   it("maps rows, marks own posts and only reports hidden on the caller's own", async () => {
-    const row = (over: Record<string, unknown>) => ({ ...stored(), ...over });
+    const row = (over: Record<string, unknown>) => ({ ...stored(), ...derived, ...over });
     mocks.repo.findFeedPaginated.mockResolvedValue({
       rows: [row({ id: "a", created_by: ME, status: "hidden" }), row({ id: "b", created_by: "other", status: "hidden" }), row({ id: "c", created_by: null, status: "active" })],
-      total: 3,
+      total: 3, facets: FACETS, summary: { all: 3, newToday: 0 },
     });
-    const filters = { page: 1, pageSize: 24, owner: "all" as const };
+    const filters = FEED_FILTERS;
     const page = await dealFinderService.list(ME, filters);
     expect(mocks.repo.findFeedPaginated).toHaveBeenCalledWith(filters, ME);
-    expect(page).toMatchObject({ total: 3, page: 1, pageSize: 24 });
+    expect(page).toMatchObject({ total: 3, page: 1, pageSize: 24, facets: FACETS, summary: { all: 3, newToday: 0 } });
+    expect(page.items[0]).toMatchObject({ region: "med", regionLabel: "Mediterranean", hook: null, caption: null, whoFor: null, posterName: null, pricePerPerson: "499.00", isNew: false });
     expect(page.items.map((i) => [i.id, i.mine, i.status])).toEqual([["a", true, "hidden"], ["b", false, "active"], ["c", false, "active"]]);
     expect(page.items[0].images).toEqual([{ url: "/stored.jpg" }]);
     expect(page.items[0].createdAt).toBe(T0.toISOString());
@@ -106,6 +112,17 @@ describe("create", () => {
     expect(post.id).toBe("post-1");
     expect(mocks.record).toHaveBeenCalledWith({ orgId: null, userId: ME }, "community_post.created", { type: "community_post", id: "post-1", label: "Costa Escape" });
   });
+  it("writes the card fields and the tile (from the country and the form's holiday type) on create", async () => {
+    mocks.repo.insert.mockResolvedValue(stored());
+    await dealFinderService.create(ME, input({ hook: "Price drop", caption: "Lovely", whoFor: "Couples" }));
+    expect(mocks.repo.insert.mock.calls[0][0]).toMatchObject({ hook: "Price drop", caption: "Lovely", who_for: "Couples", region: "med" });
+    mocks.repo.insert.mockClear();
+    await dealFinderService.create(ME, input({ country: "Spain", holidayType: "Cruise Package" }));
+    expect(mocks.repo.insert.mock.calls[0][0]).toMatchObject({ region: "cruise" });
+    mocks.repo.insert.mockClear();
+    await dealFinderService.create(ME, input({ country: "Thailand" }));
+    expect(mocks.repo.insert.mock.calls[0][0]).toMatchObject({ region: "other" });
+  });
   it("does not insert when the photos are refused", async () => {
     mocks.resolveImages.mockRejectedValue(Object.assign(new Error("bad"), { statusCode: 400 }));
     await expect(dealFinderService.create(ME, input())).rejects.toMatchObject({ statusCode: 400 });
@@ -128,6 +145,18 @@ describe("update", () => {
     expect(result.contentChanged).toBe(true);
     expect(mocks.repo.updateOwn).toHaveBeenCalledWith("post-1", ME, expect.objectContaining({ price: "599.00" }), true);
     expect(mocks.record).toHaveBeenCalledWith({ orgId: null, userId: ME }, "community_post.edited", expect.anything(), { metadata: { contentChanged: true } });
+  });
+
+  it("a changed hook, caption or audience is a content change; a changed holiday type alone only moves the tile", async () => {
+    mocks.repo.findOwnLive.mockResolvedValue(stored());
+    mocks.repo.updateOwn.mockResolvedValue(stored());
+    for (const change of [{ hook: "Hot deal" }, { caption: "New words" }, { whoFor: "Groups" as const }]) {
+      mocks.repo.updateOwn.mockClear();
+      expect((await dealFinderService.update(ME, "post-1", input(change))).contentChanged).toBe(true);
+    }
+    mocks.repo.updateOwn.mockClear();
+    expect((await dealFinderService.update(ME, "post-1", input({ holidayType: "Cruise Package" }))).contentChanged).toBe(false);
+    expect(mocks.repo.updateOwn.mock.calls[0][2]).toMatchObject({ region: "cruise" });
   });
 
   it("a change to the photo list is a content change", async () => {

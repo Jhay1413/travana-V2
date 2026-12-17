@@ -15,6 +15,7 @@ export { totalPerTraveller } from "./lib/pricing";
 export { holidayKindFromName } from "./lib/quote-form-sections";
 export { importCapturedPage } from "./api/page-capture-import.api";
 export type { PageCaptureImportInput, PageCaptureImportResult } from "./api/use-page-capture-import";
+export { COMMUNITY_CAPTION_MAX, COMMUNITY_HOOK_MAX, COMMUNITY_HOOK_SUGGESTIONS, COMMUNITY_WHO_FOR_OPTIONS } from "./lib/form-variant";
 export { DEAL_FINDER_MAX_IMAGES, capImportedUrls, imageLimitNote, overImageLimit } from "./lib/form-variant";
 export { QuoteRHFForm } from "./components/quote-rhf-form";
 export { QuoteFormSourcesProvider, useQuoteFormSources, DEFAULT_QUOTE_FORM_SOURCES } from "./lib/form-sources";

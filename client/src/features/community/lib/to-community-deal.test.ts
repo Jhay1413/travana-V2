@@ -160,3 +160,27 @@ describe("sanitiseDealFinderValues", () => {
     expect(clean.carHires).toEqual([]);
   });
 });
+
+describe("the Community card fields", () => {
+  it("sends blanks as null and the holiday type name", () => {
+    const deal = toCommunityDeal(values(), names(), "Package Holiday");
+    expect(deal).toMatchObject({ hook: null, caption: null, whoFor: null, holidayType: "Package Holiday" });
+  });
+
+  it("sends the hook, caption and who it's for, trimmed and capped", () => {
+    const deal = toCommunityDeal(values(), names(), "Cruise Package", { hook: " Price drop ", caption: "x".repeat(600), whoFor: "Couples" });
+    expect(deal.hook).toBe("Price drop");
+    expect(deal.caption).toHaveLength(500);
+    expect(deal.whoFor).toBe("Couples");
+  });
+
+  it("drops a who-it's-for value that is not one of the four", () => {
+    expect(toCommunityDeal(values(), names(), null, { hook: "", caption: "", whoFor: "Stags" }).whoFor).toBeNull();
+    expect(toCommunityDeal(values(), names(), null).holidayType).toBeNull();
+  });
+
+  it("puts the card in the request body", () => {
+    const body = toDealFinderPostBody(values(), names(), "Package Holiday", [], { hook: "Hot deal", caption: "", whoFor: "" });
+    expect(body.deal.hook).toBe("Hot deal");
+  });
+});

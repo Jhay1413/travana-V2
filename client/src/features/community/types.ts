@@ -1,3 +1,5 @@
+import type { CommunityPriceKey, CommunitySort, CommunityWhen, CommunityWhoFor } from "@shared/community/community-feed.contract";
+
 export type CommunityPriceBasis = "pp" | "total";
 
 export interface CommunityPostImage {
@@ -28,6 +30,56 @@ export interface CommunityPost {
   addedPostId: string | null;
   /** The caller's social QUOTE made from this deal (preferred link); null when none. */
   addedQuoteId: string | null;
+  /** Holiday type tile: "med" | "car" | "usa" | "uae" | "uk" | "lodge" | "cruise" | "other". */
+  region: string;
+  regionLabel: string;
+  /** Short headline tag ("Price drop"), free text up to 40 characters. */
+  hook: string | null;
+  caption: string | null;
+  whoFor: CommunityWhoFor | null;
+  /** The deal finder's name, null for a scraped deal. */
+  posterName: string | null;
+  /** Price per person (the 2-adult rule applied for totals), null when there is no price. */
+  pricePerPerson: string | null;
+  /** Received today (London). */
+  isNew: boolean;
+}
+
+// Keys and values shared with the server, so the two sides can't drift.
+export type { CommunityPriceKey, CommunitySort, CommunityWhen, CommunityWhoFor } from "@shared/community/community-feed.contract";
+
+export interface CommunityFacetValue {
+  value: string;
+  count: number;
+}
+
+export interface CommunityRegionFacet {
+  key: string;
+  label: string;
+  count: number;
+}
+
+export interface CommunityPriceFacet {
+  key: CommunityPriceKey;
+  label: string;
+  count: number;
+}
+
+/** Counts for the filter panel; each dimension's counts apply every OTHER active filter. */
+export interface CommunityFacets {
+  when: { today: number; yesterday: number; week: number; all: number };
+  regions: CommunityRegionFacet[];
+  dests: CommunityFacetValue[];
+  price: CommunityPriceFacet[];
+  board: CommunityFacetValue[];
+  who: CommunityFacetValue[];
+  from: CommunityFacetValue[];
+}
+
+export interface CommunitySummary {
+  /** The whole unfiltered feed. */
+  all: number;
+  newToday: number;
 }
 
 export interface CommunityPostPage {
@@ -35,16 +87,30 @@ export interface CommunityPostPage {
   total: number;
   page: number;
   pageSize: number;
+  /** Only on page 1 (null for later pages): read them from the first page. */
+  facets: CommunityFacets | null;
+  summary: CommunitySummary | null;
 }
 
 export type CommunityAddedFilter = "all" | "added" | "not_added";
 
-export interface CommunityListParams {
+/** The feed filters shared by the staff board and the deal finder board (everything but the paging). */
+export interface CommunityFeedFilters {
+  when?: CommunityWhen;
+  regions?: string[];
+  dests?: string[];
+  price?: CommunityPriceKey[];
+  board?: string[];
+  who?: string[];
+  from?: string[];
+  q?: string;
+  sort?: CommunitySort;
+}
+
+export interface CommunityListParams extends CommunityFeedFilters {
   /** 1-based. */
   page: number;
   pageSize: number;
-  search?: string;
-  destination?: string;
   added?: CommunityAddedFilter;
 }
 
@@ -63,7 +129,10 @@ export interface AddToSocialResult {
 export type CommunityAdminStatus = "active" | "hidden" | "withdrawn";
 
 /** One row of the Super Admin list: the post plus its status (no per-agency added state). */
-export type AdminCommunityPost = Omit<CommunityPost, "addedPostId" | "addedQuoteId"> & {
+export type AdminCommunityPost = Omit<
+  CommunityPost,
+  "addedPostId" | "addedQuoteId" | "region" | "regionLabel" | "hook" | "caption" | "whoFor" | "posterName" | "pricePerPerson" | "isNew"
+> & {
   /** Who added it, for a deal finder's post. Absent for a scraped one. */
   creatorName?: string | null;
   status: CommunityAdminStatus;
@@ -121,16 +190,17 @@ export interface DealFinderPostPage {
   total: number;
   page: number;
   pageSize: number;
+  /** Only on page 1 (null for later pages). */
+  facets: CommunityFacets | null;
+  summary: CommunitySummary | null;
 }
 
 export type DealFinderOwner = "all" | "mine";
 
-export interface DealFinderListParams {
+export interface DealFinderListParams extends CommunityFeedFilters {
   /** 1-based. */
   page: number;
   pageSize: number;
-  search?: string;
-  destination?: string;
   owner?: DealFinderOwner;
 }
 
@@ -152,6 +222,13 @@ export interface DealFinderDeal {
   currency: string;
   dealUrl: string | null;
   hashtags: string[];
+  /** Short headline tag, up to 40 characters. */
+  hook: string | null;
+  /** Up to 500 characters. */
+  caption: string | null;
+  whoFor: CommunityWhoFor | null;
+  /** The form's holiday type NAME (the server derives the holiday-type tile from it). */
+  holidayType: string | null;
 }
 
 /** Body of POST and PUT /deal-finder/posts. */

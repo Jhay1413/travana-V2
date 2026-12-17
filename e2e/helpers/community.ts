@@ -64,6 +64,12 @@ export interface IngestBody {
   currency?: string;
   dealUrl?: string;
   hashtags?: string[];
+  /** Community card extras (optional): a short hook, a caption and who the deal is for. */
+  hook?: string;
+  caption?: string;
+  whoFor?: "Families" | "Couples" | "Adults only" | "Groups";
+  /** The holiday type name; "cruise", "hot tub" and "lodge" decide the type tile before the country does. */
+  holidayType?: string;
   images?: string[];
   sourceUpdatedAt?: string;
 }

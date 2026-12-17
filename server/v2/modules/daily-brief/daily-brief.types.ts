@@ -70,7 +70,10 @@ export interface BriefDayWindow {
   to: Date;
 }
 
-export const FEED_ACTIONS = ["enquiry.create", "message.quote_link", "booking.create", "deal.lost", "departure.paid"] as const;
+export const FEED_ACTIONS = [
+  "enquiry.create", "message.quote_link", "booking.create", "deal.lost", "departure.paid",
+  "balance.payment_recorded", "balance.due_moved", "balance.reminder_sent",
+] as const;
 export type FeedAction = (typeof FEED_ACTIONS)[number];
 
 export const FEED_KIND_BY_ACTION: Record<FeedAction, BriefFeedKind> = {
@@ -79,4 +82,7 @@ export const FEED_KIND_BY_ACTION: Record<FeedAction, BriefFeedKind> = {
   "booking.create": "booking",
   "deal.lost": "lost",
   "departure.paid": "payment",
+  "balance.payment_recorded": "payment",
+  "balance.due_moved": "payment",
+  "balance.reminder_sent": "payment",
 };

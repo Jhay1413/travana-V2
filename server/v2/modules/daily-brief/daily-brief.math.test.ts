@@ -46,6 +46,9 @@ function departure(id: string, over: Partial<DepartureRow> & { checks?: Partial<
     checks: { checkIn: false, ticketsInHouse: true, passportInfo: true, ticketsPickUp: false, completed: false, fullyPaid: false, ...checks },
     lastChange: null,
     finalBalanceDate: "2026-12-30",
+    effectiveDue: "2026-12-30",
+    paidVia: null,
+    owing: !checks?.fullyPaid,
     dueNow: false,
     ...rest,
   };
@@ -173,12 +176,13 @@ describe("departures and payments", () => {
     expect(days[0]?.trips[1]?.missing).toEqual([]);
   });
 
-  it("lists unpaid balances that are overdue or due by Sunday, with no amounts", () => {
+  it("lists unpaid balances that are overdue or due by Sunday (by the due date in force), with no amounts", () => {
     const rows = [
-      departure("1", { finalBalanceDate: "2026-12-05", travelDate: "2026-12-30" }),
-      departure("2", { finalBalanceDate: "2026-12-17", travelDate: "2027-01-10" }),
-      departure("3", { finalBalanceDate: "2026-12-21", travelDate: "2027-01-10" }),
-      departure("4", { finalBalanceDate: "2026-12-01", checks: { fullyPaid: true } }),
+      departure("1", { effectiveDue: "2026-12-05", travelDate: "2026-12-30" }),
+      // Moved later by staff: the moved date counts, not the operator-weeks date.
+      departure("2", { finalBalanceDate: "2026-12-01", effectiveDue: "2026-12-17", travelDate: "2027-01-10" }),
+      departure("3", { effectiveDue: "2026-12-21", travelDate: "2027-01-10" }),
+      departure("4", { effectiveDue: "2026-12-01", checks: { fullyPaid: true }, paidVia: "payments" }),
     ];
     const p = buildPayments(rows, agents, "2026-12-14");
     expect(p.weekEnd).toBe("2026-12-20");

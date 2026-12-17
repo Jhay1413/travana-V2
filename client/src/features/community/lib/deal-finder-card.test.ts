@@ -43,8 +43,8 @@ describe("board filters", () => {
     expect(parseOwner("other")).toBe("all");
   });
   it("leaves the default owner and empty search out of the request", () => {
-    expect(buildDealFinderListQuery({ page: 1, pageSize: 24, search: " ", owner: "all" })).toEqual({ page: 1, pageSize: 24 });
-    expect(buildDealFinderListQuery({ page: 2, pageSize: 24, search: " bali ", owner: "mine" })).toEqual({ page: 2, pageSize: 24, search: "bali", owner: "mine" });
+    expect(buildDealFinderListQuery({ page: 1, pageSize: 24, q: " ", owner: "all" })).toEqual({ page: 1, pageSize: 24 });
+    expect(buildDealFinderListQuery({ page: 2, pageSize: 24, q: " bali ", owner: "mine" })).toEqual({ page: 2, pageSize: 24, q: "bali", owner: "mine" });
   });
 });
 

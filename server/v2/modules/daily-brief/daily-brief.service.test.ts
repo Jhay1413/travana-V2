@@ -61,7 +61,7 @@ function depRow(id: string, travelDate: string, finalBalanceDate: string) {
     bookingId: id, transactionId: "t", clientId: "c", clientName: `Client ${id}`, leadPassenger: "", travelDate, nights: 7, travellers: 2,
     title: null, destination: null, operatorName: null, operatorLogoUrl: null, haysRef: "H", supplierRef: "",
     checks: { checkIn: false, ticketsInHouse: true, passportInfo: true, ticketsPickUp: false, completed: false, fullyPaid: false },
-    lastChange: null, finalBalanceDate, dueNow: false,
+    lastChange: null, finalBalanceDate, effectiveDue: finalBalanceDate, paidVia: null, owing: true, dueNow: false,
   };
 }
 

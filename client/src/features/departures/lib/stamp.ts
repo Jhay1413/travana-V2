@@ -1,7 +1,7 @@
 import type { DepartureCheckKey, DepartureLastChange } from "../types";
 import { formatChangeTime } from "./day-labels";
 
-export type StepKey = Exclude<DepartureCheckKey, "completed" | "fullyPaid">;
+export type StepKey = Exclude<DepartureCheckKey, "completed">;
 
 export const CHECK_STEPS: ReadonlyArray<{ key: StepKey; label: string }> = [
   { key: "passportInfo", label: "Passport info" },
@@ -13,7 +13,6 @@ export const CHECK_STEPS: ReadonlyArray<{ key: StepKey; label: string }> = [
 /** What the stamp says after a tick: "Check in", "Passport info unticked", "Completed", "Marked not paid". */
 export function stampText(key: DepartureCheckKey, value: boolean): string {
   if (key === "completed") return value ? "Completed" : "Reopened";
-  if (key === "fullyPaid") return value ? "Fully paid" : "Marked not paid";
   const label = CHECK_STEPS.find((s) => s.key === key)?.label ?? key;
   return value ? label : `${label} unticked`;
 }

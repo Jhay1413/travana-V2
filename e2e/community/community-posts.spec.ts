@@ -10,7 +10,7 @@
  * The feed is shared by every spec, so each test finds its own posts by a unique title search.
  */
 import "../helpers/test-db-env";
-import type { Page, Route } from "@playwright/test";
+import type { APIRequestContext, Page, Route } from "@playwright/test";
 import { signIn } from "../helpers/deals";
 import {
   apiAdd,
@@ -25,11 +25,12 @@ import {
   sign,
   travelDateIn,
   INGEST_BASE,
+  type IngestBody,
 } from "../helpers/community";
 import { OUTBOUND_LOG } from "../helpers/env";
 import { expect, test } from "../helpers/fixtures";
 import { readOutboundAttempts } from "../helpers/outbound-report";
-import { REF, makeSecondBranch, queryRows, seedAgency, seedDealsAgency, seedHomeworker, seedMember, seedPlatformAdmin } from "../helpers/seed";
+import { REF, makeSecondBranch, queryRows, seedAgency, seedDealsAgency, seedHomeworker, seedMember, seedPlatformAdmin, unique } from "../helpers/seed";
 
 const json = (route: Route, data: unknown, status = 200) =>
   route.fulfill({ status, contentType: "application/json", body: JSON.stringify(data) });
@@ -57,7 +58,12 @@ async function quoteDetail(page: Page, quoteId: string | null) {
   return freeQuoteCard(page.request, quoteId ?? "");
 }
 
-const menuIds = (page: Page) => page.locator('[data-testid="app-sidenav"] [data-testid^="nav-"]').evaluateAll((els) => els.map((e) => e.getAttribute("data-testid") ?? ""));
+/** The menu's item ids once it has any (the side menu fills in just after it appears). */
+const menuIds = async (page: Page): Promise<string[]> => {
+  const read = () => page.locator('[data-testid="app-sidenav"] [data-testid^="nav-"]').evaluateAll((els) => els.map((e) => e.getAttribute("data-testid") ?? ""));
+  await expect.poll(async () => (await read()).length, { timeout: 30_000 }).toBeGreaterThan(0);
+  return read();
+};
 
 async function openApp(page: Page, email: string, path = "/", adminMenu = false): Promise<void> {
   await signIn(page, email);
@@ -230,8 +236,8 @@ test.describe("community posts: staff feed", () => {
     await searchFeed(page, fx.title);
     await expect(page.getByTestId(`card-community-post-${id}`)).toBeVisible();
     await expect(page.getByTestId(`text-title-${id}`)).toHaveText(fx.title);
-    await expect(page.getByTestId(`badge-price-${id}`)).toContainText("499");
-    await expect(page.getByTestId(`button-add-to-social-${id}`)).toHaveText("Add to social posts");
+    await expect(page.getByTestId(`badge-price-${id}`)).toHaveText("£499");
+    await expect(page.getByTestId(`button-add-to-social-${id}`)).toHaveText("Add to Social Posts");
     await expect(page.getByTestId(`link-open-added-${id}`)).toHaveCount(0);
 
     // The new ids come from the add answer (the page strips ?scheduleQuote= from the address at once).
@@ -288,7 +294,7 @@ test.describe("community posts: staff feed", () => {
     // Back on the feed the card reads Added · Open and the link goes to the quote's editor.
     await searchFeed(page, fx.title);
     const added = page.getByTestId(`link-open-added-${id}`);
-    await expect(added).toContainText("Added · Open");
+    await expect(added).toContainText("Added ✓");
     await expect(page.getByTestId(`button-add-to-social-${id}`)).toHaveCount(0);
     expect(await added.getAttribute("href")).toBe(`/social-posts?scheduleQuote=${quoteId}`);
     expect((await feedSearch(page.request, fx.title))[0].addedQuoteId).toBe(quoteId);
@@ -534,6 +540,295 @@ test.describe("community posts: staff feed", () => {
     expect(await list.text()).not.toContain(quoteId ?? "no-quote");
     const latest = await request.get("/api/public/website/deals/latest?limit=20");
     expect(await latest.text()).not.toContain(quoteId ?? "no-quote");
+  });
+});
+
+/** The cards on screen, as post ids, in page order. */
+const cardIds = (page: Page) =>
+  page.locator('[data-testid^="card-community-post-"]').evaluateAll((els) => els.map((e) => (e.getAttribute("data-testid") ?? "").replace("card-community-post-", "")));
+
+interface Board {
+  token: string;
+  a: string;
+  b: string;
+  c: string;
+  d: string;
+  e: string;
+  titles: Record<"a" | "b" | "c" | "d" | "e", string>;
+}
+
+/**
+ * Five posts whose titles all carry one unique token, so a search for the token shows only these (the feed is shared by every spec):
+ *   A Spain / Majorca, All Inclusive, £250 pp, from NCL, Families, hook "Price drop", a caption, departs in 30 days
+ *   B Greece / Crete, Half Board, £900 total (= £450 pp), from MAN, Couples, departs in 90 days
+ *   C Barbados, All Inclusive, £1,500 pp, no airport, Adults only, departs in 20 days
+ *   D USA / Orlando, Room Only, £800 pp, from NCL, no "who", departs in 45 days
+ *   E Spain but a Cruise holiday type (the type tile follows the holiday type, not the country), Bed and Breakfast, £600 pp, departs in 60 days
+ * They are created oldest to newest in the order A, B, C, D, E.
+ */
+async function seedBoard(request: APIRequestContext): Promise<Board> {
+  const token = unique("bd").replace(/[^a-z0-9]/gi, "");
+  const titles = { a: `${token} Sunny Majorca Week`, b: `${token} Crete Escape`, c: `${token} Barbados Beach`, d: `${token} Orlando Parks`, e: `${token} Med Cruise` };
+  const mk = (title: string, over: Partial<IngestBody>) => communityFixture({ title, ...over });
+  const fixtures = {
+    a: mk(titles.a, { country: "Spain", destination: "Majorca", boardBasis: "All Inclusive", price: 250, priceBasis: "pp", departureAirport: "NCL", whoFor: "Families", hook: "Price drop", caption: "Sunny family week by the sea", travelDate: travelDateIn(30) }),
+    b: mk(titles.b, { country: "Greece", destination: "Crete", boardBasis: "Half Board", price: 900, priceBasis: "total", departureAirport: "MAN", whoFor: "Couples", travelDate: travelDateIn(90) }),
+    c: mk(titles.c, { country: "Barbados", destination: "Barbados", boardBasis: "All Inclusive", price: 1500, priceBasis: "pp", departureAirport: undefined, whoFor: "Adults only", travelDate: travelDateIn(20) }),
+    d: mk(titles.d, { country: "United States", destination: "Orlando", boardBasis: "Room Only", price: 800, priceBasis: "pp", departureAirport: "NCL", travelDate: travelDateIn(45) }),
+    e: mk(titles.e, { country: "Spain", destination: "Palma", boardBasis: "Bed and Breakfast", price: 600, priceBasis: "pp", holidayType: "Cruise Package", travelDate: travelDateIn(60) }),
+  };
+  const ids = {
+    a: await createCommunityPost(request, fixtures.a),
+    b: await createCommunityPost(request, fixtures.b),
+    c: await createCommunityPost(request, fixtures.c),
+    d: await createCommunityPost(request, fixtures.d),
+    e: await createCommunityPost(request, fixtures.e),
+  };
+  return { token, ...ids, titles };
+}
+
+test.describe("community posts: the board", () => {
+  test("hero, When tabs, type tiles and card content come from the real posts; an agency card has Add to Social Posts and no Edit", async ({ page, request }) => {
+    const agency = await seedDealsAgency();
+    const b = await seedBoard(request);
+    await signIn(page, agency.agentEmail);
+    await page.goto(`/community-posts?q=${b.token}`);
+
+    // Hero: the sentence is "N holiday posts · M new today" and the tabs carry counts (all five were received today).
+    await expect(page.getByTestId("text-community-title")).toHaveText("Community posts");
+    await expect(page.getByTestId("text-community-counts")).toContainText(/holiday posts? · \d+ new today/);
+    await expect(page.getByTestId("text-result-count")).toHaveText("5 posts");
+    for (const [tab, count] of [["today", "5"], ["yesterday", "0"], ["week", "5"], ["all", "5"]] as const) {
+      await expect(page.getByTestId(`tab-when-${tab}`), tab).toContainText(count);
+    }
+    await expect(page.getByTestId("tab-when-all")).toHaveAttribute("aria-selected", "true");
+
+    // Type tiles: counts follow the country, and a Cruise holiday type beats the country.
+    await expect(page.getByTestId("tile-region-all")).toContainText("5 posts");
+    await expect(page.getByTestId("tile-region-med")).toContainText("2 posts"); // A (Spain) and B (Greece); E is a cruise
+    await expect(page.getByTestId("tile-region-car")).toContainText("1 post");
+    await expect(page.getByTestId("tile-region-usa")).toContainText("1 post");
+    await expect(page.getByTestId("tile-region-uae")).toContainText("0 posts");
+    await expect(page.getByTestId("tile-region-cruise")).toContainText("1 post");
+
+    // Card A: type badge, New badge, destination, price per person, Travana deals as poster, hook + title, caption and fact chips.
+    const a = page.getByTestId(`card-community-post-${b.a}`);
+    await expect(a).toContainText("Majorca");
+    await expect(page.getByTestId(`badge-type-${b.a}`)).toHaveText("Mediterranean");
+    await expect(page.getByTestId(`badge-new-${b.a}`)).toBeVisible();
+    await expect(page.getByTestId(`badge-price-${b.a}`)).toHaveText("£250");
+    await expect(a).toContainText("per person");
+    await expect(page.getByTestId(`text-poster-${b.a}`)).toHaveText("Travana deals");
+    await expect(page.getByTestId(`text-title-${b.a}`)).toHaveText(`Price drop: ${b.titles.a}`);
+    await expect(a).toContainText("Sunny family week by the sea");
+    for (const fact of ["7 nights", "All Inclusive", "From NCL", "Families"]) await expect(a, fact).toContainText(fact);
+    await expect(a).toContainText(/\d{1,2} [A-Z][a-z]{2} \d{4}/); // the travel date chip
+    // A "total" price is halved (two adults); no airport reads "No flights"; a Cruise holiday type is the Cruises type.
+    await expect(page.getByTestId(`badge-price-${b.b}`)).toHaveText("£450");
+    await expect(page.getByTestId(`card-community-post-${b.c}`)).toContainText("No flights");
+    await expect(page.getByTestId(`badge-type-${b.c}`)).toHaveText("Caribbean");
+    await expect(page.getByTestId(`badge-type-${b.d}`)).toHaveText("USA");
+    await expect(page.getByTestId(`badge-type-${b.e}`)).toHaveText("Cruises");
+    // The title has no hook prefix when there is no hook.
+    await expect(page.getByTestId(`text-title-${b.b}`)).toHaveText(b.titles.b);
+
+    // An agency: Add to Social Posts, never Edit or Remove.
+    await expect(page.getByTestId(`button-add-to-social-${b.a}`)).toHaveText("Add to Social Posts");
+    await expect(page.locator('[data-testid^="button-edit-deal-"]')).toHaveCount(0);
+    await expect(page.locator('[data-testid^="button-remove-deal-"]')).toHaveCount(0);
+  });
+
+  test("a post received yesterday moves between the When tabs", async ({ page, request }) => {
+    const agency = await seedDealsAgency();
+    const b = await seedBoard(request);
+    await queryRows(`update community_posts set created_at = created_at - interval '1 day' where id = $1`, [b.b]);
+    await signIn(page, agency.agentEmail);
+    await page.goto(`/community-posts?q=${b.token}`);
+    await expect(page.getByTestId("tab-when-today")).toContainText("4");
+    await expect(page.getByTestId("tab-when-yesterday")).toContainText("1");
+    await expect(page.getByTestId("tab-when-all")).toContainText("5");
+
+    await page.getByTestId("tab-when-yesterday").click();
+    await expect(page.getByTestId("text-result-count")).toHaveText("1 post");
+    expect(await cardIds(page)).toEqual([b.b]);
+    await expect(page.getByTestId("pill-when-yesterday")).toBeVisible();
+    await expect(page.getByTestId(`badge-new-${b.b}`)).toHaveCount(0); // not received today
+
+    await page.getByTestId("tab-when-today").click();
+    await expect(page.getByTestId("text-result-count")).toHaveText("4 posts");
+    expect(await cardIds(page)).not.toContain(b.b);
+    // The pill removes the date filter.
+    await page.getByTestId("pill-when-today").click();
+    await expect(page.getByTestId("text-result-count")).toHaveText("5 posts");
+  });
+
+  test("a type tile filters, a facet checkbox shows counts that follow the other filters, and pills remove filters", async ({ page, request }) => {
+    const agency = await seedDealsAgency();
+    const b = await seedBoard(request);
+    await signIn(page, agency.agentEmail);
+    await page.goto(`/community-posts?q=${b.token}`);
+    await expect(page.getByTestId("text-result-count")).toHaveText("5 posts");
+
+    // Tile: Mediterranean shows A and B only, with its pill.
+    await page.getByTestId("tile-region-med").click();
+    await expect(page.getByTestId("text-result-count")).toHaveText("2 posts");
+    expect((await cardIds(page)).sort()).toEqual([b.a, b.b].sort());
+    await expect(page.getByTestId("pill-regions-med")).toBeVisible();
+    // The destination list now offers only this type's places.
+    await expect(page.getByTestId("filter-dest-Majorca")).toBeVisible();
+    await expect(page.getByTestId("filter-dest-Crete")).toBeVisible();
+    await expect(page.getByTestId("filter-dest-Orlando")).toHaveCount(0);
+    // All types clears the tile.
+    await page.getByTestId("tile-region-all").click();
+    await expect(page.getByTestId("text-result-count")).toHaveText("5 posts");
+
+    // Board facet: All Inclusive has A and C. Who counts follow it (Families 1, Couples 0 and disabled).
+    await expect(page.getByTestId("filter-board-All Inclusive")).toContainText("2");
+    await page.getByTestId("filter-board-All Inclusive").click();
+    await expect(page.getByTestId("text-result-count")).toHaveText("2 posts");
+    expect((await cardIds(page)).sort()).toEqual([b.a, b.c].sort());
+    await expect(page.getByTestId("pill-board-All Inclusive")).toBeVisible();
+    await expect(page.getByTestId("filter-who-Families")).toContainText("1");
+    await expect(page.getByTestId("filter-who-Couples")).toBeDisabled();
+    // Add a second filter, Price per person "£1,000 and over": only C.
+    await page.getByTestId("filter-price-1000").click();
+    await expect(page.getByTestId("text-result-count")).toHaveText("1 post");
+    expect(await cardIds(page)).toEqual([b.c]);
+    // Flying from "No flights" is its own value.
+    await page.getByTestId("pill-price-1000").click();
+    await page.getByTestId("pill-board-All Inclusive").click();
+    await page.getByTestId("filter-from-No flights").click();
+    await expect(page.getByTestId("pill-from-No flights")).toBeVisible();
+    await expect.poll(() => cardIds(page)).toEqual([b.c]);
+    // Clear all removes every filter, the search too (so the whole feed shows); search the token again.
+    await page.getByTestId("button-clear-filters").click();
+    await expect(page.getByTestId("pill-from-No flights")).toHaveCount(0);
+    await expect(page.getByTestId(`pill-q-${b.token}`)).toHaveCount(0);
+    await page.getByTestId("input-search-community-posts").fill(b.token);
+    await expect(page.getByTestId("text-result-count")).toHaveText("5 posts");
+
+    // Destination search narrows the list of places.
+    await page.getByTestId("input-destination-search").fill("Cre");
+    await expect(page.getByTestId("filter-dest-Crete")).toBeVisible();
+    await expect(page.getByTestId("filter-dest-Majorca")).toHaveCount(0);
+    await page.getByTestId("filter-dest-Crete").click();
+    await expect.poll(() => cardIds(page)).toEqual([b.b]);
+    // Who it's for: Couples is B.
+    await page.getByTestId("pill-dests-Crete").click();
+    await expect(page.getByTestId("pill-dests-Crete")).toHaveCount(0);
+    await page.getByTestId("filter-who-Couples").click();
+    await expect(page.getByTestId("pill-who-Couples")).toBeVisible();
+    await expect.poll(() => cardIds(page)).toEqual([b.b]);
+  });
+
+  test("search narrows by word, Sort by reorders (newest first, lowest price, departing soonest), and the empty state clears", async ({ page, request }) => {
+    const agency = await seedDealsAgency();
+    const b = await seedBoard(request);
+    await signIn(page, agency.agentEmail);
+    await page.goto(`/community-posts?q=${b.token}`);
+    await expect(page.getByTestId("text-result-count")).toHaveText("5 posts");
+
+    // Newest first (E was made last), then Lowest price (A 250, B 450, E 600, D 800, C 1500), then Departing soonest (C 20 d, A 30, D 45, E 60, B 90).
+    expect(await cardIds(page)).toEqual([b.e, b.d, b.c, b.b, b.a]);
+    await page.getByTestId("select-community-sort").selectOption("price");
+    await expect.poll(() => cardIds(page)).toEqual([b.a, b.b, b.e, b.d, b.c]);
+    await page.getByTestId("select-community-sort").selectOption("soon");
+    await expect.poll(() => cardIds(page)).toEqual([b.c, b.a, b.d, b.e, b.b]);
+
+    // Search: the search box is the "q" filter (it shows as a pill).
+    await page.getByTestId("input-search-community-posts").fill(`${b.token} Crete`);
+    await expect(page.getByTestId("text-result-count")).toHaveText("1 post");
+    expect(await cardIds(page)).toEqual([b.b]);
+    await expect(page.getByTestId(`pill-q-${b.token} Crete`)).toBeVisible();
+    // Search also finds by caption.
+    await page.getByTestId("input-search-community-posts").fill("family week by the sea");
+    await expect.poll(() => cardIds(page)).toContain(b.a);
+
+    // Empty state: a search nothing matches, then Clear all filters brings the feed back.
+    await page.getByTestId("input-search-community-posts").fill(`${b.token} zzzz-no-match`);
+    await expect(page.getByTestId("empty-community-posts")).toBeVisible();
+    await expect(page.getByTestId("empty-community-posts")).toContainText("No posts match all of these filters");
+    await expect(page.locator('[data-testid^="card-community-post-"]')).toHaveCount(0);
+    await page.getByTestId("button-clear-all-filters").click();
+    await expect(page.getByTestId("empty-community-posts")).toHaveCount(0);
+    await expect(page.getByTestId("input-search-community-posts")).toHaveValue("");
+  });
+
+  test("more than 24 posts: the first page shows 24 with 'Showing 24 of N' and 'Show N more' loads the rest", async ({ page, request }) => {
+    const agency = await seedDealsAgency();
+    const token = unique("many").replace(/[^a-z0-9]/gi, "");
+    const items = Array.from({ length: 26 }, (_, i) => {
+      const fx = communityFixture({ title: `${token} Bulk ${String(i + 1).padStart(2, "0")}` });
+      return { externalId: fx.externalId, ...fx.body };
+    });
+    const batch = await ingestBatch(request, items);
+    expect(batch.status(), await batch.text()).toBe(200);
+    await signIn(page, agency.agentEmail);
+    await page.goto(`/community-posts?q=${token}`);
+
+    await expect(page.getByTestId("text-result-count")).toHaveText("26 posts");
+    await expect(page.locator('[data-testid^="card-community-post-"]')).toHaveCount(24);
+    await expect(page.getByTestId("text-shown-count")).toHaveText("Showing 24 of 26");
+    await expect(page.getByTestId("button-show-more")).toHaveText("Show 2 more");
+    await page.getByTestId("button-show-more").click();
+    await expect(page.locator('[data-testid^="card-community-post-"]')).toHaveCount(26);
+    await expect(page.getByTestId("button-show-more")).toHaveCount(0);
+  });
+
+  test("a destination with a comma in it can be ticked and finds its deal; the comma is escaped in the address and survives a reload", async ({ page, request }) => {
+    const agency = await seedDealsAgency();
+    const token = unique("cm").replace(/[^a-z0-9]/gi, "");
+    const comma = communityFixture({ title: `${token} Comma Place`, country: "Spain", destination: "Majorca, Alcudia" });
+    const plain = communityFixture({ title: `${token} Plain Place`, country: "Spain", destination: "Tenerife" });
+    const commaId = await createCommunityPost(request, comma);
+    const plainId = await createCommunityPost(request, plain);
+    await signIn(page, agency.agentEmail);
+    await page.goto(`/community-posts?q=${token}`);
+    await expect(page.getByTestId("text-result-count")).toHaveText("2 posts");
+
+    await page.getByTestId("filter-dest-Majorca, Alcudia").click();
+    await expect(page.getByTestId("pill-dests-Majorca, Alcudia")).toBeVisible();
+    await expect(page.getByTestId("text-result-count")).toHaveText("1 post");
+    expect(await cardIds(page)).toEqual([commaId]);
+    // The comma is escaped, so one value stays one value in the address.
+    await expect.poll(() => new URL(page.url()).searchParams.get("dests")).toBe("Majorca\\, Alcudia");
+
+    await page.reload();
+    await expect(page.getByTestId("text-result-count")).toHaveText("1 post");
+    expect(await cardIds(page)).toEqual([commaId]);
+    await expect(page.getByTestId("pill-dests-Majorca, Alcudia")).toBeVisible();
+    // The API takes the same escaped list.
+    const api = await page.request.get(`/api/v2/community-posts?q=${token}&dests=${encodeURIComponent("Majorca\\, Alcudia")}`);
+    expect(api.status(), await api.text()).toBe(200);
+    expect(((await api.json()) as { data: { items: { id: string }[] } }).data.items.map((i) => i.id)).toEqual([commaId]);
+    expect(plainId).not.toBe(commaId);
+  });
+
+  test("island groups and cities in the country field land on the right type tile (Madeira in Mediterranean, Dubai in UAE)", async ({ page, request }) => {
+    const agency = await seedDealsAgency();
+    const token = unique("rg").replace(/[^a-z0-9]/gi, "");
+    const madeira = await createCommunityPost(request, communityFixture({ title: `${token} Madeira Break`, country: "Madeira", destination: "Funchal" }));
+    const dubai = await createCommunityPost(request, communityFixture({ title: `${token} Dubai Break`, country: "Dubai", destination: "Dubai" }));
+    await signIn(page, agency.agentEmail);
+    await page.goto(`/community-posts?q=${token}`);
+    await expect(page.getByTestId(`badge-type-${madeira}`)).toHaveText("Mediterranean");
+    await expect(page.getByTestId(`badge-type-${dubai}`)).toHaveText("UAE");
+  });
+
+  test("the filters are in the address, so a reload keeps them", async ({ page, request }) => {
+    const agency = await seedDealsAgency();
+    const b = await seedBoard(request);
+    await signIn(page, agency.agentEmail);
+    await page.goto(`/community-posts?q=${b.token}`);
+    await page.getByTestId("tile-region-car").click();
+    await page.getByTestId("select-community-sort").selectOption("price");
+    await expect(page.getByTestId("text-result-count")).toHaveText("1 post");
+    await expect.poll(() => new URL(page.url()).search).toMatch(/regions=car/);
+    expect(new URL(page.url()).searchParams.get("sort")).toBe("price");
+    await page.reload();
+    await expect(page.getByTestId("text-result-count")).toHaveText("1 post");
+    await expect(page.getByTestId("tile-region-car")).toHaveAttribute("aria-pressed", "true");
+    expect(await cardIds(page)).toEqual([b.c]);
   });
 });
 

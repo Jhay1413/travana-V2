@@ -19,6 +19,7 @@ vi.mock("../platform-admin/platform-admin-credits.repository", () => ({
   startOfMonthUtc: vi.fn(),
 }));
 vi.mock("../../utils/public-url", () => ({ getPublicBaseUrl: () => "https://app.test" }));
+vi.mock("../balances/balances.service", () => ({ balancesService: { stillToPayForMessage: vi.fn().mockResolvedValue(100000) } }));
 const dispatcher = vi.hoisted(() => ({ fireAutoTrigger: vi.fn() }));
 vi.mock("../customer-messaging/customer-messaging.service", () => ({ customerMessagingService: dispatcher }));
 
@@ -151,11 +152,10 @@ describe("the SMS branch keeps today's behaviour", () => {
     expect(repo.hasRecentAutoSend).not.toHaveBeenCalled();
   });
 
-  it("a balance reminder for a fully paid booking is skipped before dedupe", async () => {
+  it("an old balance_due row is never fired by the departure sweep (it is skipped before dedupe)", async () => {
     vi.mocked(repo.findActiveTemplatesByTrigger).mockResolvedValue([tpl({ category: "balance_due", autoTrigger: "days_before_departure" })] as never);
-    vi.mocked(repo.isBookingFullyPaid).mockResolvedValue(true);
     const out = await sendAutoSmsTemplates({ clientId: "c1", autoTrigger: "days_before_departure", bookingId: "bk1", dedupeSince: SINCE });
-    expect(out).toEqual({ sent: 0, skipped: 1, failed: 0, reason: "fully_paid" });
+    expect(out).toEqual({ sent: 0, skipped: 1, failed: 0, reason: "switched_off" });
     expect(repo.hasRecentAutoSend).not.toHaveBeenCalled();
   });
 
@@ -181,27 +181,22 @@ describe("one message type's SMS rows (the purpose filter)", () => {
   ];
   beforeEach(() => vi.mocked(repo.findActiveTemplatesByTrigger).mockResolvedValue(rows as never));
 
-  it("a balance reminder fires only the balance_due row", async () => {
-    await sendAutoSmsTemplates({ clientId: "c1", autoTrigger: "days_before_departure", purpose: "balance_reminder", dedupeSince: SINCE });
-    expect(repo.hasRecentAutoSend).toHaveBeenCalledTimes(1);
-    expect(repo.hasRecentAutoSend).toHaveBeenCalledWith("bal", "c1", SINCE);
-  });
-
-  it("a departure reminder fires every other row", async () => {
+  it("a departure reminder fires every row except the old balance_due one", async () => {
     await sendAutoSmsTemplates({ clientId: "c1", autoTrigger: "days_before_departure", purpose: "departure_reminder", dedupeSince: SINCE });
     expect(repo.hasRecentAutoSend).toHaveBeenCalledWith("dep", "c1", SINCE);
     expect(repo.hasRecentAutoSend).toHaveBeenCalledTimes(1);
   });
 
-  it("without a purpose, both fire (the old behaviour)", async () => {
+  it("without a purpose, the old balance_due row still never fires on the sweep", async () => {
     await sendAutoSmsTemplates({ clientId: "c1", autoTrigger: "days_before_departure", dedupeSince: SINCE });
-    expect(repo.hasRecentAutoSend).toHaveBeenCalledTimes(2);
+    expect(repo.hasRecentAutoSend).toHaveBeenCalledTimes(1);
+    expect(repo.hasRecentAutoSend).toHaveBeenCalledWith("dep", "c1", SINCE);
   });
 
   it("the type mapping per trigger", () => {
     expect(purposesFor("on_booking_create")).toEqual(["booking_confirmation"]);
     expect(purposesFor("on_pin_set")).toEqual(["portal_ready"]);
-    expect(purposesFor("days_before_departure")).toEqual(["balance_reminder", "departure_reminder"]);
+    expect(purposesFor("days_before_departure")).toEqual(["departure_reminder"]);
   });
 });
 
@@ -299,7 +294,7 @@ describe("the balance due date (a placeholder, not the operator's payment term)"
   const booking = { hays_ref: "HAY-1", supplier_ref: "S", travel_date: "2026-12-10", title: "Spain", sales_price: "1000", discounts: "0", main_tour_operator_id: "op1" };
 
   it("is departure minus 14 days, in UK style, with no lookup of the booking's operator", async () => {
-    vi.mocked(repo.findActiveTemplatesByTrigger).mockResolvedValue([tpl({ body: "Balance by {{balance_due_date}}; departs {{departure_date}}", autoTrigger: "days_before_departure", category: "balance_due" })] as never);
+    vi.mocked(repo.findActiveTemplatesByTrigger).mockResolvedValue([tpl({ body: "Balance by {{balance_due_date}}; departs {{departure_date}}", autoTrigger: "days_before_departure", category: "custom" })] as never);
     vi.mocked(repo.findLatestActiveBookingForClient).mockResolvedValue(booking as never);
     await sendAutoSmsTemplates({ clientId: "c1", autoTrigger: "days_before_departure" });
     const send = fetchMock.mock.calls.find((c) => String(c[0]).endsWith("/api/schedule-message"));

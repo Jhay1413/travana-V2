@@ -11,6 +11,7 @@ import { ukAddDays, ukDateString, ukStartOfDay, ukStartOfMonth } from "../../ser
 import { apiCreateClient, dataOf, signIn } from "../helpers/deals";
 import { expect, expectLoginOk, test } from "../helpers/fixtures";
 import { londonAt } from "../helpers/london";
+import { setLegacyPaid } from "../helpers/balances";
 import { queryRows, seedPlatformAdmin, TEST_PASSWORD } from "../helpers/seed";
 import { seedBooking, workWorld } from "../helpers/work";
 
@@ -75,8 +76,11 @@ test.describe("departures and balances (live)", () => {
     await expect(card.getByTestId(`button-departure-action-${dToday.bookingId}`)).toHaveText("Chase balance");
 
     // Tick passport info on the first departure, and everything (paid, passport, tickets) on the second.
-    const tick = async (id: string, key: string, value = true) =>
+    // "Fully paid" is no longer a tick (payments are recorded on Balances): that one is written as the old tick row.
+    const tick = async (id: string, key: string, value = true) => {
+      if (key === "fullyPaid") return setLegacyPaid(id, value);
       expect((await page.request.patch(`/api/v2/departures/${id}/checks`, { data: { key, value } })).status()).toBe(200);
+    };
     await tick(dToday.bookingId, "passportInfo");
     for (const key of ["fullyPaid", "passportInfo", "ticketsInHouse", "checkIn", "ticketsPickUp", "completed"]) await tick(d7.bookingId, key);
     await page.reload();

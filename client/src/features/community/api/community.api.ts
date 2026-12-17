@@ -1,5 +1,6 @@
 import axiosClient from "@/api/client/axios-client";
 import { COMMUNITY_POST_ENDPOINTS } from "@/api/endpoints";
+import { buildFeedQuery } from "../lib/community-feed";
 import type {
   AddToSocialResult,
   AdminCommunityListParams,
@@ -13,9 +14,7 @@ import type {
 
 /** Query params with the empty ones left out ("all" is the server default for `added`). */
 export function buildListQuery(params: CommunityListParams): Record<string, string | number> {
-  const query: Record<string, string | number> = { page: params.page, pageSize: params.pageSize };
-  if (params.search?.trim()) query.search = params.search.trim();
-  if (params.destination?.trim()) query.destination = params.destination.trim();
+  const query = buildFeedQuery(params, params.page, params.pageSize);
   if (params.added && params.added !== "all") query.added = params.added;
   return query;
 }

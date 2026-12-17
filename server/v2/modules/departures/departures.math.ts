@@ -80,19 +80,23 @@ export function toDepartureRow(r: DepartureRawRow, todayYmd: string): DepartureR
     },
     lastChange: lastChangeOf(r.lastChangeBy, r.lastChangeByName, r.lastChangeAt, r.lastChangeWhat),
     finalBalanceDate: finalBalanceDate(r.travelDate, r.balanceDueWeeks),
-    dueNow: !(r.fullyPaid ?? false) && isBalanceDue(r.travelDate, r.balanceDueWeeks, todayYmd),
+    effectiveDue: r.effectiveDue,
+    paidVia: r.paidVia === "payments" || r.paidVia === "tick" ? r.paidVia : null,
+    owing: r.owing,
+    dueNow: r.owing && isDueOn(r.travelDate, r.effectiveDue, todayYmd),
   };
 }
 
-/** The row after a write: the stored checks and stamp replace the old ones, and dueNow follows the paid tick. */
-export function withStored(row: DepartureRow, stored: StoredChecks, todayYmd: string): DepartureRow {
+/**
+ * The row after a write: the stored checks and stamp replace the old ones. The paid flag is NOT taken from the stored
+ * row (that is the old tick); it stays the derived value the row already had, and so does dueNow.
+ */
+export function withStored(row: DepartureRow, stored: StoredChecks): DepartureRow {
   const { lastChangeBy, lastChangeByName, lastChangeAt, lastChangeWhat, ...checks } = stored;
-  const dueByDate = row.travelDate >= todayYmd && todayYmd >= row.finalBalanceDate;
   return {
     ...row,
-    checks,
+    checks: { ...checks, fullyPaid: row.checks.fullyPaid },
     lastChange: lastChangeOf(lastChangeBy, lastChangeByName, lastChangeAt, lastChangeWhat),
-    dueNow: !checks.fullyPaid && dueByDate,
   };
 }
 
@@ -172,7 +176,15 @@ export function isBalanceDue(travelDate: string, weeks: number | null, todayYmd:
   return travelDate >= todayYmd && todayYmd >= finalBalanceDate(travelDate, weeks);
 }
 
-/** Travel dates of the unpaid candidates that are balance due. */
+/**
+ * The balance-due rule against the due date in force (a moved date, else the operator-weeks date): not departed and
+ * today on or after `dueYmd`. The boundary day itself is due. Callers add "not paid in full".
+ */
+export function isDueOn(travelDate: string, dueYmd: string, todayYmd: string): boolean {
+  return travelDate >= todayYmd && todayYmd >= dueYmd;
+}
+
+/** Travel dates of the not-paid-in-full candidates that are balance due. */
 export function balancesDueDates(candidates: BalanceCandidate[], todayYmd: string): string[] {
-  return candidates.filter((c) => isBalanceDue(c.travelDate, c.balanceDueWeeks, todayYmd)).map((c) => c.travelDate);
+  return candidates.filter((c) => isDueOn(c.travelDate, c.effectiveDue, todayYmd)).map((c) => c.travelDate);
 }

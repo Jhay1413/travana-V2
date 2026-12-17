@@ -19,6 +19,21 @@ export const TEMPLATE_DETAIL_KEYS: readonly MessageDetailKey[] = [
   "booking_reference",
 ];
 
+/** The two money details, offered only on templates for the four staff-sent balance messages. */
+export const BALANCE_DETAIL_KEYS: readonly MessageDetailKey[] = ["balance_amount", "balance_due_date"];
+
+const BALANCE_USES: readonly string[] = ["balance_chase_1", "balance_chase_2", "balance_chase_final", "balance_new_date"];
+
+/** A template is a balance one when a balance message already uses it, or it already holds a balance detail. */
+export function isBalanceTemplate(item: Pick<MessageTemplateItem, "usedBy"> | null, details: readonly MessageDetailKey[]): boolean {
+  return (item?.usedBy ?? []).some((u) => BALANCE_USES.includes(u)) || details.some((d) => BALANCE_DETAIL_KEYS.includes(d));
+}
+
+/** The chips to offer: the usual ones, plus the two balance ones for a balance template. */
+export function detailKeysFor(forBalance: boolean): readonly MessageDetailKey[] {
+  return forBalance ? [...TEMPLATE_DETAIL_KEYS, ...BALANCE_DETAIL_KEYS] : TEMPLATE_DETAIL_KEYS;
+}
+
 export type TemplateCategory = TemplateContent["category"];
 
 /** What the editor form holds. Always numbered form: body has {{1}}, {{2}} and details[i] is {{i+1}}. */

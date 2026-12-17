@@ -1,10 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { BookingDocFile, ChecklistMutationResponse, ChecklistStepActionBody, ClientBookingChecklistsResponse } from "@shared/booking-checklist";
 import { departuresKeys } from "@/features/departures";
+import { BOOKING_CHECKLISTS_KEY } from "@/lib/booking-checklist-key";
 import { bookingChecklistApi, type UploadSection } from "./booking-checklist.api";
 
 export const bookingChecklistKeys = {
-  byClient: (clientId: string) => ["client-booking-checklists", clientId] as const,
+  all: BOOKING_CHECKLISTS_KEY,
+  byClient: (clientId: string) => [...bookingChecklistKeys.all, clientId] as const,
 };
 
 /** The Bookings tab: one card per live booking. Always refetched on open, because passports and files change it. */

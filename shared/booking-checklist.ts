@@ -71,7 +71,7 @@ export interface BookingHistoryEntry {
   actorName: string | null;
 }
 
-export type BookingMoneyLine = { state: "paid" } | { state: "balanceDue"; date: string; dueNow: boolean };
+export type BookingMoneyLine = { state: "paid" } | { state: "balanceDue"; date: string; dueNow: boolean; /** No price set (total 0 or less, not paid in full): never due; show "No price set" instead of the date. */ noPrice: boolean };
 
 export type BookingCardStatus = "completed" | "travelled" | "ready" | "upcoming";
 

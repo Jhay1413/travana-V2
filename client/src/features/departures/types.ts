@@ -1,6 +1,4 @@
 import type {
-  BalanceCounts,
-  BalanceShow,
   DepartureFacets,
   PagedDepartures,
   TicketCounts,
@@ -53,7 +51,8 @@ export interface DepartureRow {
   notice?: string;
 }
 
-export type DepartureCheckKey = keyof DepartureChecks;
+/** The ticks staff can set. `fullyPaid` is derived from Balances and can't be ticked here (the server refuses it). */
+export type DepartureCheckKey = Exclude<keyof DepartureChecks, "fullyPaid">;
 
 export interface DepartureSummary {
   days: number;
@@ -91,9 +90,7 @@ export interface DepartureListParams {
   limit?: number;
 }
 
-export type DeparturesTab = "tickets" | "balances";
-
-export type { BalanceCounts, BalanceShow, DepartureFacets, TicketCounts, TicketShow };
+export type { DepartureFacets, TicketCounts, TicketShow };
 export type DeparturePage = PagedDepartures<DepartureRow>;
 
 /** What the Tickets list asks for. `operator` is a name or "all"; `q` is what is typed (trimmed before sending). */
@@ -102,14 +99,5 @@ export interface TicketsPageParams {
   show: TicketShow;
   q: string;
   operator: string;
-  page: number;
-}
-
-/** What the Balances list asks for. `supplier` is a name or "all". */
-export interface BalancesPageParams {
-  branchId?: string;
-  show: BalanceShow;
-  q: string;
-  supplier: string;
   page: number;
 }

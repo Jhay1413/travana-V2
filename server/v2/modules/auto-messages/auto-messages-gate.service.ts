@@ -18,7 +18,7 @@ export interface RuleQuestion {
   bookingId?: string;
 }
 
-const LEGACY_PURPOSES: readonly AutoMessagePurpose[] = ["booking_confirmation", "portal_ready", "balance_reminder", "departure_reminder"];
+const LEGACY_PURPOSES: readonly AutoMessagePurpose[] = ["booking_confirmation", "portal_ready", "departure_reminder"];
 const isLegacyPurpose = (purpose: string): boolean => (LEGACY_PURPOSES as readonly string[]).includes(purpose);
 
 /** Reminder rules are timed: a rule with no days never matches, so it can never fire on a wrong day. */

@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { ALLOWED_IMAGE_MIME_TYPES, isStoredProxyUrl } from "../../utils/image-storage";
+import { COMMUNITY_CAPTION_MAX, COMMUNITY_HOOK_MAX, COMMUNITY_WHO_FOR } from "@shared/community/community-feed.contract";
 import { stripHtml } from "../community-post-ingest/community-post-ingest.validator";
+import { communityFeedQueryShape, toFeedFilters } from "../community-post/community-post.validator";
 import {
   DEAL_FINDER_DEFAULT_PAGE_SIZE,
   DEAL_FINDER_MAX_PAGE_SIZE,
@@ -86,6 +88,10 @@ const dealSchema = z
       .max(30)
       .optional()
       .transform((list) => Array.from(new Set((list ?? []).map((t) => t.replace(/^#+/, "")).filter(Boolean)))),
+    hook: optionalText(COMMUNITY_HOOK_MAX),
+    caption: optionalText(COMMUNITY_CAPTION_MAX),
+    whoFor: z.enum(COMMUNITY_WHO_FOR).nullish().transform((v) => v ?? null),
+    holidayType: optionalText(60),
   })
   .strict();
 
@@ -106,11 +112,10 @@ export const dealFinderPostBodyValidator = z.object({ body: dealFinderPostBodySc
 export const dealFinderIdValidator = z.object({ params: idParams });
 export const dealFinderUpdateValidator = z.object({ params: idParams, body: dealFinderPostBodySchema });
 
+// The same feed params as GET /community-posts (one definition), plus the owner toggle.
 const listQuery = z.object({
-  page: z.coerce.number().int().min(1).max(100_000).optional(),
+  ...communityFeedQueryShape,
   pageSize: z.coerce.number().int().min(1).max(DEAL_FINDER_MAX_PAGE_SIZE).optional(),
-  search: z.string().trim().max(100).optional(),
-  destination: z.string().trim().max(100).optional(),
   owner: z.enum(DEAL_FINDER_OWNERS).optional(),
 });
 
@@ -140,13 +145,7 @@ export type DealFinderPresignBody = z.infer<typeof dealFinderPresignValidator>["
 /** Query -> typed filters (defaults: page 1, 24 per page, owner=all). Assumes the validator already passed. */
 export function parseDealFinderListQuery(query: unknown): DealFinderFeedFilters {
   const q = listQuery.parse(query);
-  return {
-    page: q.page ?? 1,
-    pageSize: q.pageSize ?? DEAL_FINDER_DEFAULT_PAGE_SIZE,
-    search: q.search || undefined,
-    destination: q.destination || undefined,
-    owner: q.owner ?? "all",
-  };
+  return { ...toFeedFilters(q, DEAL_FINDER_DEFAULT_PAGE_SIZE), owner: q.owner ?? "all" };
 }
 
 /** Parses one wire body into the cleaned input (throws ZodError). */

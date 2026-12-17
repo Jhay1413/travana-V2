@@ -10,7 +10,8 @@
 import type { Page } from "@playwright/test";
 import { dataOf, signIn } from "../helpers/deals";
 import { expect, test } from "../helpers/fixtures";
-import { seedDepartureBookings } from "../helpers/seed";
+import { queryRows, seedDepartureBookings } from "../helpers/seed";
+import { balanceRowIds } from "../helpers/balances";
 import { workWorld, type WorkWorld } from "../helpers/work";
 
 test.describe.configure({ timeout: 150_000 });
@@ -37,8 +38,6 @@ async function seed(page: Page, count: number): Promise<{ w: WorkWorld; rows: Ar
 
 const ticketRowIds = (page: Page): Promise<string[]> =>
   page.locator('[data-testid^="row-ticket-"]').evaluateAll((els) => els.map((e) => (e.getAttribute("data-testid") ?? "").replace("row-ticket-", "")));
-const balanceRowIds = (page: Page): Promise<string[]> =>
-  page.locator('[data-testid^="row-balance-"]').evaluateAll((els) => els.map((e) => (e.getAttribute("data-testid") ?? "").replace("row-balance-", "")));
 
 async function primeFourChecks(page: Page, bookingId: string): Promise<void> {
   for (const key of ["checkIn", "ticketsInHouse", "passportInfo", "ticketsPickUp"]) {
@@ -184,35 +183,38 @@ test.describe("Departures lists: paging and server search", () => {
     await expect(page.getByTestId("text-tickets-page")).toHaveText("Showing 26 to 30 of 30");
   });
 
-  test("Balances: 25 a page, due now first, search by supplier reference on the server, paid tick leaves Not paid", async ({ page }) => {
+  test("Balances (now /agency/balances): 25 a page, soonest due first, search by booking reference on the server, a payment in full leaves All owing", async ({ page }) => {
     const { w, rows } = await seed(page, 30);
+    // The seeded bookings have no price; give them one so they are owing.
+    await queryRows(`update booking_table set sales_price = 1000 where id = any($1::uuid[])`, [rows.map((r) => r.bookingId)]);
     await signIn(page, w.admin.email);
-    await page.goto("/agency/departures/balances");
-    await expect(page.getByTestId("card-balances")).toBeVisible();
+    await page.goto("/agency/balances");
+    await expect(page.getByTestId("balances-page")).toBeVisible({ timeout: 90_000 });
 
     await expect(page.getByTestId("text-balances-page")).toHaveText("Showing 1 to 25 of 30");
     await expect(page.getByTestId("button-balances-prev")).toBeDisabled();
     await expect.poll(() => balanceRowIds(page)).toEqual(rows.slice(0, 25).map((r) => r.bookingId));
-    await expect(page.getByTestId("text-balances-status")).toHaveText("30 bookings · 0 fully paid · 30 still to pay: 30 balance due now, 0 not due yet");
 
     await page.getByTestId("button-balances-next").click();
     await expect(page.getByTestId("text-balances-page")).toHaveText("Showing 26 to 30 of 30");
     await expect.poll(() => balanceRowIds(page)).toEqual(rows.slice(25).map((r) => r.bookingId));
 
-    // Supplier reference is searched on Balances (SUP-012 is PGR-012); the counts stay put.
-    await page.getByTestId("input-balances-search").fill("SUP-012");
+    // The booking reference is searched on the server (PGR-012); the totals stay put.
+    await page.getByTestId("input-balances-search").fill("PGR-012");
     await expect.poll(() => balanceRowIds(page)).toEqual([rows[11].bookingId]);
-    await expect(page.getByTestId("text-balances-page")).toHaveText("Showing 1 to 1 of 1");
-    await expect(page.getByTestId("text-balances-status")).toContainText("30 bookings");
+    await expect(page.getByTestId("chip-balances-all")).toHaveText("All owing 30");
     await page.getByTestId("input-balances-search").fill("");
     await expect(page.getByTestId("text-balances-page")).toHaveText("Showing 1 to 25 of 30");
 
-    // Tick the first one paid: it leaves Not paid, the counts follow and PGR-026 moves up.
-    await page.getByTestId(`tick-fullyPaid-${rows[0].bookingId}`).click();
-    await expect(page.getByTestId(`row-balance-${rows[0].bookingId}`)).toHaveCount(0);
+    // Pay the first one in full: it leaves All owing, the counts follow and PGR-026 moves up.
+    await queryRows(
+      `insert into booking_payments (org_id, booking_id, amount, method, paid_at) values ($1, $2, 1000, 'card', current_date)`,
+      [w.agency.orgId, rows[0].bookingId],
+    );
+    await page.reload();
+    await expect(page.getByTestId("chip-balances-all")).toHaveText("All owing 29");
+    await expect(page.getByTestId("chip-balances-paid")).toHaveText("Paid in full 1");
     await expect(page.getByTestId("text-balances-page")).toHaveText("Showing 1 to 25 of 29");
-    await expect(page.getByTestId("text-balances-status")).toHaveText("30 bookings · 1 fully paid · 29 still to pay: 29 balance due now, 0 not due yet");
-    await expect(page.getByTestId("tab-departures-balances")).toContainText("29");
     await expect.poll(() => balanceRowIds(page)).toEqual(rows.slice(1, 26).map((r) => r.bookingId));
   });
 
@@ -222,7 +224,9 @@ test.describe("Departures lists: paging and server search", () => {
     for (const bad of ["page=0", "pageSize=101", "show=bogus", "q=" + "x".repeat(81), "limit=5"]) {
       expect((await page.request.get(`/api/v2/departures/tickets?${bad}`)).status(), bad).toBe(400);
     }
-    expect((await page.request.get("/api/v2/departures/balances?show=todo")).status()).toBe(400);
+    // The old Balances list endpoint is gone (the page is /agency/balances, API /api/v2/balances).
+    const old = await page.request.get("/api/v2/departures/balances");
+    expect(old.status() === 404 || !(old.headers()["content-type"] ?? "").includes("json")).toBe(true);
     expect((await page.request.get("/api/v2/departures/facets?show=all")).status()).toBe(400);
     const facets = await dataOf<{ ticketCounts: { total: number }; operators: string[] }>(await page.request.get("/api/v2/departures/facets"));
     expect(facets.ticketCounts.total).toBe(3);

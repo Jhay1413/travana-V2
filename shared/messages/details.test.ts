@@ -3,9 +3,9 @@ import { DETAIL_KEYS, DETAIL_LABELS, SAMPLE_VALUES, isGsmSafe } from "./details"
 
 describe("detail labels and samples", () => {
   it("has a unique plain-words label and a sample for every key", () => {
-    expect(DETAIL_KEYS).toHaveLength(12);
+    expect(DETAIL_KEYS).toHaveLength(14);
     const labels = DETAIL_KEYS.map((k) => DETAIL_LABELS[k]);
-    expect(new Set(labels).size).toBe(12);
+    expect(new Set(labels).size).toBe(14);
     for (const k of DETAIL_KEYS) expect(SAMPLE_VALUES[k].length).toBeGreaterThan(0);
     expect(DETAIL_LABELS.portal_link).toBe("Customer Hub link");
     expect(DETAIL_LABELS.shop_phone).toBe("Shop phone");

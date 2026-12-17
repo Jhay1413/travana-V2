@@ -5,7 +5,6 @@ import {
   clientTable,
   transaction as transactionTable,
   booking as bookingTable,
-  bookingDepartureChecks,
   quote as quoteTable,
   organization as organizationTable,
 } from '@shared/schema';
@@ -14,8 +13,6 @@ import {
 import { customerVisibleQuoteWhere } from '../portal/portal-quotes.repository';
 import { liveBookingWhere } from '../portal/portal.repository';
 import { and, desc, eq, exists, getTableColumns, gte, isNotNull, isNull, inArray, not, sql } from 'drizzle-orm';
-
-let warnedMissingChecksTable = false;
 
 /** Passed to the work run under the advisory lock. */
 export interface AdvisoryLockHandle {
@@ -315,29 +312,6 @@ export const smsRepository = {
         eq(bookingTable.travel_date, targetDate),
         isNotNull(transactionTable.client_id),
       ));
-  },
-
-  /** True when the office has marked this booking fully paid on the departures checklist. */
-  async isBookingFullyPaid(bookingId: string): Promise<boolean> {
-    try {
-      const [row] = await db
-        .select({ fullyPaid: bookingDepartureChecks.fullyPaid })
-        .from(bookingDepartureChecks)
-        .where(eq(bookingDepartureChecks.bookingId, bookingId))
-        .limit(1);
-      return row?.fullyPaid === true;
-    } catch (err) {
-      // Table not migrated yet: treat as not paid so the sweep keeps working.
-      const e = err as { code?: string; cause?: { code?: string } } | null;
-      if (e?.code === "42P01" || e?.cause?.code === "42P01") {
-        if (!warnedMissingChecksTable) {
-          warnedMissingChecksTable = true;
-          console.warn("[sms] booking_departure_checks does not exist yet; treating bookings as not fully paid");
-        }
-        return false;
-      }
-      throw err;
-    }
   },
 
   /**

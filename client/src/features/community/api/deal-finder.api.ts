@@ -4,6 +4,7 @@ import { importCapturedPage, type ImportSupplier, type PageCaptureImportInput, t
 import { mapToIdsAt, type JsonMappingInput, type JsonMappingResult } from "@/features/json-mapper";
 import type { Airport } from "@/features/airport";
 import type { TourOperator } from "@/features/tour-operator";
+import { buildFeedQuery, MAX_SEARCH_LENGTH } from "../lib/community-feed";
 import type {
   CreateDealFinderInput,
   DealFinderAccount,
@@ -16,14 +17,11 @@ import type {
   DealFinderUpdateResult,
 } from "../types";
 
-/** The longest search the board sends (the search box stops there too). */
-export const MAX_SEARCH_LENGTH = 100;
+export { MAX_SEARCH_LENGTH };
 
 /** Query params with the empty ones left out ("all" is the server default for `owner`). */
 export function buildDealFinderListQuery(params: DealFinderListParams): Record<string, string | number> {
-  const query: Record<string, string | number> = { page: params.page, pageSize: params.pageSize };
-  if (params.search?.trim()) query.search = params.search.trim().slice(0, MAX_SEARCH_LENGTH);
-  if (params.destination?.trim()) query.destination = params.destination.trim();
+  const query = buildFeedQuery(params, params.page, params.pageSize);
   if (params.owner && params.owner !== "all") query.owner = params.owner;
   return query;
 }

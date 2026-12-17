@@ -19,7 +19,9 @@ let orgA: string;
 let shop1: string;
 let staff: string;
 
-const feed = (userId: string, owner: "all" | "mine") => dealFinderRepository.findFeedPaginated({ page: 1, pageSize: 50, owner }, userId);
+const feedDefaults = { when: "all" as const, sort: "new" as const, regions: [], dests: [], price: [], board: [], who: [], from: [] };
+const feedFilters = (owner: "all" | "mine", over: Record<string, unknown> = {}) => ({ page: 1, pageSize: 50, ...feedDefaults, owner, ...over });
+const feed = (userId: string, owner: "all" | "mine") => dealFinderRepository.findFeedPaginated(feedFilters(owner), userId);
 const ids = async (userId: string, owner: "all" | "mine") => (await feed(userId, owner)).rows.map((r) => r.id).sort();
 
 function agentScope(): Scope {
@@ -49,6 +51,7 @@ async function makeOwn(userId: string, over: Partial<typeof community_posts.$inf
 const columns = (over: Partial<DealFinderPostColumns> = {}): DealFinderPostColumns => ({
   title: "Own deal", subtitle: null, destination: null, country: null, hotel_name: null, tour_operator: null, departure_airport: null,
   board_basis: null, nights: null, travel_date: null, price: null, price_basis: null, currency: "GBP", deal_url: null, hashtags: [],
+  hook: null, caption: null, who_for: null, region: "other",
   images: [{ url: "/u", sourceUrl: "https://x/a.jpg" }], source_image_urls: [], form_values: { a: 1 }, ...over,
 });
 
@@ -98,9 +101,9 @@ describe("feed: all vs mine", () => {
   it("filters by search and destination, newest first, paginated", async () => {
     await makeOwn(me, { title: "Sunny Spain", destination: "Majorca" });
     await makeOwn(me, { title: "Greek Isles", destination: "Crete" });
-    expect((await dealFinderRepository.findFeedPaginated({ page: 1, pageSize: 50, owner: "mine", search: "sunny" }, me)).rows).toHaveLength(1);
-    expect((await dealFinderRepository.findFeedPaginated({ page: 1, pageSize: 50, owner: "mine", destination: "CRE" }, me)).rows[0].destination).toBe("Crete");
-    const page = await dealFinderRepository.findFeedPaginated({ page: 2, pageSize: 1, owner: "mine" }, me);
+    expect((await dealFinderRepository.findFeedPaginated(feedFilters("mine", { q: "sunny" }), me)).rows).toHaveLength(1);
+    expect((await dealFinderRepository.findFeedPaginated(feedFilters("mine", { destination: "CRE" }), me)).rows[0].destination).toBe("Crete");
+    const page = await dealFinderRepository.findFeedPaginated(feedFilters("mine", { page: 2, pageSize: 1 }), me);
     expect(page.total).toBe(2);
     expect(page.rows).toHaveLength(1);
   });
@@ -109,7 +112,7 @@ describe("feed: all vs mine", () => {
 describe("the staff /community-posts feed includes deal-finder rows", () => {
   it("shows an active deal-finder deal to agency staff and hides it once hidden or withdrawn", async () => {
     const own = await makeOwn(me, { title: "From a deal finder" });
-    const staffIds = async () => (await communityPostRepository.findVisiblePaginated({ page: 1, pageSize: 50, added: "all" }, agentScope())).rows.map((r) => r.id);
+    const staffIds = async () => (await communityPostRepository.findVisiblePaginated({ page: 1, pageSize: 50, ...feedDefaults, added: "all" }, agentScope())).rows.map((r) => r.id);
     expect(await staffIds()).toEqual([own.id]);
     await db.update(community_posts).set({ status: "hidden" }).where(eq(community_posts.id, own.id));
     expect(await staffIds()).toEqual([]);

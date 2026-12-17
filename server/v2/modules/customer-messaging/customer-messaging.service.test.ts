@@ -175,11 +175,11 @@ describe("dispatchCustomerMessage: channel choice and no fallback", () => {
     orgWith({ messaging: { autoChannel: "sms" } });
     const dedupeSince = new Date("2026-11-24T00:00:00Z");
     await customerMessagingService.dispatchCustomerMessage(
-      input({ purpose: "balance_reminder", context: { bookingId: "bk1", triggerDaysBefore: 14, dedupeSince }, triggerSource: "cron.days_before_departure.14" }),
+      input({ purpose: "departure_reminder", context: { bookingId: "bk1", triggerDaysBefore: 14, dedupeSince }, triggerSource: "cron.days_before_departure.14" }),
     );
     expect(sms).toHaveBeenCalledWith({
       clientId: "c1", autoTrigger: "days_before_departure", triggerSource: "cron.days_before_departure.14",
-      dedupeSince, triggerDaysBefore: 14, bookingId: "bk1", purpose: "balance_reminder",
+      dedupeSince, triggerDaysBefore: 14, bookingId: "bk1", purpose: "departure_reminder",
     });
   });
 });
@@ -274,14 +274,14 @@ describe("fireAutoTrigger (booking created, PIN set, departure sweep)", () => {
     expect(wa).toHaveBeenCalledWith(expect.objectContaining({ purpose: "portal_ready", triggerSource: "on_pin_set" }));
   });
 
-  it("the departure sweep dispatches both reminder types with its context, and adds up the counts", async () => {
+  it("the departure sweep dispatches only the departure reminder (the old balance reminder is gone), with its context", async () => {
     const dedupeSince = new Date("2026-11-24T00:00:00Z");
-    wa.mockResolvedValueOnce({ status: "sent", templateName: "a", providerMessageId: null }).mockResolvedValueOnce({ status: "skipped", reason: "no_template" });
+    wa.mockResolvedValueOnce({ status: "sent", templateName: "a", providerMessageId: null });
     const out = await customerMessagingService.fireAutoTrigger({
       clientId: "c1", autoTrigger: "days_before_departure", bookingId: "bk1", triggerDaysBefore: 7, dedupeSince, triggerSource: "cron.days_before_departure.7",
     });
-    expect(out).toEqual({ sent: 1, skipped: 1, failed: 0 });
-    expect(wa.mock.calls.map((c) => c[0].purpose)).toEqual(["balance_reminder", "departure_reminder"]);
+    expect(out).toEqual({ sent: 1, skipped: 0, failed: 0 });
+    expect(wa.mock.calls.map((c) => c[0].purpose)).toEqual(["departure_reminder"]);
     expect(wa.mock.calls[0][0].context).toEqual({ bookingId: "bk1", triggerDaysBefore: 7, dedupeSince });
   });
 
@@ -389,21 +389,21 @@ describe("the on/off switch of a message type", () => {
 
   it("changes only the agency's own rows that belong to the type", async () => {
     vi.mocked(repo.listSwitchRows).mockResolvedValue([
-      row({ id: "bal", autoTrigger: "days_before_departure", category: "balance_due", active: false }),
-      row({ id: "dep", autoTrigger: "days_before_departure", category: "custom" }),
+      row({ id: "bal", autoTrigger: "days_before_departure", category: "custom", active: false }),
+      row({ id: "old", autoTrigger: "days_before_departure", category: "balance_due" }),
       row({ id: "book" }),
     ]);
     vi.mocked(repo.setSwitchActive).mockResolvedValue(1);
-    expect(await customerMessagingService.setSwitch("o1", "balance_reminder", true)).toEqual({ purpose: "balance_reminder", active: true, rows: 1 });
+    expect(await customerMessagingService.setSwitch("o1", "departure_reminder", true)).toEqual({ purpose: "departure_reminder", active: true, rows: 1 });
     expect(repo.listSwitchRows).toHaveBeenCalledWith("o1");
     expect(repo.setSwitchActive).toHaveBeenCalledWith("o1", ["bal"], true);
   });
 
   it("keeps an existing Messages-page rule in step (so an off here also stops WhatsApp)", async () => {
-    const bal = row({ id: "bal", autoTrigger: "days_before_departure", category: "balance_due" });
+    const bal = row({ id: "bal", autoTrigger: "days_before_departure", category: "custom" });
     vi.mocked(repo.listSwitchRows).mockResolvedValue([bal]);
     vi.mocked(repo.setSwitchActive).mockResolvedValue(1);
-    await customerMessagingService.setSwitch("o1", "balance_reminder", false, "u1");
+    await customerMessagingService.setSwitch("o1", "departure_reminder", false, "u1");
     expect(autoMessagesGate.syncRulesFromSmsRows).toHaveBeenCalledWith({ orgId: "o1", userId: "u1", touched: [bal], activeChanged: true });
   });
 

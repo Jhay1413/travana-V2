@@ -1,21 +1,17 @@
-import { Link, useLocation, useSearch } from "wouter";
+import { Link, useSearch } from "wouter";
 import { ChevronRight } from "lucide-react";
 import { useCurrentOrganization } from "@/features/organization/api/use-organization-queries";
 import { useRole } from "@/hooks/use-role";
 import { useDepartureFacets } from "../api/use-departures";
 import { londonLongDate } from "../lib/day-labels";
-import { branchFromSearch, breadcrumbRoot, tabCounts, tabFromPath, tabPath } from "../lib/tabs";
+import { branchFromSearch, breadcrumbRoot } from "../lib/tabs";
 import { useCheckHandler } from "../state/use-check-handler";
 import { useResyncPagesOnce } from "../state/use-list-paging";
-import { BalancesList } from "./balances/balances-list";
-import { DeparturesTabs } from "./departures-tabs";
 import { ListError } from "./shared/list-bits";
 import { TicketsList } from "./tickets/tickets-list";
 
-/** /agency/departures and /agency/departures/balances: the full lists behind the dashboard card. */
+/** /agency/departures: the Tickets list behind the dashboard card (balances moved to /agency/balances). */
 export function DeparturesPage() {
-  const [path, navigate] = useLocation();
-  const tab = tabFromPath(path);
   const { orgRole } = useRole();
   const { data: org } = useCurrentOrganization();
   // The dashboard's "Open balances list" carries the shop picked in its header as ?branchId=<id>.
@@ -38,12 +34,12 @@ export function DeparturesPage() {
           </Link>
           <ChevronRight className="h-3.5 w-3.5" aria-hidden />
           <span aria-current="page" className="font-semibold text-foreground">
-            Departures and balances
+            Departures
           </span>
         </nav>
         <div>
           <h1 className="text-[22px] font-semibold leading-tight xl:text-2xl" data-testid="text-departures-title">
-            Departures and balances
+            Departures
           </h1>
           <p className="mt-1 text-[13px] text-social-muted xl:text-[14px]" data-testid="text-departures-subline">
             {subline}
@@ -51,16 +47,8 @@ export function DeparturesPage() {
         </div>
       </div>
 
-      <DeparturesTabs tab={tab} counts={facets ? tabCounts(facets) : null} onChange={(t) => navigate(`${tabPath(t)}${branchId ? `?branchId=${branchId}` : ""}`)} />
-
-      <div id="departures-panel" role="tabpanel" aria-labelledby={`departures-tab-${tab}`}>
-        {facetsError && !facets ? (
-          <ListError error={error} />
-        ) : tab === "tickets" ? (
-          <TicketsList branchId={branchId} facets={facets} onCheck={onCheck} />
-        ) : (
-          <BalancesList branchId={branchId} facets={facets} onCheck={onCheck} />
-        )}
+      <div id="departures-panel">
+        {facetsError && !facets ? <ListError error={error} /> : <TicketsList branchId={branchId} facets={facets} onCheck={onCheck} />}
       </div>
     </div>
   );

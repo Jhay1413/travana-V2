@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { CommunityPost, CommunityPostImage } from "@shared/schema";
+import { communityRegionFor } from "@shared/community/community-region";
 import { AppError } from "../../utils/error-handler";
 import { isUniqueViolation } from "../../utils/pg-errors";
 import { communityPostIngestRepository as repo } from "./community-post-ingest.repository";
@@ -48,6 +49,9 @@ export function hasContentChanged(existing: CommunityPost, next: CommunityPostWr
     existing.price_basis !== next.price_basis ||
     existing.currency !== next.currency ||
     existing.deal_url !== next.deal_url ||
+    existing.hook !== next.hook ||
+    existing.caption !== next.caption ||
+    existing.who_for !== next.who_for ||
     existing.hashtags.join(SEP) !== next.hashtags.join(SEP) ||
     existing.source_image_urls.join(SEP) !== next.source_image_urls.join(SEP)
   );
@@ -83,6 +87,11 @@ function toColumns(input: CommunityPostInput, images: CommunityPostImage[], raw:
     currency: input.currency,
     deal_url: input.dealUrl,
     hashtags: input.hashtags,
+    hook: input.hook,
+    caption: input.caption,
+    who_for: input.whoFor,
+    // The tile is derived on every write (not part of the change check: it follows the country and holiday type).
+    region: communityRegionFor(input.country, input.holidayType),
     images,
     source_image_urls: input.images,
     source_updated_at: input.sourceUpdatedAt,

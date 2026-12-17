@@ -1,10 +1,8 @@
 import { useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
-import { useSetDepartureCheck } from "@/features/departures";
 import { requestErrorMessage } from "@/lib/request-error";
-import { dailyBriefKeys, useDailyBrief, useTickMeetingPoint } from "../api/use-daily-brief";
+import { useDailyBrief, useTickMeetingPoint } from "../api/use-daily-brief";
 import { useClock } from "../state/use-clock";
-import type { BriefDay, BriefPaymentRow, BriefScopeKey } from "../types";
+import type { BriefDay, BriefScopeKey } from "../types";
 import { AgentsTable } from "./agents-table";
 import { BriefHero } from "./brief-hero";
 import { CountCards } from "./count-cards";
@@ -19,15 +17,12 @@ export function DailyBriefPage() {
   const [day, setDay] = useState<BriefDay>("today");
   const [scope, setScope] = useState<BriefScopeKey>("agency");
   const now = useClock();
-  const queryClient = useQueryClient();
   const brief = useDailyBrief(day, scope);
   // Ticks shown at once while their request is on its way, so the checkbox follows the click.
   const [pendingTicks, setPendingTicks] = useState<Record<string, boolean>>({});
   const tick = useTickMeetingPoint((pointKey) =>
     setPendingTicks((p) => Object.fromEntries(Object.entries(p).filter(([key]) => key !== pointKey))),
   );
-  const setCheck = useSetDepartureCheck();
-  const [pendingPaid, setPendingPaid] = useState<string | null>(null);
 
   const data = brief.data;
 
@@ -49,19 +44,6 @@ export function DailyBriefPage() {
     }
     return <div className="py-16 text-center text-[14px] text-[#4B5563]" data-testid="brief-loading">Loading your Daily Brief...</div>;
   }
-
-  const markPaid = (row: BriefPaymentRow) => {
-    setPendingPaid(row.bookingId);
-    setCheck.mutate(
-      { bookingId: row.bookingId, key: "fullyPaid", value: true, clientName: row.clientName },
-      {
-        onSettled: () => {
-          setPendingPaid(null);
-          void queryClient.invalidateQueries({ queryKey: dailyBriefKeys.all });
-        },
-      },
-    );
-  };
 
   return (
     <div className="mx-auto w-full max-w-[1280px] space-y-5 pb-10" data-testid="daily-brief-page">
@@ -94,7 +76,7 @@ export function DailyBriefPage() {
 
       <div className="grid gap-5 xl:grid-cols-2">
         <DeparturesCard days={data.departures} />
-        <PaymentsCard payments={data.payments} todayYmd={londonDayKey(now)} pendingBookingId={pendingPaid} onPaid={markPaid} />
+        <PaymentsCard payments={data.payments} todayYmd={londonDayKey(now)} />
       </div>
     </div>
   );

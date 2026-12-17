@@ -2,7 +2,12 @@ import { describe, expect, it } from "vitest";
 import type { AutoMessageItem } from "../types";
 import {
   SEND_AS_KEYS,
+  STAFF_DEFAULT_WORDING,
+  STAFF_SENT_KEYS,
+  STAFF_WHEN_TEXT,
   TEST_SEND_KEYS,
+  isStaffSentKey,
+  splitItems,
   hasTestSend,
   showsSendAs,
   channelCarrierKey,
@@ -25,8 +30,8 @@ import {
 
 function item(patch: Partial<AutoMessageItem> = {}): AutoMessageItem {
   return {
-    key: "balance_reminder",
-    name: "Balance reminder",
+    key: "departure_reminder",
+    name: "Departure reminder",
     timing: { kind: "days_before", days: 14, anchor: "departure" },
     channel: "whatsapp",
     template: { name: "balance_due", channelId: "c1", language: "en", status: "approved" },
@@ -104,18 +109,18 @@ describe("switchView", () => {
 describe("send as and test send keys", () => {
   it("shows Send as only where the server reads it", () => {
     expect(SEND_AS_KEYS).toEqual(["quote_follow_up", "welcome_home"]);
-    for (const key of ["booking_confirmation", "portal_ready", "balance_reminder", "departure_reminder", "portal_sign_in", "birthday", "out_of_hours"] as const) {
+    for (const key of ["booking_confirmation", "portal_ready", "departure_reminder", "portal_sign_in", "birthday", "out_of_hours"] as const) {
       expect(showsSendAs(key)).toBe(false);
     }
     expect(showsSendAs("welcome_home")).toBe(true);
   });
 
   it("shows the test button only for messages the server can test", () => {
-    expect(TEST_SEND_KEYS).toEqual(["booking_confirmation", "portal_ready", "balance_reminder", "departure_reminder"]);
+    expect(TEST_SEND_KEYS).toEqual(["booking_confirmation", "portal_ready", "departure_reminder"]);
     for (const key of ["portal_sign_in", "quote_follow_up", "welcome_home", "birthday", "out_of_hours"] as const) {
       expect(hasTestSend(key)).toBe(false);
     }
-    expect(hasTestSend("balance_reminder")).toBe(true);
+    expect(hasTestSend("departure_reminder")).toBe(true);
   });
 });
 
@@ -128,12 +133,12 @@ describe("thisMonthText", () => {
 
 describe("daysProblem", () => {
   it("accepts whole numbers in range only", () => {
-    expect(daysProblem("balance_reminder", "14")).toBeNull();
-    expect(daysProblem("balance_reminder", "366")).toBe("Enter a number of days from 0 to 365");
+    expect(daysProblem("departure_reminder", "14")).toBeNull();
+    expect(daysProblem("departure_reminder", "366")).toBe("Enter a number of days from 0 to 365");
     expect(daysProblem("quote_follow_up", "0")).toBe("Enter a number of days from 1 to 30");
     expect(daysProblem("welcome_home", "0")).toBeNull();
-    expect(daysProblem("balance_reminder", "2.5")).not.toBeNull();
-    expect(daysProblem("balance_reminder", "")).not.toBeNull();
+    expect(daysProblem("departure_reminder", "2.5")).not.toBeNull();
+    expect(daysProblem("departure_reminder", "")).not.toBeNull();
   });
 });
 
@@ -259,7 +264,50 @@ describe("coming up", () => {
 describe("channelCarrierKey", () => {
   it("picks the first message the server can update", () => {
     const unavailable = item({ key: "birthday", canSwitchOn: false });
-    expect(channelCarrierKey([unavailable, item()], "whatsapp")).toBe("balance_reminder");
+    expect(channelCarrierKey([unavailable, item()], "whatsapp")).toBe("departure_reminder");
     expect(channelCarrierKey([unavailable], "whatsapp")).toBeNull();
+  });
+});
+
+describe("staff-sent balance reminders", () => {
+  // The server's key union may not list these yet, so the items are built through a cast of the key.
+  const staff = (key: string): AutoMessageItem => item({ key: key as AutoMessageItem["key"], name: key });
+
+  it("knows the four keys and nothing else", () => {
+    expect(STAFF_SENT_KEYS).toEqual(["balance_chase_1", "balance_chase_2", "balance_chase_final", "balance_new_date"]);
+    expect(isStaffSentKey("balance_chase_final")).toBe(true);
+    expect(isStaffSentKey("departure_reminder")).toBe(false);
+  });
+
+  it("splits them from the automatic messages, in the fixed order", () => {
+    const items = [staff("balance_new_date"), item(), staff("balance_chase_1")];
+    const { automatic, staffSent } = splitItems(items);
+    expect(automatic.map((i) => i.key)).toEqual(["departure_reminder"]);
+    expect(staffSent.map((i) => i.key)).toEqual(["balance_chase_1", "balance_new_date"]);
+  });
+
+  it("edits both the template and the text, with no days field and no test send", () => {
+    const s = staff("balance_chase_2");
+    expect(editorFields(s, "sms")).toEqual({ days: false, chips: true, textarea: true });
+    expect(editorFields(s, "whatsapp")).toEqual({ days: false, chips: true, textarea: true });
+    expect(hasTestSend(s.key)).toBe(false);
+  });
+
+  it("allows a blank text (the built-in wording is used) but still checks what is written", () => {
+    const s = staff("balance_chase_1");
+    const fields = editorFields(s, "whatsapp");
+    const blank = { ...draftFromItem(s), smsBody: "" };
+    expect(draftProblems(s, blank, fields).message).toBeNull();
+    expect(draftProblems(s, { ...blank, smsBody: "café \u{1F600}" }, fields).message).not.toBeNull();
+    // An ordinary message still needs its text.
+    const plain = item();
+    expect(draftProblems(plain, { ...draftFromItem(plain), smsBody: "" }, { days: false, chips: false, textarea: true }).message).toBe("Write the message first");
+  });
+
+  it("has built-in wording and a timing line for each key", () => {
+    for (const key of STAFF_SENT_KEYS) {
+      expect(STAFF_DEFAULT_WORDING[key]).toContain("{Amount still to pay}");
+      expect(STAFF_WHEN_TEXT[key]).toBeTruthy();
+    }
   });
 });

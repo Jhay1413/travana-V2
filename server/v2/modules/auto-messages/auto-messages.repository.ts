@@ -4,7 +4,6 @@ import {
   autoMessageRules,
   autoMessageSends,
   booking as bookingTable,
-  bookingDepartureChecks,
   branches,
   clientTable,
   customerMessageLog,
@@ -76,7 +75,7 @@ export interface UpcomingBookingRow {
 }
 
 const SMS_TRIGGERS = ["on_booking_create", "on_pin_set", "days_before_departure"] as const;
-const REMINDER_PURPOSES = ["balance_reminder", "departure_reminder"] as const;
+const REMINDER_PURPOSES = ["departure_reminder"] as const;
 
 export const autoMessagesRepository = {
   // ── rules ──
@@ -208,7 +207,7 @@ export const autoMessagesRepository = {
         select distinct l.org_id, l.purpose, 'booking', ${bookingId}::text, 'once'
         from customer_message_log l
         join auto_message_rules r on r.org_id = l.org_id and r.purpose = l.purpose and r.enabled = true and r.days_offset is not null
-        where l.status = 'sent' and l.purpose in ('balance_reminder', 'departure_reminder')
+        where l.status = 'sent' and l.purpose = 'departure_reminder'
           and l.dedupe_key = l.purpose || ':' || ${bookingId}::text and l.created_at >= ${since}
         on conflict do nothing`);
     });
@@ -296,10 +295,10 @@ export const autoMessagesRepository = {
 
   /**
    * Bookings departing between two dates (inclusive) whose client would actually receive this reminder: this
-   * agency's, live, not opted out, with a phone, not handled by a homeworker, not already reminded (ledger) and,
-   * for balance reminders, not fully paid. Soonest first.
+   * agency's, live, not opted out, with a phone, not handled by a homeworker and not already reminded (ledger).
+   * Soonest first. (The old automatic Balance reminder is gone, so the paid rule is no longer read here.)
    */
-  async listUpcomingReminderBookings(input: { orgId: string; purpose: "balance_reminder" | "departure_reminder"; fromDate: string; toDate: string; limit: number }): Promise<UpcomingBookingRow[]> {
+  async listUpcomingReminderBookings(input: { orgId: string; purpose: "departure_reminder"; fromDate: string; toDate: string; limit: number }): Promise<UpcomingBookingRow[]> {
     const { orgId } = input;
     const base = [
       eq(clientTable.orgId, orgId),
@@ -355,14 +354,6 @@ export const autoMessagesRepository = {
           ),
       ),
     );
-    const notFullyPaid = not(
-      exists(
-        db
-          .select({ x: sql`1` })
-          .from(bookingDepartureChecks)
-          .where(and(eq(bookingDepartureChecks.bookingId, bookingTable.id), eq(bookingDepartureChecks.fullyPaid, true))),
-      ),
-    );
     const run = (extra: ReturnType<typeof not>[]): Promise<UpcomingBookingRow[]> =>
       db
         .select({
@@ -378,11 +369,10 @@ export const autoMessagesRepository = {
         .where(and(...base, ...extra))
         .orderBy(asc(bookingTable.travel_date), asc(bookingTable.id))
         .limit(input.limit);
-    const extras = input.purpose === "balance_reminder" ? [notReminded, notFullyPaid] : [notReminded];
     try {
-      return await run(extras);
+      return await run([notReminded]);
     } catch (err) {
-      // The ledger or the departures checklist is not in the database yet: nothing is excluded by it.
+      // The ledger is not in the database yet: nothing is excluded by it.
       if (!isUndefinedTable(err)) throw err;
       return run([]);
     }

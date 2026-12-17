@@ -133,7 +133,7 @@ export const SEND_AS_KEYS: readonly AutoMessageKey[] = ["quote_follow_up", "welc
  * Messages the server can send a test of: the four built-in ones that use a purpose. The sign-in link, the three
  * scheduled messages and the out-of-hours reply register no test, so the server would answer "not available".
  */
-export const TEST_SEND_KEYS: readonly AutoMessageKey[] = ["booking_confirmation", "portal_ready", "balance_reminder", "departure_reminder"];
+export const TEST_SEND_KEYS: readonly AutoMessageKey[] = ["booking_confirmation", "portal_ready", "departure_reminder"];
 
 export const showsSendAs = (key: AutoMessageKey): boolean => SEND_AS_KEYS.includes(key);
 export const hasTestSend = (key: AutoMessageKey): boolean => TEST_SEND_KEYS.includes(key);
@@ -207,6 +207,8 @@ export interface EditorFields {
 }
 
 export function editorFields(item: AutoMessageItem, channel: "whatsapp" | "sms"): EditorFields {
+  // Staff-sent balance reminders try WhatsApp first and a text second, so both the template and the text apply.
+  if (isStaffSentKey(item.key)) return { days: false, chips: true, textarea: true };
   const signIn = item.key === "portal_sign_in";
   const textOnly = item.key === "out_of_hours";
   return {
@@ -230,9 +232,52 @@ export interface DraftProblems {
 }
 
 export function draftProblems(item: AutoMessageItem, draft: AutoDraft, fields: EditorFields): DraftProblems {
+  // A blank text on a staff-sent reminder is fine: the built-in wording is used instead.
+  const blankOk = isStaffSentKey(item.key) && draft.smsBody.trim() === "";
   return {
     days: fields.days ? daysProblem(item.key, draft.days) : null,
-    message: fields.textarea ? smsBodyProblem(draft.smsBody) : null,
+    message: fields.textarea && !blankOk ? smsBodyProblem(draft.smsBody) : null,
+  };
+}
+
+// ── staff-sent balance reminders ──
+
+/** The four reminders staff send by hand from Balances. They have no timing and no on/off switch. */
+export const STAFF_SENT_KEYS: readonly string[] = ["balance_chase_1", "balance_chase_2", "balance_chase_final", "balance_new_date"];
+
+export const STAFF_GROUP_TITLE = "Balance reminders (sent by staff)";
+export const STAFF_GROUP_NOTE = "Sent only when your team presses a button on Balances. They have no timing and no on/off switch.";
+export const STAFF_MERGE_HINT =
+  "You can use {First name}, {Agency name}, {Amount still to pay}, {Balance due date}, {Departure date}, {Destination}, {Booking reference} and {Shop phone}.";
+
+/** What goes out when the text is left blank. */
+export const STAFF_DEFAULT_WORDING: Record<string, string> = {
+  balance_chase_1:
+    "Hi {First name}, a friendly reminder from {Agency name}: the balance of {Amount still to pay} for your {Destination} holiday (ref {Booking reference}) is due on {Balance due date}. Please call us on {Shop phone} to pay. Thank you.",
+  balance_chase_2:
+    "Hi {First name}, we haven't yet received the balance of {Amount still to pay} for your {Destination} holiday (ref {Booking reference}), due {Balance due date}. Please call {Shop phone} so your booking stays secure.",
+  balance_chase_final:
+    "Hi {First name}, this is our final reminder: {Amount still to pay} is still owed for your {Destination} holiday departing {Departure date} (ref {Booking reference}). Please call {Shop phone} today.",
+  balance_new_date:
+    "Hi {First name}, as agreed, the balance of {Amount still to pay} for your {Destination} holiday (ref {Booking reference}) is now due on {Balance due date}. Any questions, call {Shop phone}.",
+};
+
+export const STAFF_WHEN_TEXT: Record<string, string> = {
+  balance_chase_1: "When staff press Send 1st reminder",
+  balance_chase_2: "When staff press Send 2nd reminder",
+  balance_chase_final: "When staff press Send final reminder",
+  balance_new_date: "When a due date is moved and Let the client know is ticked",
+};
+
+export function isStaffSentKey(key: string): boolean {
+  return STAFF_SENT_KEYS.includes(key);
+}
+
+/** The automatic messages (with switches) and the staff-sent balance reminders, from the one list the server sends. */
+export function splitItems(items: AutoMessageItem[]): { automatic: AutoMessageItem[]; staffSent: AutoMessageItem[] } {
+  return {
+    automatic: items.filter((i) => !isStaffSentKey(i.key)),
+    staffSent: STAFF_SENT_KEYS.flatMap((k) => items.filter((i) => i.key === k)),
   };
 }
 

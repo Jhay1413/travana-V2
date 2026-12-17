@@ -19,7 +19,7 @@ import { BOOKING_DOC_SECTIONS, SECTION_LABEL } from "@shared/booking-documents";
 import { passportGapsForTrip } from "@shared/passenger-rules";
 import { AppError } from "../../utils/error-handler";
 import { ukDateString } from "../../utils/london-dates";
-import { daysUntil, finalBalanceDate, isBalanceDue } from "../departures/departures.math";
+import { daysUntil, isDueOn } from "../departures/departures.math";
 import type {
   BookingFacts,
   BookingFileFact,
@@ -389,9 +389,11 @@ export function daysToGo(travelDate: string, today: string): number | null {
   return left > 0 ? left : null;
 }
 
-export function moneyLine(state: ChecksState, travelDate: string, weeks: number | null, today: string): BookingMoneyLine {
-  if (state.fullyPaid) return { state: "paid" };
-  return { state: "balanceDue", date: finalBalanceDate(travelDate, weeks), dueNow: isBalanceDue(travelDate, weeks, today) };
+/** Paid = the shared paid-in-full rule (derived from payments, see balances.sql); the due date is the one in force. */
+export function moneyLine(paidInFull: boolean, owing: boolean, travelDate: string, effectiveDue: string, today: string): BookingMoneyLine {
+  if (paidInFull) return { state: "paid" };
+  // A booking with no price is never owing, so never due (Balances shows it as "No price set").
+  return { state: "balanceDue", date: effectiveDue, dueNow: owing && isDueOn(travelDate, effectiveDue, today), noPrice: !owing };
 }
 
 function sourceOf(done: boolean, auto: boolean): "derived" | "manual" | null {
@@ -572,7 +574,7 @@ export function buildCard(input: CardInput): BookingChecklistCard {
     passengerCount: onBooking.length,
     partySize: facts.adult + facts.child + facts.infant,
     passengersExplicit: input.explicit,
-    money: moneyLine(state, facts.travelDate, facts.balanceDueWeeks, today),
+    money: moneyLine(facts.paidInFull, facts.owing, facts.travelDate, facts.effectiveDue, today),
     status: statusOf(state, returnDate, today),
     daysToGo: daysToGo(facts.travelDate, today),
     doneCount: steps.filter((s) => s.done).length,

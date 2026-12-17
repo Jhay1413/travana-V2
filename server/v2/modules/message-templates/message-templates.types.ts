@@ -47,6 +47,6 @@ export type SettingSlot =
   | { kind: "quote" }
   | { kind: "update" }
   | { kind: "pinReset" }
-  | { kind: "purpose"; purpose: "booking_confirmation" | "portal_ready" | "balance_reminder" | "departure_reminder" }
+  | { kind: "purpose"; purpose: "booking_confirmation" | "portal_ready" | "departure_reminder" }
   /** A scheduled automatic message (quote follow-up, welcome home, birthday) that names its template on its rule. */
   | { kind: "rule"; ruleId: string; purpose: ScheduledKey };

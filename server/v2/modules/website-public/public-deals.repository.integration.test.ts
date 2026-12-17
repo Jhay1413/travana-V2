@@ -1,11 +1,11 @@
 // Needs a live Postgres: run with `npm run test:integration`. Written, not run by `npm test`.
-import { describe, it, expect, beforeEach } from "vitest";
-import { sql } from "drizzle-orm";
+import { describe, it, expect, beforeEach, afterAll } from "vitest";
+import { eq, sql } from "drizzle-orm";
 import { db } from "../../config/database";
-import { community_posts, travel_deal } from "@shared/schema";
+import { community_posts, package_type, travel_deal } from "@shared/schema";
 import { publicDealsRepository as v2Repo } from "./public-deals.repository";
 import { publicDealsRepository as v1Repo } from "../../../repositories/public-deals.repository";
-import { truncateAll, makeOrg, makeUser, makeTransaction, makeQuote, makePackageType } from "../../test/factories";
+import { truncateAll, makeOrg, makeUser, makeTransaction, makeQuote, ensurePackageType } from "../../test/factories";
 
 // The public website lists free (social) quotes with no org filter. A quote made from a Community Post belongs to one
 // agency's social board and must never appear there, in either public-deals repository (the v1 server/routes path and
@@ -22,10 +22,20 @@ async function freeQuote(title: string) {
   return makeQuote({ transaction_id: txn.id, title, isFreeQuote: true, is_active: true, travel_date: "2099-06-01", holiday_type_id: packageTypeId, sales_price: "500.00" });
 }
 
+let createdPackageType = false;
+
+// Reuse the "Package Holiday" row (the catalogue table is shared and not truncated); remove it afterwards only if this file made it.
+afterAll(async () => {
+  await truncateAll();
+  if (createdPackageType) await db.delete(package_type).where(eq(package_type.id, packageTypeId));
+});
+
 beforeEach(async () => {
   await truncateAll();
   await db.execute(sql`TRUNCATE TABLE "community_posts" CASCADE`);
-  packageTypeId = (await makePackageType({ name: "Package Holiday" })).id;
+  const type = await ensurePackageType("Package Holiday");
+  packageTypeId = type.id;
+  createdPackageType = createdPackageType || type.created;
   const normal = await freeQuote("Normal social quote");
   const community = await freeQuote("Community copy");
   normalQuoteId = normal.id;

@@ -386,9 +386,21 @@ export interface QuoteRHFFormProps {
    * Defaults to "quote", the form every staff screen uses.
    */
   variant?: QuoteFormVariant;
+  /**
+   * Deal-finder variant only: the Community post's hook, caption and who it's for. They are a Community post's own
+   * fields (not a quote's), so the dialog owns them and the form just renders the "Community card" section.
+   */
+  communityCard?: { value: CommunityCardValue; onChange: (next: CommunityCardValue) => void };
 }
 
 export type QuoteFormVariant = "quote" | "deal-finder";
+
+/** The deal finder form's "Community card" section values. `whoFor` is "" or one of COMMUNITY_WHO_FOR_OPTIONS. */
+export interface CommunityCardValue {
+  hook: string;
+  caption: string;
+  whoFor: string;
+}
 
 export interface QuoteEditDialogProps {
   quoteId: string;

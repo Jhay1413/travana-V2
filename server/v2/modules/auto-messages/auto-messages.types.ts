@@ -59,6 +59,12 @@ export interface AutoMessageDefinition {
   days: DaysRange | null;
   /** False = a placeholder: listed (off) but it cannot be switched on yet. */
   available: boolean;
+  /**
+   * Sent by a staff member pressing a button (the Balances reminders), never automatically: no on/off switch (it counts as
+   * always on) and its wording lives on the rule (template + text). A template is optional: without one a reminder still
+   * goes as plain text inside the 24-hour window, and otherwise as a wa.me hand-over.
+   */
+  staffSent?: boolean;
   /** Present for messages that only go out from a scheduled sweep: false means the sweep is not running, so the message is "Paused". */
   isSchedulerEnabled?: () => boolean;
   /** Extra readiness rule beyond connection/template/SMS (e.g. "no_opening_hours"). Return a reason to block, or null. Must not throw. */

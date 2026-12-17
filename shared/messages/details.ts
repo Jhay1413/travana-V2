@@ -4,7 +4,7 @@ import type { MessageDetailKey } from "./message-centre.contract";
 export const DETAIL_KEYS: readonly MessageDetailKey[] = [
   "first_name", "destination", "departure_date", "quote_valid_until", "days_to_go",
   "agent_name", "agency_name", "shop_phone", "quote_link", "portal_link",
-  "sign_in_link", "booking_reference",
+  "sign_in_link", "booking_reference", "balance_amount", "balance_due_date",
 ];
 
 /** Plain-words label shown to staff (`{First name}`); never the internal key. */
@@ -21,6 +21,8 @@ export const DETAIL_LABELS: Record<MessageDetailKey, string> = {
   portal_link: "Customer Hub link",
   sign_in_link: "Sign-in link",
   booking_reference: "Booking reference",
+  balance_amount: "Amount still to pay",
+  balance_due_date: "Balance due date",
 };
 
 /** Example values for previews and for the examples Meta needs when a template is submitted. */
@@ -37,6 +39,8 @@ export const SAMPLE_VALUES: Record<MessageDetailKey, string> = {
   portal_link: "https://example.com/hub",
   sign_in_link: "https://example.com/hub/sign-in",
   booking_reference: "HAY-1234567",
+  balance_amount: "£850",
+  balance_due_date: "14 March 2027",
 };
 
 export const isMessageDetailKey = (value: string): value is MessageDetailKey =>

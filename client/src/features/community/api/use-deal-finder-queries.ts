@@ -1,4 +1,4 @@
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { DEAL_FINDER_ENDPOINTS } from "@/api/endpoints";
 import { airportKeys, type Airport } from "@/features/airport";
 import { supplierScraperKeys } from "@/features/supplier-scraper";
@@ -35,6 +35,7 @@ export function useDealFinderPostsInfinite(filter: DealFinderFilter) {
     getNextPageParam: (last) => (last.page * last.pageSize < last.total ? last.page + 1 : undefined),
     initialPageParam: 1 as number,
     refetchOnMount: "always",
+    placeholderData: keepPreviousData,
   });
 }
 

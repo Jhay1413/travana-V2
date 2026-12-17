@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { balancesQueryParams, normalizeQuery, pageAfterRefetch, PAGE_SIZE, SEARCH_MAX_LENGTH, shouldResyncPage, ticketsQueryParams } from "./list-params";
+import { normalizeQuery, pageAfterRefetch, PAGE_SIZE, SEARCH_MAX_LENGTH, shouldResyncPage, ticketsQueryParams } from "./list-params";
 
 describe("ticketsQueryParams", () => {
   it("sends show, page and page size; no search, operator or shop when they are empty / all", () => {
@@ -15,15 +15,6 @@ describe("ticketsQueryParams", () => {
   it("never sends a search longer than the server accepts", () => {
     const sent = ticketsQueryParams({ show: "all", q: "x".repeat(300), operator: "all", page: 1 }).q;
     expect(String(sent)).toHaveLength(SEARCH_MAX_LENGTH);
-  });
-});
-
-describe("balancesQueryParams", () => {
-  it("uses supplier instead of operator", () => {
-    expect(balancesQueryParams({ show: "unpaid", q: "", supplier: "Jet2", page: 2 })).toEqual({
-      show: "unpaid", page: 2, pageSize: PAGE_SIZE, supplier: "Jet2",
-    });
-    expect(balancesQueryParams({ show: "paid", q: "", supplier: "all", page: 1 })).not.toHaveProperty("supplier");
   });
 });
 

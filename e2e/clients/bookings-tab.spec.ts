@@ -9,6 +9,7 @@
  * with API calls that fail before anything is stored. No message of any kind is sent (see bookings-tab-safety.spec.ts).
  */
 import type { Page } from "@playwright/test";
+import { setLegacyPaid } from "../helpers/balances";
 import type { ChecklistStepActionBody } from "../../shared/booking-checklist";
 import { apiCreateClient, dataOf, signIn } from "../helpers/deals";
 import {
@@ -91,10 +92,10 @@ test.describe("client page: Bookings tab", () => {
     await page.getByTestId(`booking-toggle-${w.trip.id}`).click();
     await expect(card).toHaveAttribute("data-open", "true");
 
-    // Fully paid (ticked by the owner on Departures) turns the line into "Paid".
+    // Paid in full (an old "Fully paid" tick, or payments that reach the total) turns the line into "Paid". The Departures list no longer
+    // writes the tick, so this writes the old row directly.
     await signIn(page, w.q.world.agency.adminEmail);
-    const tick = await page.request.patch(`/api/v2/departures/${w.trip.id}/checks`, { data: { key: "fullyPaid", value: true } });
-    expect(tick.status(), await tick.text()).toBe(200);
+    await setLegacyPaid(w.trip.id, true);
     await openBookingsTab(page, w.clientId, w.trip.id);
     await expect(page.getByTestId(`booking-line-${w.trip.id}`)).toContainText("Paid");
     await expect(page.getByTestId(`booking-line-${w.trip.id}`)).not.toContainText("Balance due");

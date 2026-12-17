@@ -16,6 +16,9 @@ import {
   hasProblems,
   hasTestSend,
   showsSendAs,
+  STAFF_DEFAULT_WORDING,
+  STAFF_MERGE_HINT,
+  isStaffSentKey,
   timingText,
   toUpdate,
   testBlockedReason,
@@ -188,6 +191,7 @@ export function AutomaticEditor({ item, channel }: AutomaticEditorProps) {
   const update = useUpdateAutoMessage();
   const test = useSendAutoTest();
   const fields = editorFields(item, channel);
+  const staffSent = isStaffSentKey(item.key);
   const saved = draftFromItem(item);
   const [edit, setEdit] = useState<AutoDraft | null>(null);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
@@ -268,11 +272,12 @@ export function AutomaticEditor({ item, channel }: AutomaticEditorProps) {
         {fields.textarea ? (
           <div className="flex flex-col gap-1.5">
             <label className={FIELD_LABEL}>
-              Message
+              {staffSent ? "Text message wording (used when WhatsApp can't be used)" : "Message"}
               <textarea
                 rows={4}
                 value={draft.smsBody}
                 maxLength={SMS_BODY_MAX}
+                placeholder={staffSent ? STAFF_DEFAULT_WORDING[item.key] : undefined}
                 onChange={(e) => change({ smsBody: e.target.value })}
                 aria-invalid={problems.message !== null}
                 aria-describedby={`auto-message-count${problems.message ? " auto-message-error" : ""}`}
@@ -286,6 +291,11 @@ export function AutomaticEditor({ item, channel }: AutomaticEditorProps) {
             {problems.message ? (
               <p id="auto-message-error" className={ERROR_TEXT} role="alert" data-testid="auto-message-error">
                 {problems.message}
+              </p>
+            ) : null}
+            {staffSent ? (
+              <p className={HELP} data-testid="auto-staff-hint">
+                Leave it blank to use the built-in wording. {STAFF_MERGE_HINT}
               </p>
             ) : null}
           </div>
@@ -353,7 +363,7 @@ export function AutomaticEditor({ item, channel }: AutomaticEditorProps) {
         ) : null}
       </div>
 
-      <ComingUp item={item} />
+      {staffSent ? null : <ComingUp item={item} />}
     </section>
   );
 }

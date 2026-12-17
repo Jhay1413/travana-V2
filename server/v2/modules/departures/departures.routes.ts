@@ -3,7 +3,6 @@ import { requireOrgRole } from "../../middlewares/auth/require-org-role";
 import { validate } from "../../middlewares/validation.middleware";
 import { departuresController } from "./departures.controller";
 import {
-  balancesPageValidator,
   facetsValidator,
   listValidator,
   patchCheckValidator,
@@ -21,7 +20,6 @@ router.get("/", validate(listValidator), departuresController.list);
 router.get("/summary", validate(summaryValidator), departuresController.summary);
 // The page's two lists (paged, searched and filtered in SQL) and the counts around them.
 router.get("/tickets", validate(ticketsPageValidator), departuresController.ticketsPage);
-router.get("/balances", validate(balancesPageValidator), departuresController.balancesPage);
 router.get("/facets", validate(facetsValidator), departuresController.facets);
 router.patch("/:bookingId/checks", validate(patchCheckValidator), departuresController.setCheck);
 

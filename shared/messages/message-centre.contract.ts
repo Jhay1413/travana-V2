@@ -6,7 +6,9 @@
 export type MessageDetailKey =
   | "first_name" | "destination" | "departure_date" | "quote_valid_until" | "days_to_go"
   | "agent_name" | "agency_name" | "shop_phone" | "quote_link" | "portal_link"
-  | "sign_in_link" | "booking_reference";
+  | "sign_in_link" | "booking_reference"
+  // Balance reminders only (sent by staff from the Balances page).
+  | "balance_amount" | "balance_due_date";
 
 export const LIMITS = {
   header: 60, footer: 60, button: 25, body: 1024, replyBody: 700,
@@ -51,9 +53,11 @@ export interface QuoteMessageSettings { body: string; isDefault: boolean; signOf
   linkDays: number; whatsappTemplate: { name: string; status: TemplateStatus } | null }
 export type QuoteMessageInput = Pick<QuoteMessageSettings, "body" | "signOffWithAgentName" | "linkDays">;
 
-export type AutoMessageKey = "booking_confirmation" | "portal_ready" | "balance_reminder"
+export type AutoMessageKey = "booking_confirmation" | "portal_ready"
   | "departure_reminder" | "portal_sign_in"
-  | "quote_follow_up" | "welcome_home" | "birthday" | "out_of_hours";
+  | "quote_follow_up" | "welcome_home" | "birthday" | "out_of_hours"
+  // Sent by staff from the Balances page (never automatic): no on/off switch and no timing; wording only.
+  | "balance_chase_1" | "balance_chase_2" | "balance_chase_final" | "balance_new_date";
 export type AutoState = "sending" | "off" | "paused" | "blocked";
 export type AutoStateReason = "pick_template" | "template_not_approved" | "template_missing"
   | "mapping_mismatch" | "needs_reconnect" | "not_connected" | "scheduler_off"

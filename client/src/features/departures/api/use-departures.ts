@@ -5,7 +5,6 @@ import { requestErrorMessage } from "@/lib/request-error";
 import { applyCheck } from "../lib/checks";
 import { normalizeQuery } from "../lib/list-params";
 import type {
-  BalancesPageParams,
   DepartureCheckKey,
   DepartureFacets,
   DepartureListParams,
@@ -23,9 +22,6 @@ export const departuresKeys = {
   ticketPages: () => [...departuresKeys.all, "tickets-page"] as const,
   ticketsPage: (p: TicketsPageParams) =>
     [...departuresKeys.ticketPages(), { branchId: p.branchId ?? null, show: p.show, q: normalizeQuery(p.q), operator: p.operator, page: p.page }] as const,
-  balancePages: () => [...departuresKeys.all, "balances-page"] as const,
-  balancesPage: (p: BalancesPageParams) =>
-    [...departuresKeys.balancePages(), { branchId: p.branchId ?? null, show: p.show, q: normalizeQuery(p.q), supplier: p.supplier, page: p.page }] as const,
   facetsAll: () => [...departuresKeys.all, "facets"] as const,
   facets: (branchId?: string) => [...departuresKeys.facetsAll(), branchId ?? null] as const,
   summaries: () => [...departuresKeys.all, "summary"] as const,
@@ -47,16 +43,6 @@ export function useTicketsPage(params: TicketsPageParams) {
   return useQuery<DeparturePage>({
     queryKey: departuresKeys.ticketsPage(params),
     queryFn: () => departuresApi.ticketsPage(params),
-    placeholderData: keepPreviousData,
-    retry: false,
-  });
-}
-
-/** One page of the Balances list. The previous page stays on screen while the next one loads. */
-export function useBalancesPage(params: BalancesPageParams) {
-  return useQuery<DeparturePage>({
-    queryKey: departuresKeys.balancesPage(params),
-    queryFn: () => departuresApi.balancesPage(params),
     placeholderData: keepPreviousData,
     retry: false,
   });
@@ -105,7 +91,6 @@ function replaceInPage(page: DeparturePage | undefined, bookingId: string, next:
 function updateCachedRow(queryClient: QueryClient, bookingId: string, next: (r: DepartureRow) => DepartureRow) {
   queryClient.setQueriesData<DepartureRow[]>({ queryKey: departuresKeys.lists() }, (rows) => replaceRow(rows, bookingId, next));
   queryClient.setQueriesData<DeparturePage>({ queryKey: departuresKeys.ticketPages() }, (page) => replaceInPage(page, bookingId, next));
-  queryClient.setQueriesData<DeparturePage>({ queryKey: departuresKeys.balancePages() }, (page) => replaceInPage(page, bookingId, next));
 }
 
 function findCachedRow(queryClient: QueryClient, bookingId: string): DepartureRow | undefined {
@@ -113,11 +98,9 @@ function findCachedRow(queryClient: QueryClient, bookingId: string): DepartureRo
     const hit = rows?.find((r) => r.bookingId === bookingId);
     if (hit) return hit;
   }
-  for (const key of [departuresKeys.ticketPages(), departuresKeys.balancePages()]) {
-    for (const [, page] of queryClient.getQueriesData<DeparturePage>({ queryKey: key })) {
-      const hit = page?.rows.find((r) => r.bookingId === bookingId);
-      if (hit) return hit;
-    }
+  for (const [, page] of queryClient.getQueriesData<DeparturePage>({ queryKey: departuresKeys.ticketPages() })) {
+    const hit = page?.rows.find((r) => r.bookingId === bookingId);
+    if (hit) return hit;
   }
   return undefined;
 }
@@ -139,7 +122,6 @@ export function useSetDepartureCheck() {
       await Promise.all([
         queryClient.cancelQueries({ queryKey: departuresKeys.lists() }),
         queryClient.cancelQueries({ queryKey: departuresKeys.ticketPages() }),
-        queryClient.cancelQueries({ queryKey: departuresKeys.balancePages() }),
       ]);
       const actor = { id: me?.id ?? null, name: me?.name ?? null };
       const now = new Date();
@@ -165,7 +147,6 @@ export function useSetDepartureCheck() {
       if (queryClient.isMutating({ mutationKey }) === 1) {
         void queryClient.invalidateQueries({ queryKey: departuresKeys.lists() });
         void queryClient.invalidateQueries({ queryKey: departuresKeys.ticketPages() });
-        void queryClient.invalidateQueries({ queryKey: departuresKeys.balancePages() });
         void queryClient.invalidateQueries({ queryKey: departuresKeys.facetsAll() });
       }
     },

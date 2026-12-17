@@ -1,10 +1,11 @@
 import { and, eq, inArray, lt, or, sql, type SQL } from "drizzle-orm";
 import { AppError } from "../../utils/error-handler";
 import { db } from "../../config/database";
-import { booking, bookingDepartureChecks, clientTable, org_tour_operator, tour_operator, transaction, user } from "@shared/schema";
-import { balancesConds, departureConds, departureWhere, destinationExpr, dueNowExpr, finalBalanceDateExpr, ticketsConds, travelThenNameOrder } from "./departures.sql";
+import { booking, bookingBalanceState, bookingDepartureChecks, clientTable, org_tour_operator, tour_operator, transaction, user } from "@shared/schema";
+import { effectiveDueDateExpr, owingExpr, paidInFullExpr, paidViaExpr, ymdText } from "../balances/balances.sql";
+import { departureConds, departureWhere, destinationExpr, dueNowExpr, ticketsConds, travelThenNameOrder } from "./departures.sql";
 import type {
-  BalanceCandidate, BalancesPageFilter, CheckStamp, ChecksPatch, ChecksState, DepartureAccess, DepartureChecks, DepartureFilter,
+  BalanceCandidate, CheckStamp, ChecksPatch, ChecksState, DepartureAccess, DepartureChecks, DepartureFilter,
   DepartureRawRow, FacetsRaw, RawPage, StoredChecks, TicketsPageFilter,
 } from "./departures.types";
 
@@ -71,12 +72,17 @@ function rowColumns() {
     passportInfo: bookingDepartureChecks.passportInfo,
     ticketsPickUp: bookingDepartureChecks.ticketsPickUp,
     completed: bookingDepartureChecks.completed,
-    fullyPaid: bookingDepartureChecks.fullyPaid,
+    // The shared paid-in-full rule (payments reach the total, or the old tick counts), never the raw tick.
+    fullyPaid: paidInFullExpr(),
+    // Owing = not paid in full AND a total above 0 (a booking with no price is never owing).
+    owing: owingExpr(),
     lastChangeBy: bookingDepartureChecks.lastChangeBy,
     lastChangeByName: bookingDepartureChecks.lastChangeByName,
     lastChangeAt: bookingDepartureChecks.lastChangeAt,
     lastChangeWhat: bookingDepartureChecks.lastChangeWhat,
     balanceDueWeeks: org_tour_operator.balance_due_weeks,
+    effectiveDue: ymdText(effectiveDueDateExpr()),
+    paidVia: paidViaExpr(),
   };
 }
 
@@ -97,6 +103,7 @@ async function selectPage(p: PageSpec): Promise<RawPage> {
     .innerJoin(clientTable, eq(transaction.client_id, clientTable.id))
     .leftJoin(tour_operator, eq(tour_operator.id, booking.main_tour_operator_id))
     .leftJoin(bookingDepartureChecks, eq(bookingDepartureChecks.bookingId, booking.id))
+      .leftJoin(bookingBalanceState, eq(bookingBalanceState.bookingId, booking.id))
     .leftJoin(
       org_tour_operator,
       and(eq(org_tour_operator.tour_operator_id, booking.main_tour_operator_id), eq(org_tour_operator.org_id, p.orgId)),
@@ -115,6 +122,7 @@ async function selectPage(p: PageSpec): Promise<RawPage> {
     .innerJoin(clientTable, eq(transaction.client_id, clientTable.id))
     .leftJoin(tour_operator, eq(tour_operator.id, booking.main_tour_operator_id))
     .leftJoin(bookingDepartureChecks, eq(bookingDepartureChecks.bookingId, booking.id))
+      .leftJoin(bookingBalanceState, eq(bookingBalanceState.bookingId, booking.id))
     .leftJoin(
       org_tour_operator,
       and(eq(org_tour_operator.tour_operator_id, booking.main_tour_operator_id), eq(org_tour_operator.org_id, p.orgId)),
@@ -134,6 +142,7 @@ export const departuresRepository = {
       .innerJoin(clientTable, eq(transaction.client_id, clientTable.id))
       .leftJoin(tour_operator, eq(tour_operator.id, booking.main_tour_operator_id))
       .leftJoin(bookingDepartureChecks, eq(bookingDepartureChecks.bookingId, booking.id))
+      .leftJoin(bookingBalanceState, eq(bookingBalanceState.bookingId, booking.id))
       .leftJoin(
         org_tour_operator,
         and(eq(org_tour_operator.tour_operator_id, booking.main_tour_operator_id), eq(org_tour_operator.org_id, f.orgId)),
@@ -154,7 +163,7 @@ export const departuresRepository = {
       ...conds,
       or(
         lt(booking.travel_date, f.toExclYmd),
-        and(sql`${bookingDepartureChecks.fullyPaid} IS NOT TRUE`, sql`${finalBalanceDateExpr()} <= ${f.balanceDueByYmd}::date`),
+        and(owingExpr(), sql`${effectiveDueDateExpr()} <= ${f.balanceDueByYmd}::date`),
       ),
     ) as SQL;
     return guardMigrated(() => db
@@ -164,6 +173,7 @@ export const departuresRepository = {
       .innerJoin(clientTable, eq(transaction.client_id, clientTable.id))
       .leftJoin(tour_operator, eq(tour_operator.id, booking.main_tour_operator_id))
       .leftJoin(bookingDepartureChecks, eq(bookingDepartureChecks.bookingId, booking.id))
+      .leftJoin(bookingBalanceState, eq(bookingBalanceState.bookingId, booking.id))
       .leftJoin(
         org_tour_operator,
         and(eq(org_tour_operator.tour_operator_id, booking.main_tour_operator_id), eq(org_tour_operator.org_id, f.orgId)),
@@ -178,16 +188,17 @@ export const departuresRepository = {
    */
   async listBalanceCandidates(f: DepartureFilter): Promise<BalanceCandidate[]> {
     return guardMigrated(() => db
-      .select({ travelDate: booking.travel_date, balanceDueWeeks: org_tour_operator.balance_due_weeks })
+      .select({ travelDate: booking.travel_date, effectiveDue: ymdText(effectiveDueDateExpr()) })
       .from(booking)
       .innerJoin(transaction, eq(booking.transaction_id, transaction.id))
       .innerJoin(clientTable, eq(transaction.client_id, clientTable.id))
       .leftJoin(bookingDepartureChecks, eq(bookingDepartureChecks.bookingId, booking.id))
+      .leftJoin(bookingBalanceState, eq(bookingBalanceState.bookingId, booking.id))
       .leftJoin(
         org_tour_operator,
         and(eq(org_tour_operator.tour_operator_id, booking.main_tour_operator_id), eq(org_tour_operator.org_id, f.orgId)),
       )
-      .where(and(departureWhere(f), sql`${bookingDepartureChecks.fullyPaid} IS NOT TRUE`)));
+      .where(and(departureWhere(f), owingExpr())));
   },
 
   /** One page of the Tickets list: filtered and searched in SQL, travel date then name then booking id. */
@@ -196,17 +207,6 @@ export const departuresRepository = {
       orgId: f.orgId,
       where: and(...ticketsConds(f)) as SQL,
       orderBy: travelThenNameOrder(),
-      limit: f.limit,
-      offset: f.offset,
-    });
-  },
-
-  /** One page of the Balances list: balance due now first, then travel date, name and booking id. */
-  async findBalancesPage(f: BalancesPageFilter): Promise<RawPage> {
-    return selectPage({
-      orgId: f.orgId,
-      where: and(...balancesConds(f)) as SQL,
-      orderBy: [sql`${dueNowExpr(f.todayYmd)} DESC`, ...travelThenNameOrder()],
       limit: f.limit,
       offset: f.offset,
     });
@@ -237,13 +237,14 @@ export const departuresRepository = {
         done: sql<number>`(COUNT(*) FILTER (WHERE ${completed} IS TRUE))::int`,
         noPassport: sql<number>`(COUNT(*) FILTER (WHERE ${completed} IS NOT TRUE AND ${bookingDepartureChecks.passportInfo} IS NOT TRUE))::int`,
         leavingSoon: sql<number>`(COUNT(*) FILTER (WHERE ${completed} IS NOT TRUE AND ${booking.travel_date} <= (${f.todayYmd}::date + 3)))::int`,
-        paid: sql<number>`(COUNT(*) FILTER (WHERE ${bookingDepartureChecks.fullyPaid} IS TRUE))::int`,
+        paid: sql<number>`(COUNT(*) FILTER (WHERE ${paidInFullExpr()}))::int`,
         dueNow: sql<number>`(COUNT(*) FILTER (WHERE ${dueNow}))::int`,
       })
       .from(booking)
       .innerJoin(transaction, eq(booking.transaction_id, transaction.id))
       .innerJoin(clientTable, eq(transaction.client_id, clientTable.id))
       .leftJoin(bookingDepartureChecks, eq(bookingDepartureChecks.bookingId, booking.id))
+      .leftJoin(bookingBalanceState, eq(bookingBalanceState.bookingId, booking.id))
       .leftJoin(
         org_tour_operator,
         and(eq(org_tour_operator.tour_operator_id, booking.main_tour_operator_id), eq(org_tour_operator.org_id, f.orgId)),

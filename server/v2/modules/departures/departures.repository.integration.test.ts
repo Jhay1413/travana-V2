@@ -1,6 +1,7 @@
 // Needs a live Postgres: run with `npm run test:integration`. Written, not run by `npm test`.
 import { describe, it, expect, beforeEach } from "vitest";
 import { departuresRepository } from "./departures.repository";
+import { finalBalanceDate } from "./departures.math";
 import { db } from "../../config/database";
 import { org_tour_operator, tour_operator } from "@shared/schema";
 import {
@@ -17,7 +18,7 @@ let live: { id: string };
 async function deal(orgId: string, branchId: string, travelDate: string, status: "BOOKED" | "LOST" = "BOOKED") {
   const client = await makeClient({ orgId });
   const txn = await makeTransaction({ user_id: ann.id, org_id: orgId, branch_id: branchId, client_id: client.id });
-  return makeBooking({ transaction_id: txn.id, travel_date: travelDate, booking_status: status });
+  return makeBooking({ transaction_id: txn.id, travel_date: travelDate, booking_status: status, sales_price: "1000.00" });
 }
 
 beforeEach(async () => {
@@ -78,7 +79,8 @@ describe("departuresRepository.listBalanceCandidates and limit (integration)", (
   async function dealWith(orgId: string, branchId: string, travelDate: string, mainOperatorId: string | null) {
     const client = await makeClient({ orgId });
     const txn = await makeTransaction({ user_id: ann.id, org_id: orgId, branch_id: branchId, client_id: client.id });
-    return makeBooking({ transaction_id: txn.id, travel_date: travelDate, main_tour_operator_id: mainOperatorId });
+    // Priced: a booking with no price is never owing, so it would not be a balance candidate.
+    return makeBooking({ transaction_id: txn.id, travel_date: travelDate, main_tour_operator_id: mainOperatorId, sales_price: "1000.00" });
   }
 
   it("returns upcoming unpaid live bookings with the operator's weeks, null without an org link, org scoped", async () => {
@@ -95,11 +97,12 @@ describe("departuresRepository.listBalanceCandidates and limit (integration)", (
     await dealWith(orgA.id, branchX.id, "2026-10-01", sixteen.id); // already departed
 
     const out = await departuresRepository.listBalanceCandidates({ orgId: orgA.id, branchId: null, fromYmd: "2026-10-20", toExclYmd: null });
-    const byDate = new Map(out.map((r) => [r.travelDate, r.balanceDueWeeks]));
-    expect(byDate.get("2026-11-01")).toBe(16);
-    expect(byDate.get("2026-11-02")).toBeNull();
-    expect(byDate.get("2026-11-03")).toBeNull();
-    expect(byDate.get("2026-11-04")).toBeNull();
+    // The due date in force is the operator-weeks date: 16 weeks for the linked operator, 14 without a link for this org.
+    const byDate = new Map(out.map((r) => [r.travelDate, r.effectiveDue]));
+    expect(byDate.get("2026-11-01")).toBe(finalBalanceDate("2026-11-01", 16));
+    expect(byDate.get("2026-11-02")).toBe(finalBalanceDate("2026-11-02", null));
+    expect(byDate.get("2026-11-03")).toBe(finalBalanceDate("2026-11-03", null));
+    expect(byDate.get("2026-11-04")).toBe(finalBalanceDate("2026-11-04", null));
     expect(byDate.has("2026-11-05")).toBe(false); // ticked paid
     expect(byDate.has("2026-10-01")).toBe(false); // departed
     // The seed beforeEach adds 2026-10-22 and 2026-10-23 (org A, unpaid, live) and a LOST deal that must stay out.
@@ -134,7 +137,7 @@ describe("live booking on a switched-off deal (integration)", () => {
     const mk = async (travelDate: string, txnOver: Record<string, unknown>, bookingOver: Record<string, unknown> = {}) => {
       const client = await makeClient({ orgId: orgA.id });
       const txn = await makeTransaction({ user_id: ann.id, org_id: orgA.id, branch_id: branchX.id, client_id: client.id, ...txnOver } as never);
-      return makeBooking({ transaction_id: txn.id, travel_date: travelDate, ...bookingOver } as never);
+      return makeBooking({ transaction_id: txn.id, travel_date: travelDate, sales_price: "1000.00", ...bookingOver } as never);
     };
     await mk("2026-11-20", { is_active: false }); // a lost quote switched the deal off: still counts
     await mk("2026-11-21", {}, { booking_status: "LOST" });

@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import { buildListQuery } from "../api/community.api";
 import { adminStatusLabel, nextAdminStatus } from "./admin-status";
 import { communityCardFields, communityCover, communityPriceLabel, communitySubtitle, formatTravelDate, safeDealUrl } from "./community-card";
-import { hasActiveCommunityFilters, parseCommunityFilters, serialiseCommunityFilters } from "./community-filters";
 
 describe("communityPriceLabel", () => {
   it("writes a per-person price with pp", () => {
@@ -67,29 +66,14 @@ describe("safeDealUrl", () => {
   });
 });
 
-describe("community filters", () => {
-  it("round-trips non-default filters and drops the defaults", () => {
-    const filters = { q: "spain", destination: "Majorca", added: "added" as const };
-    expect(parseCommunityFilters(`?${serialiseCommunityFilters(filters)}`)).toEqual(filters);
-    expect(serialiseCommunityFilters({ q: "", destination: "", added: "all" })).toBe("");
-  });
-  it("falls back to All for an unknown added value", () => {
-    expect(parseCommunityFilters("?added=nope").added).toBe("all");
-  });
-  it("knows when a filter is on", () => {
-    expect(hasActiveCommunityFilters({ q: "", destination: "", added: "all" })).toBe(false);
-    expect(hasActiveCommunityFilters({ q: "", destination: "", added: "not_added" })).toBe(true);
-  });
-});
-
 describe("buildListQuery", () => {
   it("sends only the filters that are set", () => {
-    expect(buildListQuery({ page: 2, pageSize: 12, search: " ", destination: "", added: "all" })).toEqual({ page: 2, pageSize: 12 });
-    expect(buildListQuery({ page: 1, pageSize: 12, search: " spain ", destination: "Majorca", added: "not_added" })).toEqual({
+    expect(buildListQuery({ page: 2, pageSize: 12, q: " ", dests: [], added: "all" })).toEqual({ page: 2, pageSize: 12 });
+    expect(buildListQuery({ page: 1, pageSize: 12, q: " spain ", dests: ["Majorca"], added: "not_added" })).toEqual({
       page: 1,
       pageSize: 12,
-      search: "spain",
-      destination: "Majorca",
+      q: "spain",
+      dests: "Majorca",
       added: "not_added",
     });
   });

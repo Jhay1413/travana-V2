@@ -38,7 +38,6 @@ export function useResyncPagesOnce(scopeKey: string, factsSettled: boolean): voi
     if (!shouldResyncPage(done.current, scopeKey, factsSettled)) return;
     done.current = scopeKey;
     void queryClient.invalidateQueries({ queryKey: departuresKeys.ticketPages(), refetchType: "active" });
-    void queryClient.invalidateQueries({ queryKey: departuresKeys.balancePages(), refetchType: "active" });
   }, [scopeKey, factsSettled, queryClient]);
 }
 

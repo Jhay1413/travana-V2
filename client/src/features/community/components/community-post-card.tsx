@@ -1,126 +1,96 @@
-import { Link } from "wouter";
-import { CheckCircle2, EyeOff, ExternalLink, Pencil, Trash2 } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { Spinner } from "@/components/ui/spinner";
+import type { CSSProperties, ReactNode } from "react";
+import { EyeOff } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { addDisabledReason, addedOpenLink } from "../lib/add-result";
-import { communityCardFields, communityCover, communityPriceLabel, communitySubtitle, safeDealUrl } from "../lib/community-card";
-import { HIDDEN_BY_TRAVANA_LABEL, type DealFinderCardActions } from "../lib/deal-finder-card";
+import { communityCover } from "../lib/community-card";
+import { avatarColour, cardFacts, cardTitle, gbpWhole, initials, posterLabel, postedAgo, regionColours } from "../lib/community-feed-view";
+import { HIDDEN_BY_TRAVANA_LABEL } from "../lib/deal-finder-card";
 import type { CommunityPost } from "../types";
 
+/** What the card needs from a post: the staff feed and the deal finder feed both fit (the added ids are staff-only). */
+export type FeedCardPost = Omit<CommunityPost, "addedPostId" | "addedQuoteId"> & { addedPostId?: string | null; addedQuoteId?: string | null };
+
 export interface CommunityPostCardProps {
-  post: CommunityPost;
-  isAdding?: boolean;
-  /** Another card's add is running: this card's button is off too. */
-  disabled?: boolean;
-  onAdd?: (post: CommunityPost) => void;
-  /** The deal finder board: Edit / Remove on their own deals instead of "Add to social posts". */
-  dealFinder?: { actions: DealFinderCardActions; onEdit: (post: CommunityPost) => void; onRemove: (post: CommunityPost) => void };
+  post: FeedCardPost;
+  /** The buttons at the bottom of the card: Add to Social Posts for an agency, Edit / Remove for a deal finder. */
+  footer: ReactNode;
+  /** Super Admin hid the owner's own deal: a badge on the art. */
+  hiddenByTravana?: boolean;
+  /** For the "posted" text; defaults to now. */
+  now?: Date;
 }
 
-const BAR = "flex items-center gap-2 rounded-xl text-[13px]";
-const ACTION = "inline-flex h-[30px] items-center gap-1.5 whitespace-nowrap rounded-[10px] border px-3 text-[12.5px] font-semibold disabled:opacity-60";
+/** The card's art: the deal's first photo under a dark gradient, else the holiday type's colour gradient. */
+export function cardArtStyle(region: string, cover: string | null): CSSProperties {
+  if (cover) {
+    const url = encodeURI(cover).replace(/"/g, "%22");
+    return { backgroundImage: `linear-gradient(180deg, rgba(15,27,46,.25) 0%, rgba(15,27,46,.7) 100%), url("${url}")`, backgroundSize: "cover", backgroundPosition: "center" };
+  }
+  const [from, to] = regionColours(region);
+  return { background: `radial-gradient(circle at 85% 15%, rgba(255,255,255,.35), transparent 35%), linear-gradient(135deg, ${from}, ${to})` };
+}
 
-/** Card of a platform-wide deal: same shell as a Social Posts quote card, with "Add to social posts" where that one has "Generate post". */
-export function CommunityPostCard({ post, isAdding = false, disabled = false, onAdd, dealFinder }: CommunityPostCardProps) {
-  const cover = communityCover(post);
-  const dealUrl = safeDealUrl(post.dealUrl);
-  const openLink = addedOpenLink(post);
-  const noAddReason = addDisabledReason(post);
+/** One post on the Community posts boards (design: art with place and price, poster, headline, caption, facts, buttons). */
+export function CommunityPostCard({ post, footer, hiddenByTravana = false, now }: CommunityPostCardProps) {
+  const poster = posterLabel(post);
+  const place = post.destination || post.country || post.title;
+  const caption = post.caption?.trim();
 
   return (
-    <article className="flex flex-col overflow-hidden rounded-2xl border border-social-border bg-card text-card-foreground shadow-[0_1px_2px_rgba(30,41,59,.05)]" data-testid={`card-community-post-${post.id}`}>
-      <div className="relative h-[174px] overflow-hidden bg-social-page">
-        <img src={cover ?? "/images/default-hotel.jpg"} alt={post.title || "Deal image"} className="h-full w-full object-cover" />
-        {dealFinder?.actions.hiddenByTravana && (
-          <span className="absolute right-3 top-3 inline-flex items-center gap-[5px] whitespace-nowrap rounded-full bg-[#FEF3C7] px-2.5 py-[3px] text-[11.5px] font-semibold text-[#92400E]" data-testid={`badge-hidden-${post.id}`}>
-            <EyeOff className="h-3 w-3" />
-            {HIDDEN_BY_TRAVANA_LABEL}
+    <article className="flex flex-col overflow-hidden rounded-[18px] border border-[#E3E8EF] bg-white text-[#1F2937]" data-testid={`card-community-post-${post.id}`}>
+      <div className="relative box-border flex h-[150px] flex-col justify-between p-3 text-white" style={cardArtStyle(post.region, communityCover(post))}>
+        <div className="flex items-start justify-between gap-1.5">
+          <span className="rounded-full bg-white/[.92] px-2.5 py-[3px] text-[11px] font-semibold text-[#1F2937]" data-testid={`badge-type-${post.id}`}>
+            {post.regionLabel}
           </span>
-        )}
-        {post.tourOperator && (
-          <span className="absolute left-3 top-3 inline-flex items-center gap-[5px] whitespace-nowrap rounded-full bg-white/95 px-2.5 py-[3px] text-[11.5px] font-semibold text-[#1F2937]">{post.tourOperator}</span>
-        )}
+          <span className="flex items-center gap-1.5">
+            {hiddenByTravana && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-[#FEF3C7] px-2.5 py-[3px] text-[11px] font-semibold text-[#92400E]" data-testid={`badge-hidden-${post.id}`}>
+                <EyeOff className="h-3 w-3" />
+                {HIDDEN_BY_TRAVANA_LABEL}
+              </span>
+            )}
+            {post.isNew && (
+              <span className="rounded-full bg-[#F59E0B] px-2.5 py-[3px] text-[11px] font-bold text-[#1F2D44]" data-testid={`badge-new-${post.id}`}>
+                New
+              </span>
+            )}
+          </span>
+        </div>
+        <div className="min-w-0 pr-[110px]">
+          <div className="truncate text-[24px] font-bold leading-[1.1] [text-shadow:0_1px_8px_rgba(0,0,0,.25)]">{place}</div>
+          {post.hotelName && <div className="truncate text-[12px] opacity-[.92]">{post.hotelName}</div>}
+        </div>
+        <span className="absolute bottom-3 right-3 rounded-xl bg-white px-2.5 py-1.5 text-right leading-[1.1] text-[#1F2937]">
+          <span className="block text-[10px] text-[#4B5563]">from</span>
+          <b className="text-[18px] font-bold" data-testid={`badge-price-${post.id}`}>{gbpWhole(post.pricePerPerson)}</b>
+          <span className="block text-[10px] text-[#4B5563]">per person</span>
+        </span>
       </div>
 
-      <div className="flex flex-1 flex-col gap-[11px] px-4 py-3.5">
-        <div className="flex items-start justify-between gap-2">
-          <div className="min-w-0">
-            <h3 className="truncate text-[15px] font-semibold" data-testid={`text-title-${post.id}`}>{post.title || "Untitled"}</h3>
-            <p className="mt-0.5 truncate text-[12.5px] text-social-muted">{communitySubtitle(post)}</p>
-          </div>
-          <span className="shrink-0 whitespace-nowrap rounded-full bg-social-navy-ink px-3 py-1 text-[12.5px] font-semibold text-white" data-testid={`badge-price-${post.id}`}>
-            {communityPriceLabel(post)}
+      <div className="flex flex-1 flex-col gap-2 px-3.5 pb-3.5 pt-3">
+        <div className="flex items-center gap-2">
+          <span
+            aria-hidden="true"
+            className="grid h-[30px] w-[30px] flex-none place-items-center rounded-full text-[11px] font-semibold text-white"
+            style={{ background: avatarColour(poster) }}
+          >
+            {initials(poster)}
           </span>
+          <div className="min-w-0 text-[12px] leading-[1.3]">
+            <b className="block truncate font-semibold" data-testid={`text-poster-${post.id}`}>{poster}</b>
+            <span className="block text-[#4B5563]">{postedAgo(post.createdAt, now)}</span>
+          </div>
         </div>
-
-        <dl className="grid grid-cols-2 gap-x-3 gap-y-2">
-          {communityCardFields(post).map((field) => (
-            <div key={field.label} className="min-w-0">
-              <dt className="text-[11px] text-social-muted">{field.label}</dt>
-              <dd className="truncate text-[12.5px] font-semibold">{field.value}</dd>
-            </div>
+        <h3 className="m-0 text-[15px] font-semibold leading-[1.3]" data-testid={`text-title-${post.id}`}>{cardTitle(post)}</h3>
+        {caption && <p className="m-0 text-[13px] leading-[1.45] text-[#374151]">{caption}</p>}
+        <div className="flex flex-wrap gap-1">
+          {cardFacts(post).map((fact, index) => (
+            <span key={`${index}-${fact}`} className="rounded-lg bg-[#F1F4F8] px-2 py-[3px] text-[11px] text-[#374151]">
+              {fact}
+            </span>
           ))}
-        </dl>
-
-        <div className="mt-auto flex flex-col gap-[11px]">
-          {dealFinder ? (
-            dealFinder.actions.canEdit && (
-              <div className={cn(BAR, "justify-between border-[1.5px] border-dashed border-[#C9D2DF] py-1.5 pl-3 pr-1.5 text-social-muted dark:border-border")}>
-                <span>Your deal</span>
-                <span className="flex gap-1.5">
-                  <button type="button" onClick={() => dealFinder.onEdit(post)} className={cn(ACTION, "border-social-border bg-card text-foreground")} data-testid={`button-edit-deal-${post.id}`}>
-                    <Pencil className="h-3 w-3" />
-                    Edit
-                  </button>
-                  {dealFinder.actions.canRemove && (
-                    <button type="button" onClick={() => dealFinder.onRemove(post)} className={cn(ACTION, "border-[#FECACA] bg-[#FEF2F2] text-[#B91C1C]")} data-testid={`button-remove-deal-${post.id}`}>
-                      <Trash2 className="h-3 w-3" />
-                      Remove
-                    </button>
-                  )}
-                </span>
-              </div>
-            )
-          ) : openLink ? (
-            <Link
-              href={openLink}
-              aria-label="Added, open the post"
-              className={cn(
-                BAR,
-                "w-full cursor-pointer border border-[#A7F3D0] bg-[#ECFDF5] px-3 py-[9px] text-left text-[#065F46] transition-colors hover:bg-[#D1FAE5] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-1 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-200",
-              )}
-              data-testid={`link-open-added-${post.id}`}
-            >
-              <CheckCircle2 className="h-4 w-4 text-[#047857] dark:text-emerald-300" />
-              <span className="font-semibold">Added · Open</span>
-            </Link>
-          ) : (
-            <div className={cn(BAR, "justify-between border-[1.5px] border-dashed border-[#C9D2DF] py-1.5 pl-3 pr-1.5 text-social-muted dark:border-border")}>
-              <span>Not added</span>
-              <button
-                type="button"
-                disabled={isAdding || disabled || !!noAddReason}
-                title={noAddReason ?? undefined}
-                onClick={() => onAdd?.(post)}
-                className={cn(ACTION, "border-social-orange bg-[#FFFBEB] text-[#92400E] dark:bg-amber-950/40 dark:text-amber-200")}
-                data-testid={`button-add-to-social-${post.id}`}
-              >
-                {isAdding && <Spinner className="h-3 w-3" />}
-                {noAddReason ?? "Add to social posts"}
-              </button>
-            </div>
-          )}
-
-          {dealUrl && (
-            <Button asChild variant="outline" className="inline-flex h-[38px] items-center justify-center gap-2 rounded-[10px] border-social-border bg-card text-[13px] font-semibold" data-testid={`link-view-deal-${post.id}`}>
-              <a href={dealUrl} target="_blank" rel="noopener noreferrer">
-                <ExternalLink className="h-4 w-4" />
-                View deal
-              </a>
-            </Button>
-          )}
         </div>
+        {footer && <div className={cn("mt-auto flex items-center gap-2 border-t border-[#F1F4F8] pt-2.5")}>{footer}</div>}
       </div>
     </article>
   );

@@ -33,7 +33,7 @@ export function addResultLink(result: Pick<AddToSocialResult, "quoteId" | "postI
 }
 
 /** Link for "Added · Open": the quote first, else the legacy general post; null when the deal isn't added. */
-export function addedOpenLink(post: Pick<CommunityPost, "addedQuoteId" | "addedPostId">): string | null {
+export function addedOpenLink(post: { addedQuoteId?: string | null; addedPostId?: string | null }): string | null {
   if (post.addedQuoteId) return scheduleQuoteDeepLink(post.addedQuoteId);
   if (post.addedPostId) return scheduleDeepLink(post.addedPostId);
   return null;

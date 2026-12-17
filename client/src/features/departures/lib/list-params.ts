@@ -1,6 +1,6 @@
 import { clampPage } from "@/lib/paging";
 import { DEPARTURE_LIST_LIMITS } from "@shared/departures/departures-list.contract";
-import type { BalancesPageParams, TicketsPageParams } from "../types";
+import type { TicketsPageParams } from "../types";
 import { ALL_OPTION } from "./ticket-rows";
 
 export const PAGE_SIZE = DEPARTURE_LIST_LIMITS.pageSize;
@@ -30,11 +30,6 @@ function common(p: { branchId?: string; show: string; q: string; page: number })
 /** The query string of GET /departures/tickets: the search is trimmed, "all" sends no operator. */
 export function ticketsQueryParams(p: TicketsPageParams): QueryParams {
   return { ...common(p), ...(p.operator !== ALL_OPTION ? { operator: p.operator } : {}) };
-}
-
-/** The query string of GET /departures/balances. */
-export function balancesQueryParams(p: BalancesPageParams): QueryParams {
-  return { ...common(p), ...(p.supplier !== ALL_OPTION ? { supplier: p.supplier } : {}) };
 }
 
 /** The page to show after a refetch: kept, unless the list now ends before it (then the last page). */

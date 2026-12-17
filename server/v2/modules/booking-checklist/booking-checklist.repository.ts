@@ -1,7 +1,8 @@
 import { and, eq, inArray, isNull, sql, type SQL } from "drizzle-orm";
 import { db } from "../../config/database";
-import { booking, clientTable, org_tour_operator, tour_operator, transaction } from "@shared/schema";
+import { booking, bookingBalanceState, bookingDepartureChecks, clientTable, org_tour_operator, tour_operator, transaction } from "@shared/schema";
 import { liveBookingConds } from "../../utils/live-booking";
+import { effectiveDueDateExpr, owingExpr, paidInFullExpr, ymdText } from "../balances/balances.sql";
 import { buildTransactionScopeConds } from "../../utils/scope-conditions";
 import type { Scope } from "../../utils/scope";
 import { destinationExpr } from "../departures/departures.sql";
@@ -21,7 +22,9 @@ const FACT_COLUMNS = {
   child: booking.child,
   infant: booking.infant,
   operatorName: tour_operator.name,
-  balanceDueWeeks: org_tour_operator.balance_due_weeks,
+  effectiveDue: ymdText(effectiveDueDateExpr()),
+  paidInFull: paidInFullExpr(),
+  owing: owingExpr(),
   clientTitle: clientTable.title,
   clientFirstName: clientTable.firstName,
   clientSurname: clientTable.surename,
@@ -42,6 +45,8 @@ export const bookingChecklistRepository = {
       .innerJoin(transaction, eq(booking.transaction_id, transaction.id))
       .innerJoin(clientTable, eq(transaction.client_id, clientTable.id))
       .leftJoin(tour_operator, eq(tour_operator.id, booking.main_tour_operator_id))
+      .leftJoin(bookingDepartureChecks, eq(bookingDepartureChecks.bookingId, booking.id))
+      .leftJoin(bookingBalanceState, eq(bookingBalanceState.bookingId, booking.id))
       .leftJoin(
         org_tour_operator,
         and(eq(org_tour_operator.tour_operator_id, booking.main_tour_operator_id), eq(org_tour_operator.org_id, clientTable.orgId)),

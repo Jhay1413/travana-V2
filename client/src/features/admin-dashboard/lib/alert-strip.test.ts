@@ -22,8 +22,8 @@ function summary(over: Partial<DepartureSummary> = {}): DepartureSummary {
 describe("buildAlertStrip", () => {
   it("builds the four tiles with counts and links", () => {
     const [a, b, c, d] = buildAlertStrip(summary());
-    expect(a).toMatchObject({ label: "Not paid, leaving in 7 days", value: "2 bookings", sub: "Balance due, not marked fully paid", href: "/agency/departures/balances", dot: "amber" });
-    expect(b).toMatchObject({ label: "Balance due, not paid", value: "11 bookings", sub: "Past their final balance date", href: "/agency/departures/balances", dot: "red" });
+    expect(a).toMatchObject({ label: "Not paid, leaving in 7 days", value: "2 bookings", sub: "Balance due, not marked fully paid", href: "/agency/balances", dot: "amber" });
+    expect(b).toMatchObject({ label: "Balance due, not paid", value: "11 bookings", sub: "Past their final balance date", href: "/agency/balances", dot: "red" });
     expect(c).toMatchObject({ label: "Departing in 14 days", value: "6 trips", sub: "16 travellers", href: "/agency/departures", dot: "blue" });
     expect(d).toMatchObject({ label: "Missing before travel", value: "3 items", sub: "1 passport, 1 ticket set, 1 balance", href: "/agency/departures", dot: "purple" });
   });

@@ -1,6 +1,9 @@
 import { COMMUNITY_POST_SOURCE_DEAL_FINDER } from "@shared/schema";
 import type { CommunityPost, CommunityPostImage } from "@shared/schema";
+import { communityPricePerPerson, londonDay } from "@shared/community/community-feed.contract";
+import { communityRegionFor } from "@shared/community/community-region";
 import { AppError } from "../../utils/error-handler";
+import { communityCardFields } from "../community-post/community-post.mapper";
 import {
   buildImageKey,
   buildImageProxyUrl,
@@ -45,30 +48,10 @@ function noOrgContext(userId: string): ScraperCallContext {
   return { orgId: null, userId };
 }
 
-function priceBasisOf(value: string | null): "pp" | "total" | null {
-  return value === "pp" || value === "total" ? value : null;
-}
-
 function toFeedItem(row: DealFinderFeedRow, userId: string): DealFinderFeedItem {
   const mine = row.created_by === userId;
   return {
-    id: row.id,
-    title: row.title,
-    subtitle: row.subtitle,
-    destination: row.destination,
-    country: row.country,
-    hotelName: row.hotel_name,
-    tourOperator: row.tour_operator,
-    departureAirport: row.departure_airport,
-    boardBasis: row.board_basis,
-    nights: row.nights,
-    travelDate: row.travel_date,
-    price: row.price,
-    priceBasis: priceBasisOf(row.price_basis),
-    currency: row.currency,
-    dealUrl: row.deal_url,
-    images: row.images.map((image) => ({ url: image.url })),
-    createdAt: row.created_at.toISOString(),
+    ...communityCardFields(row),
     mine,
     // Someone else's hidden post never reaches the feed; "hidden" is only ever reported on the caller's own.
     status: mine && row.status === "hidden" ? "hidden" : "active",
@@ -77,23 +60,13 @@ function toFeedItem(row: DealFinderFeedRow, userId: string): DealFinderFeedItem 
 
 function toPost(row: CommunityPost): DealFinderPost {
   return {
-    id: row.id,
-    title: row.title,
-    subtitle: row.subtitle,
-    destination: row.destination,
-    country: row.country,
-    hotelName: row.hotel_name,
-    tourOperator: row.tour_operator,
-    departureAirport: row.departure_airport,
-    boardBasis: row.board_basis,
-    nights: row.nights,
-    travelDate: row.travel_date,
-    price: row.price,
-    priceBasis: priceBasisOf(row.price_basis),
-    currency: row.currency,
-    dealUrl: row.deal_url,
-    images: row.images.map((image) => ({ url: image.url })),
-    createdAt: row.created_at.toISOString(),
+    ...communityCardFields({
+      ...row,
+      price_per_person: communityPricePerPerson(row.price, row.price_basis),
+      is_new: londonDay(row.created_at) === londonDay(new Date()),
+      // A card's poster name only shows in the feeds; the owner's own save needs none.
+      poster_name: null,
+    }),
     mine: true,
     status: row.status === "hidden" ? "hidden" : "active",
     hashtags: row.hashtags,
@@ -121,6 +94,11 @@ function toColumns(input: DealFinderPostInput, images: DealFinderPostColumns["im
     currency: deal.currency,
     deal_url: deal.dealUrl,
     hashtags: deal.hashtags,
+    hook: deal.hook,
+    caption: deal.caption,
+    who_for: deal.whoFor,
+    // The tile is derived on every save from the country and the form's holiday type.
+    region: communityRegionFor(deal.country, deal.holidayType),
     images,
     source_image_urls: input.images,
     form_values: input.formValues,
@@ -142,8 +120,8 @@ function asWrite(columns: DealFinderPostColumns): CommunityPostWrite {
 export const dealFinderService = {
   /** The feed: everything staff see plus the caller's own live posts (all), or just the caller's own (mine). */
   async list(userId: string, filters: DealFinderFeedFilters): Promise<DealFinderFeedPage> {
-    const { rows, total } = await dealFinderRepository.findFeedPaginated(filters, userId);
-    return { items: rows.map((row) => toFeedItem(row, userId)), total, page: filters.page, pageSize: filters.pageSize };
+    const { rows, total, facets, summary } = await dealFinderRepository.findFeedPaginated(filters, userId);
+    return { items: rows.map((row) => toFeedItem(row, userId)), total, page: filters.page, pageSize: filters.pageSize, facets, summary };
   },
 
   /** One of the caller's own live posts (hidden ones included), with its saved form values. */

@@ -18,8 +18,8 @@ function row(over: Partial<CommunityPost> = {}): CommunityPost {
     tour_operator: null, departure_airport: null, board_basis: null, nights: 7, travel_date: "2027-06-01", price: "499.00", price_basis: "pp",
     currency: "GBP", deal_url: null, hashtags: [], images: [], source_image_urls: [], status: "active", withdrawn_at: null,
     content_updated_at: new Date("2026-12-01"), source_updated_at: new Date("2026-12-10T10:00:00Z"), raw_payload: null,
-    created_at: new Date(), updated_at: new Date(), ...over,
-  };
+    created_at: new Date(), updated_at: new Date(), hook: null, caption: null, who_for: null, region: "other", ...over,
+  } as CommunityPost;
 }
 const input = (over: Record<string, unknown> = {}) => parseCommunityPostBody({ title: "T", destination: "Spain", nights: 7, travelDate: "2027-06-01", price: 499, priceBasis: "pp", ...over });
 
@@ -65,6 +65,33 @@ describe("upsert", () => {
     mocks.repo.applyDelivery.mockClear();
     await communityPostIngestService.upsert("e1", input({ images: ["https://x.test/a.jpg", "https://x.test/b.jpg"] }), {});
     expect(mocks.repo.applyDelivery.mock.calls[0][2].contentChanged).toBe(true);
+  });
+
+  it("counts the hook, caption and audience as content, and writes the tile from the country and holiday type on every delivery", async () => {
+    mocks.repo.findBySourceExternalId.mockResolvedValue(row());
+    for (const change of [{ hook: "Price drop" }, { caption: "Lovely" }, { whoFor: "Families" }]) {
+      mocks.repo.applyDelivery.mockClear();
+      await communityPostIngestService.upsert("e1", input(change), {});
+      expect(mocks.repo.applyDelivery.mock.calls[0][2].contentChanged).toBe(true);
+    }
+    mocks.repo.applyDelivery.mockClear();
+    await communityPostIngestService.upsert("e1", input({ country: "Spain", hook: "Hot deal", caption: "c", whoFor: "Couples" }), {});
+    expect(mocks.repo.applyDelivery.mock.calls[0][1]).toMatchObject({ region: "med", hook: "Hot deal", caption: "c", who_for: "Couples" });
+    mocks.repo.applyDelivery.mockClear();
+    await communityPostIngestService.upsert("e1", input({ country: "Spain", holidayType: "Cruise Package" }), {});
+    expect(mocks.repo.applyDelivery.mock.calls[0][1]).toMatchObject({ region: "cruise" });
+    // a changed tile alone (the holiday type is not stored) is not a content change
+    mocks.repo.applyDelivery.mockClear();
+    await communityPostIngestService.upsert("e1", input({ holidayType: "Cruise Package" }), {});
+    expect(mocks.repo.applyDelivery.mock.calls[0][2].contentChanged).toBe(false);
+  });
+
+  it("stamps the tile on a first delivery too", async () => {
+    mocks.repo.findBySourceExternalId.mockResolvedValue(null);
+    mocks.copyCommunityImages.mockResolvedValue([]);
+    mocks.repo.insert.mockImplementation(async (d: Record<string, unknown>) => ({ ...row(), ...d }));
+    await communityPostIngestService.upsert("e9", input({ country: "Jamaica" }), {});
+    expect(mocks.repo.insert.mock.calls[0][0]).toMatchObject({ region: "car", hook: null, caption: null, who_for: null });
   });
 
   it("passes an incoming sourceUpdatedAt through (the SQL keeps the old value when it is absent)", async () => {

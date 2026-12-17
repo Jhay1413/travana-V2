@@ -1,8 +1,7 @@
 import axiosClient from "@/api/client/axios-client";
 import { DEPARTURES_ENDPOINTS } from "@/api/endpoints";
-import { balancesQueryParams, ticketsQueryParams } from "../lib/list-params";
+import { ticketsQueryParams } from "../lib/list-params";
 import type {
-  BalancesPageParams,
   DepartureCheckKey,
   DepartureFacets,
   DeparturePage,
@@ -28,10 +27,6 @@ export const departuresApi = {
   },
   ticketsPage: async (params: TicketsPageParams): Promise<DeparturePage> => {
     const { data } = await axiosClient.get<DeparturePage>(DEPARTURES_ENDPOINTS.tickets, { params: ticketsQueryParams(params) });
-    return data;
-  },
-  balancesPage: async (params: BalancesPageParams): Promise<DeparturePage> => {
-    const { data } = await axiosClient.get<DeparturePage>(DEPARTURES_ENDPOINTS.balances, { params: balancesQueryParams(params) });
     return data;
   },
   facets: async (branchId?: string): Promise<DepartureFacets> => {

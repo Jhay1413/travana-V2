@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { MessageTemplateItem } from "../types";
 import {
+  detailKeysFor,
+  isBalanceTemplate,
   blockedChangeNote,
   BLOCKED_CHANGE_ADVICE,
   applyBodyEdit,
@@ -56,6 +58,20 @@ describe("detail chips offered", () => {
       "first_name", "destination", "departure_date", "quote_valid_until", "agent_name", "agency_name", "booking_reference",
     ]);
     expect(TEMPLATE_DETAIL_KEYS).not.toContain("days_to_go");
+  });
+});
+
+describe("balance details", () => {
+  it("offers the two money chips only for a balance template", () => {
+    expect(detailKeysFor(false)).toEqual(TEMPLATE_DETAIL_KEYS);
+    expect(detailKeysFor(true)).toEqual([...TEMPLATE_DETAIL_KEYS, "balance_amount", "balance_due_date"]);
+  });
+
+  it("spots a balance template by its use or by a detail it already holds", () => {
+    expect(isBalanceTemplate({ usedBy: ["balance_chase_2" as never] }, [])).toBe(true);
+    expect(isBalanceTemplate({ usedBy: [] }, ["first_name", "balance_amount"])).toBe(true);
+    expect(isBalanceTemplate({ usedBy: ["quote_link"] }, ["first_name"])).toBe(false);
+    expect(isBalanceTemplate(null, [])).toBe(false);
   });
 });
 

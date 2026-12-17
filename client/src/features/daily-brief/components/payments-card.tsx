@@ -1,15 +1,16 @@
+import { Link } from "wouter";
+import { balanceDrawerHref } from "@/lib/balance-links";
 import { cn } from "@/lib/utils";
 import { paymentDueLabel, paymentsSub } from "../lib/brief-format";
-import type { BriefPaymentRow, BriefPayments } from "../types";
+import type { BriefPayments } from "../types";
 
 interface PaymentsCardProps {
   payments: BriefPayments;
   todayYmd: string;
-  pendingBookingId: string | null;
-  onPaid: (row: BriefPaymentRow) => void;
 }
 
-export function PaymentsCard({ payments, todayYmd, pendingBookingId, onPaid }: PaymentsCardProps) {
+/** "Record payment" opens the booking's drawer on the Balances page; nothing is ticked from here any more. */
+export function PaymentsCard({ payments, todayYmd }: PaymentsCardProps) {
   return (
     <section className="rounded-[20px] border border-[#E3E8EF] bg-white p-4 xl:p-5" data-testid="brief-payments">
       <h2 className="text-[15px] font-semibold text-[#1F2937] xl:text-[16px]">Payments to chase this week</h2>
@@ -41,15 +42,13 @@ export function PaymentsCard({ payments, todayYmd, pendingBookingId, onPaid }: P
                     {[r.title, r.haysRef, r.agentName].filter(Boolean).join(" · ")}
                   </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => onPaid(r)}
-                  disabled={pendingBookingId === r.bookingId}
-                  className="h-8 rounded-[8px] bg-[#10B981] px-4 text-[12px] font-semibold text-white transition hover:bg-[#059669] disabled:opacity-60"
+                <Link
+                  href={balanceDrawerHref(r.bookingId)}
+                  className="inline-flex h-8 items-center rounded-[8px] bg-[#10B981] px-4 text-[12px] font-semibold text-white no-underline transition hover:bg-[#059669]"
                   data-testid={`brief-paid-${r.bookingId}`}
                 >
-                  Paid
-                </button>
+                  Record payment &rsaquo;
+                </Link>
               </li>
             );
           })}

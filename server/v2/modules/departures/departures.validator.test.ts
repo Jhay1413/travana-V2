@@ -1,6 +1,5 @@
 import { describe, it, expect } from "vitest";
 import {
-  balancesPageValidator,
   facetsValidator,
   listValidator,
   patchCheckValidator,
@@ -49,19 +48,6 @@ describe("ticketsPageValidator", () => {
     expect(ok({ operator: "x".repeat(201) })).toBe(false);
     expect(ok({ supplier: "TUI" })).toBe(false);
     expect(ok({ limit: "5" })).toBe(false);
-  });
-});
-
-describe("balancesPageValidator", () => {
-  const ok = (query: Record<string, unknown>) => balancesPageValidator.safeParse({ query }).success;
-
-  it("accepts unpaid, paid and all, with a supplier", () => {
-    for (const show of ["unpaid", "paid", "all"]) expect(ok({ show, supplier: "Jet2", page: "1", pageSize: "25", q: "S1" })).toBe(true);
-    expect(ok({ show: "todo" })).toBe(false);
-  });
-
-  it("uses supplier, not operator", () => {
-    expect(ok({ operator: "TUI" })).toBe(false);
   });
 });
 
@@ -136,9 +122,15 @@ describe("patchCheckValidator", () => {
   const run = (params: unknown, body: unknown) => patchCheckValidator.safeParse({ params, body }).success;
 
   it("accepts each known key with a boolean", () => {
-    for (const key of ["checkIn", "ticketsInHouse", "passportInfo", "ticketsPickUp", "completed", "fullyPaid"]) {
+    for (const key of ["checkIn", "ticketsInHouse", "passportInfo", "ticketsPickUp", "completed"]) {
       expect(run({ bookingId: ID }, { key, value: true })).toBe(true);
     }
+  });
+
+  it("refuses the paid tick: paid now comes from the payments recorded on Balances", () => {
+    const r = patchCheckValidator.safeParse({ params: { bookingId: ID }, body: { key: "fullyPaid", value: true } });
+    expect(r.success).toBe(false);
+    if (!r.success) expect(r.error.errors[0]?.message).toBe("Record payments on Balances instead of ticking Fully paid.");
   });
 
   it("rejects unknown keys, non-boolean values, extra fields and bad ids", () => {

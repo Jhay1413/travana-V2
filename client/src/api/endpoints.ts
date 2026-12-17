@@ -103,9 +103,25 @@ export const DEPARTURES_ENDPOINTS = {
   list: `${API_V2}/departures`,
   summary: `${API_V2}/departures/summary`,
   tickets: `${API_V2}/departures/tickets`,
-  balances: `${API_V2}/departures/balances`,
   facets: `${API_V2}/departures/facets`,
   checks: (bookingId: string) => `${API_V2}/departures/${encodeURIComponent(bookingId)}/checks`,
+} as const;
+
+/** Customer balances: payments, due dates and the staff-sent reminders. */
+const BALANCES_BASE = `${API_V2}/balances`;
+export const BALANCES_ENDPOINTS = {
+  summary: `${BALANCES_BASE}/summary`,
+  list: BALANCES_BASE,
+  detail: (bookingId: string) => `${BALANCES_BASE}/${encodeURIComponent(bookingId)}`,
+  payments: (bookingId: string) => `${BALANCES_BASE}/${encodeURIComponent(bookingId)}/payments`,
+  payment: (bookingId: string, paymentId: string) =>
+    `${BALANCES_BASE}/${encodeURIComponent(bookingId)}/payments/${encodeURIComponent(paymentId)}`,
+  dueDate: (bookingId: string) => `${BALANCES_BASE}/${encodeURIComponent(bookingId)}/due-date`,
+  reminders: (bookingId: string) => `${BALANCES_BASE}/${encodeURIComponent(bookingId)}/reminders`,
+  remindersBulk: `${BALANCES_BASE}/reminders/bulk`,
+  legacyPaid: (bookingId: string) => `${BALANCES_BASE}/${encodeURIComponent(bookingId)}/legacy-paid`,
+  /** Read-only payments for the booking page (any staff who can read the booking). */
+  bookingPayments: (bookingId: string) => `${BALANCES_BASE}/bookings/${encodeURIComponent(bookingId)}/payments`,
 } as const;
 
 export const TOUR_OPERATOR_ENDPOINTS = {

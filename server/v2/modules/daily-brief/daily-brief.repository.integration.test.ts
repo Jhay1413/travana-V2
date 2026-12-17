@@ -251,7 +251,8 @@ describe("feed, sign-ins and meeting ticks", () => {
 describe("bounded departures read and multi-branch totals", () => {
   it("reads departures inside the window plus unpaid balances due by the cut-off, and nothing else", async () => {
     const mk = async (travel: string, over: { paid?: boolean } = {}) => {
-      const b = await makeBooking({ transaction_id: (await deal()).id, travel_date: travel });
+      // Priced: a booking with no price is never owing, so it would never be "due".
+      const b = await makeBooking({ transaction_id: (await deal()).id, travel_date: travel, sales_price: "1000.00" });
       if (over.paid) await db.insert(bookingDepartureChecks).values({ bookingId: b.id, orgId, fullyPaid: true });
       return b.id;
     };

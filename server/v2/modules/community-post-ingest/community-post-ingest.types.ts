@@ -1,4 +1,5 @@
 import type { CommunityPost, CommunityPostStatus } from "@shared/schema";
+import type { CommunityWhoFor } from "@shared/community/community-feed.contract";
 
 /** The only scraper that pushes community posts today; (source, externalId) identifies a post. */
 export const COMMUNITY_POST_SOURCE = "ai-scraper";
@@ -35,6 +36,13 @@ export interface CommunityPostInput {
   currency: string;
   dealUrl: string | null;
   hashtags: string[];
+  /** Card hook ("Price drop"), at most 40 characters. */
+  hook: string | null;
+  /** Card caption, at most 500 characters. */
+  caption: string | null;
+  whoFor: CommunityWhoFor | null;
+  /** The holiday type NAME (only used to pick the Lodges / Cruises tile; not stored). */
+  holidayType: string | null;
   /** https URLs on the scraper's side; copied into our own storage. */
   images: string[];
   sourceUpdatedAt: Date | null;
@@ -58,5 +66,5 @@ export type CommunityPostWrite = Pick<
   CommunityPost,
   | "title" | "subtitle" | "destination" | "country" | "hotel_name" | "tour_operator" | "departure_airport" | "board_basis"
   | "nights" | "travel_date" | "price" | "price_basis" | "currency" | "deal_url" | "hashtags" | "images" | "source_image_urls"
-  | "source_updated_at" | "raw_payload"
+  | "source_updated_at" | "raw_payload" | "region" | "hook" | "caption" | "who_for"
 >;

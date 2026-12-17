@@ -2,20 +2,19 @@ import { AppError } from "../../utils/error-handler";
 import type { Scope } from "../../utils/scope";
 import { ukAddDays, ukDateString } from "../../utils/london-dates";
 import { branchService } from "../branch/branch.service";
-import { activityLogService } from "../activity-log/activity-log.service";
 import { bookingChecklistService } from "../booking-checklist/booking-checklist.service";
 import { bookingChecklistSync } from "../booking-checklist/booking-checklist-sync.service";
 import { departuresRepository } from "./departures.repository";
-import { balancesDueDates, bucketNotPaid, canComplete, patchFor, stampFor, stampWhat, summarise, toDepartureRow, withStored } from "./departures.math";
+import { BALANCE_ERRORS } from "@shared/balances/balances.contract";
+import { balancesDueDates, bucketNotPaid, canComplete, stampWhat, summarise, toDepartureRow, withStored } from "./departures.math";
 import {
-  DEFAULT_BALANCE_SHOW,
   DEFAULT_TICKET_SHOW,
   DEPARTURE_LIST_LIMITS,
   type DepartureFacets,
   type PagedDepartures,
 } from "@shared/departures/departures-list.contract";
 import type {
-  BalancesPageFilter, BalancesPageInput, DepartureAccess, DepartureCheckKey, DepartureFilter, DepartureRawRow, DepartureRow,
+  DepartureAccess, DepartureCheckKey, DepartureFilter, DepartureRawRow, DepartureRow,
   DepartureSummary, RawPage, TicketsPageFilter, TicketsPageInput,
 } from "./departures.types";
 
@@ -142,25 +141,6 @@ export const departuresService = {
     return { rows: raw.rows.map((r) => toDepartureRow(r, today)), total: raw.total, page, pageSize };
   },
 
-  /** One page of the Balances list: balance due now first, then soonest departure. Same rules as ticketsPage. */
-  async balancesPage(scope: Scope, input: BalancesPageInput, now: Date = new Date()): Promise<PagedDepartures<DepartureRow>> {
-    const access = await resolveAccessFor(scope, input.branchId);
-    const today = ukDateString(now);
-    const pageSize = input.pageSize ?? DEPARTURE_LIST_LIMITS.pageSize;
-    const page = input.page ?? 1;
-    const filter: BalancesPageFilter = {
-      ...access,
-      todayYmd: today,
-      show: input.show ?? DEFAULT_BALANCE_SHOW,
-      q: input.q?.trim() || null,
-      supplier: input.supplier || null,
-      limit: pageSize,
-      offset: (page - 1) * pageSize,
-    };
-    const raw = await pageSynced(() => departuresRepository.findBalancesPage(filter));
-    return { rows: raw.rows.map((r) => toDepartureRow(r, today)), total: raw.total, page, pageSize };
-  },
-
   /**
    * The tab badges, status-line counts and dropdown options over the whole scope (upcoming live bookings). The whole
    * scope is synced first, exactly as the unpaged list read did, so the counts follow the data.
@@ -207,6 +187,8 @@ export const departuresService = {
     value: boolean,
     now: Date = new Date(),
   ): Promise<DepartureRow> {
+    // Paid is derived from the payments recorded on Balances; it can no longer be ticked here.
+    if (key === "fullyPaid") throw new AppError(BALANCE_ERRORS.fullyPaidMoved, 400);
     const access = resolveAccess(scope);
     const raw = await departuresRepository.findRow({ ...access, fromYmd: null, toExclYmd: null, bookingId });
     if (!raw) throw new AppError("Booking not found", 404);
@@ -218,15 +200,6 @@ export const departuresService = {
     }
 
     const byName = scope.userId ? await departuresRepository.findUserName(scope.userId) : null;
-    if (key === "fullyPaid") {
-      // The paid tick is not part of the checklist: unchanged path.
-      const stamp = stampFor(scope.userId, byName, now, stampWhat(key, value));
-      const stored = await departuresRepository.upsertCheck(access.orgId, bookingId, patchFor(key, value), stamp);
-      if (value && !current.checks.fullyPaid) {
-        activityLogService.recordEntity(scope, "departure.paid", { type: "booking", id: bookingId, label: current.clientName }, { summary: "Marked a booking fully paid" });
-      }
-      return withStored(current, stored, today);
-    }
     // The four checks and completed go through the checklist, which also knows the derived ticks.
     const { stored, notice } = await bookingChecklistService.applyDepartureCheck({
       bookingId,
@@ -236,7 +209,7 @@ export const departuresService = {
       stampWhat: stampWhat(key, value),
       now,
     });
-    const row = withStored(current, stored, today);
+    const row = withStored(current, stored);
     return notice ? { ...row, notice } : row;
   },
 };

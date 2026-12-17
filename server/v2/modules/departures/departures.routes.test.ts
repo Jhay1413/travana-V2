@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from "vitest";
 import type { Request, Response, NextFunction } from "express";
 
 vi.mock("./departures.controller", () => ({
-  departuresController: { list: vi.fn(), summary: vi.fn(), setCheck: vi.fn(), ticketsPage: vi.fn(), balancesPage: vi.fn(), facets: vi.fn() },
+  departuresController: { list: vi.fn(), summary: vi.fn(), setCheck: vi.fn(), ticketsPage: vi.fn(), facets: vi.fn() },
 }));
 
 import router from "./departures.routes";
@@ -59,10 +59,13 @@ describe("departures routes - wiring", () => {
     expect(final).toBe(controller.summary);
   });
 
-  it("GET /tickets, /balances and /facets validate, then call their controller", () => {
+  it("the old GET /balances list is unmounted (Balances has its own module)", () => {
+    expect(layers.some((l) => l.route?.path === "/balances")).toBe(false);
+  });
+
+  it("GET /tickets and /facets validate, then call their controller", () => {
     for (const [path, final] of [
       ["/tickets", controller.ticketsPage],
-      ["/balances", controller.balancesPage],
       ["/facets", controller.facets],
     ] as const) {
       const [validator, last] = routeHandlers("get", path);

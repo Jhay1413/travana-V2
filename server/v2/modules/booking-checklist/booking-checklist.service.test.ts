@@ -33,7 +33,7 @@ const NOW = new Date("2026-12-09T10:00:00Z");
 const SCOPE = { orgId: "o1", branchId: "b1", orgRole: "agent", orgRoles: ["agent"], userId: "u1", branchType: "shop", ownsHomeworkerBranch: false } as Scope;
 const FACTS: BookingFacts = {
   bookingId: "b1", transactionId: "t1", clientId: "c1", orgId: "o1", title: "Crete", destination: null, reference: "HAY-1",
-  travelDate: "2027-08-01", nights: 7, adult: 2, child: 0, infant: 0, operatorName: "Jet2", balanceDueWeeks: 14,
+  travelDate: "2027-08-01", nights: 7, adult: 2, child: 0, infant: 0, operatorName: "Jet2", effectiveDue: "2027-04-25", paidInFull: false, owing: true,
   clientTitle: "Mr", clientFirstName: "Ann", clientSurname: "Lee", clientDob: "1985-01-01", clientDeleted: false,
 };
 const pax = (id: string, over: Partial<PassengerFact> = {}): PassengerFact => ({

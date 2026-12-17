@@ -12,8 +12,6 @@ describe("stampText", () => {
   it("names completed and paid", () => {
     expect(stampText("completed", true)).toBe("Completed");
     expect(stampText("completed", false)).toBe("Reopened");
-    expect(stampText("fullyPaid", true)).toBe("Fully paid");
-    expect(stampText("fullyPaid", false)).toBe("Marked not paid");
   });
 });
 

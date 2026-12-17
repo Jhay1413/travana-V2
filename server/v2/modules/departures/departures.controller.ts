@@ -3,7 +3,7 @@ import { asyncHandler } from "../../utils/async-handler";
 import { getScope } from "../../utils/scope";
 import { successResponse } from "../../utils/response";
 import { departuresService } from "./departures.service";
-import type { BalancesPageQuery, FacetsQuery, ListQuery, PatchCheckBody, SummaryQuery, TicketsPageQuery } from "./departures.validator";
+import type { FacetsQuery, ListQuery, PatchCheckBody, SummaryQuery, TicketsPageQuery } from "./departures.validator";
 
 const toNumber = (v: string | undefined): number | undefined => (v === undefined ? undefined : Number(v));
 
@@ -33,14 +33,6 @@ export const departuresController = {
       show, q, operator, branchId, page: toNumber(page), pageSize: toNumber(pageSize),
     });
     return successResponse(res, data, "Tickets retrieved successfully");
-  }),
-
-  balancesPage: asyncHandler(async (req: Request, res: Response) => {
-    const { show, q, supplier, branchId, page, pageSize } = req.query as unknown as BalancesPageQuery;
-    const data = await departuresService.balancesPage(getScope(req), {
-      show, q, supplier, branchId, page: toNumber(page), pageSize: toNumber(pageSize),
-    });
-    return successResponse(res, data, "Balances retrieved successfully");
   }),
 
   facets: asyncHandler(async (req: Request, res: Response) => {

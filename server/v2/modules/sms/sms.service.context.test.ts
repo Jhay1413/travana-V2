@@ -20,16 +20,42 @@ vi.mock("../platform-admin/platform-admin-credits.repository", () => ({
   startOfMonthUtc: vi.fn(),
 }));
 
+vi.mock("../balances/balances.service", () => ({ balancesService: { stillToPayForMessage: vi.fn() } }));
+
 import { buildContextForClient, sendAutoSmsTemplates, sendSms, CONNEXA_TIMEOUT_MS } from "./sms.service";
 import { smsRepository as repo } from "./sms.repository";
+import { balancesService } from "../balances/balances.service";
 
 const client = { id: "c1", orgId: "o1", email: "a@b.com", firstName: "Ann", surename: "Lee" };
-const july = { hays_ref: "JULY", supplier_ref: "S-JUL", travel_date: "2026-07-10", title: "Spain", sales_price: "1000", discounts: "200" };
-const december = { hays_ref: "DEC", supplier_ref: "S-DEC", travel_date: "2026-12-10", title: "Austria", sales_price: "2000", discounts: "0" };
+const july = { id: "bk-july", hays_ref: "JULY", supplier_ref: "S-JUL", travel_date: "2026-07-10", title: "Spain", sales_price: "1000", discounts: "200" };
+const december = { id: "bk-dec", hays_ref: "DEC", supplier_ref: "S-DEC", travel_date: "2026-12-10", title: "Austria", sales_price: "2000", discounts: "0" };
 
 beforeEach(() => {
   vi.resetAllMocks();
   vi.mocked(repo.isOrgActive).mockResolvedValue(true);
+  vi.mocked(balancesService.stillToPayForMessage).mockResolvedValue(80000);
+});
+
+describe("{{balance_due}} is the amount STILL TO PAY from the shared balances rule", () => {
+  it("shows the shared rule's figure for the booking (extras, upsells, payments and wallet credit are all in it), not sales minus discounts", async () => {
+    vi.mocked(repo.findActiveBookingForClient).mockResolvedValue(july as never);
+    vi.mocked(balancesService.stillToPayForMessage).mockResolvedValue(123456);
+    const ctx = await buildContextForClient(client, { bookingId: "bk-july" });
+    expect(balancesService.stillToPayForMessage).toHaveBeenCalledWith("bk-july");
+    expect(ctx.balance_due).toBe("£1234.56");
+  });
+
+  it("is £0.00 when the booking is paid in full", async () => {
+    vi.mocked(repo.findActiveBookingForClient).mockResolvedValue(july as never);
+    vi.mocked(balancesService.stillToPayForMessage).mockResolvedValue(0);
+    expect((await buildContextForClient(client, { bookingId: "bk-july" })).balance_due).toBe("£0.00");
+  });
+
+  it("is blank for a booking with no price", async () => {
+    vi.mocked(repo.findActiveBookingForClient).mockResolvedValue(july as never);
+    vi.mocked(balancesService.stillToPayForMessage).mockResolvedValue(null);
+    expect((await buildContextForClient(client, { bookingId: "bk-july" })).balance_due).toBe("");
+  });
 });
 
 describe("buildContextForClient and the booking it describes", () => {

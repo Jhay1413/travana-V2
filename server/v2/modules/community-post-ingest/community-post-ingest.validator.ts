@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { COMMUNITY_CAPTION_MAX, COMMUNITY_HOOK_MAX, COMMUNITY_WHO_FOR } from "@shared/community/community-feed.contract";
 import type { CommunityPostInput } from "./community-post-ingest.types";
 
 // PROVISIONAL contract: the body fields below AND the request signing string are not confirmed with the scraper yet.
@@ -78,6 +79,10 @@ export const communityPostBodySchema = z
       .max(30)
       .optional()
       .transform((list) => Array.from(new Set((list ?? []).map((t) => t.replace(/^#+/, "")).filter(Boolean)))),
+    hook: optionalText(COMMUNITY_HOOK_MAX),
+    caption: optionalText(COMMUNITY_CAPTION_MAX),
+    whoFor: z.enum(COMMUNITY_WHO_FOR).nullish().transform((v) => v ?? null),
+    holidayType: optionalText(60),
     images: z
       .array(httpsUrl(2000))
       .max(10)

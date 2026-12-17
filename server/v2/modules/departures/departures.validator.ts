@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { BALANCE_SHOWS, DEPARTURE_LIST_LIMITS, TICKET_SHOWS } from "@shared/departures/departures-list.contract";
+import { BALANCE_ERRORS } from "@shared/balances/balances.contract";
+import { DEPARTURE_LIST_LIMITS, TICKET_SHOWS } from "@shared/departures/departures-list.contract";
 import { ukAddDays, ukDateString } from "../../utils/london-dates";
 
 const DAY_MS = 86_400_000;
@@ -22,7 +23,6 @@ export const CHECK_KEYS = [
   "passportInfo",
   "ticketsPickUp",
   "completed",
-  "fullyPaid",
 ] as const;
 
 /** A lone bound may not reach further than the 400 day window from London today. */
@@ -102,20 +102,21 @@ export const ticketsPageValidator = z.object({
   query: z.object({ ...pagingShape, show: z.enum(TICKET_SHOWS).optional(), operator: nameFilter("operator") }).strict(),
 });
 
-export const balancesPageValidator = z.object({
-  query: z.object({ ...pagingShape, show: z.enum(BALANCE_SHOWS).optional(), supplier: nameFilter("supplier") }).strict(),
-});
-
 export const facetsValidator = z.object({ query: z.object({ branchId }).strict() });
 
 export const patchCheckValidator = z.object({
   params: z.object({ bookingId: z.string().uuid("bookingId must be a valid id") }),
-  body: z.object({ key: z.enum(CHECK_KEYS), value: z.boolean() }).strict(),
+  // "fullyPaid" is no longer a tick: paid comes from the payments recorded on Balances.
+  body: z.object({
+    key: z.enum(CHECK_KEYS, {
+      errorMap: (_issue, ctx) => ({ message: ctx.data === "fullyPaid" ? BALANCE_ERRORS.fullyPaidMoved : ctx.defaultError }),
+    }),
+    value: z.boolean(),
+  }).strict(),
 });
 
 export type ListQuery = z.infer<typeof listQuery>;
 export type SummaryQuery = z.infer<typeof summaryValidator>["query"];
 export type TicketsPageQuery = z.infer<typeof ticketsPageValidator>["query"];
-export type BalancesPageQuery = z.infer<typeof balancesPageValidator>["query"];
 export type FacetsQuery = z.infer<typeof facetsValidator>["query"];
 export type PatchCheckBody =z.infer<typeof patchCheckValidator>["body"];

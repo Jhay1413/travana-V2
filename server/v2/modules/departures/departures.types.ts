@@ -1,4 +1,4 @@
-import type { BalanceCounts, BalanceShow, TicketCounts, TicketShow } from "@shared/departures/departures-list.contract";
+import type { BalanceCounts, TicketCounts, TicketShow } from "@shared/departures/departures-list.contract";
 
 export interface DepartureChecks {
   checkIn: boolean;
@@ -40,9 +40,15 @@ export interface DepartureRow {
   lastChange: DepartureLastChange | null;
   /** Final-balance date (YYYY-MM-DD): travel date minus the main operator's balance-due weeks (14 when unknown). */
   finalBalanceDate: string;
+  /** The due date in force (YYYY-MM-DD): a date staff moved on Balances, else finalBalanceDate. */
+  effectiveDue: string;
+  /** How a paid booking got there (payments reach the total, or the old tick); null when it is not paid in full. */
+  paidVia: "payments" | "tick" | null;
+  /** Not paid in full AND a total above 0; false for a booking with no price. */
+  owing: boolean;
   /**
-   * Balance due now: not ticked fully paid, not departed, and London today is on or after finalBalanceDate.
-   * The same rule as the dashboard's Balances to collect card (math.isBalanceDue).
+   * Balance due now: owing (not paid in full, and a price above 0) (checks.fullyPaid is the DERIVED rule, see balances.sql), not departed, and
+   * London today is on or after effectiveDue. The same rule as the dashboard's Balances to collect card (math.isDueOn).
    */
   dueNow: boolean;
   /** Only on the answer to a tick: a plain sentence when the data keeps a step done after an untick. */
@@ -116,12 +122,6 @@ export interface TicketsPageFilter extends PageFilterBase {
   operator: string | null;
 }
 
-export interface BalancesPageFilter extends PageFilterBase {
-  show: BalanceShow;
-  /** Exact supplier (main operator) name; null = all. */
-  supplier: string | null;
-}
-
 interface PageInputBase {
   branchId?: string;
   q?: string;
@@ -133,11 +133,6 @@ interface PageInputBase {
 export interface TicketsPageInput extends PageInputBase {
   show?: TicketShow;
   operator?: string;
-}
-
-export interface BalancesPageInput extends PageInputBase {
-  show?: BalanceShow;
-  supplier?: string;
 }
 
 /** One page as the database returns it, with the size of the whole filtered set. */
@@ -153,10 +148,10 @@ export interface FacetsRaw {
   operatorNames: string[];
 }
 
-/** An upcoming unpaid booking with its main operator's balance-due weeks (null = no operator link). */
+/** An upcoming booking that is not paid in full, with the due date in force (a moved date, else operator weeks). */
 export interface BalanceCandidate {
   travelDate: string;
-  balanceDueWeeks: number | null;
+  effectiveDue: string;
 }
 
 /** One list-query row as the database returns it. */
@@ -180,6 +175,7 @@ export interface DepartureRawRow {
   passportInfo: boolean | null;
   ticketsPickUp: boolean | null;
   completed: boolean | null;
+  /** The DERIVED paid-in-full rule (payments reach the total, or the old tick counts), not the raw tick. */
   fullyPaid: boolean | null;
   lastChangeBy: string | null;
   lastChangeByName: string | null;
@@ -187,6 +183,11 @@ export interface DepartureRawRow {
   lastChangeWhat: string | null;
   /** Main operator's balance-due weeks for this org; null = no operator or no org_tour_operator row. */
   balanceDueWeeks: number | null;
+  /** The due date in force, YYYY-MM-DD. */
+  effectiveDue: string;
+  paidVia: string | null;
+  /** Not paid in full AND a total above 0. A booking with no price is never owing (Balances shows "No price set"). */
+  owing: boolean;
 }
 
 /** The stored checks row after an upsert. */

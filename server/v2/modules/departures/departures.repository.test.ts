@@ -47,13 +47,14 @@ describe("departuresRepository.listBalanceCandidates", () => {
     expect(text).toContain('"transaction"."branch_id" = ');
     expect(text).toContain("<> 'LOST'");
     expect(text).toContain('"booking_table"."travel_date" >= ');
-    expect(text).toContain('"booking_departure_checks"."fully_paid" IS NOT TRUE');
+    expect(text).toContain("NOT ((");
+    expect(text).toContain('"booking_payments"');
     expect(params).toEqual(expect.arrayContaining(["o1", "b1", "2026-10-20"]));
   });
 
-  it("returns the date and weeks the database gave", async () => {
-    setRows([{ travelDate: "2027-01-26", balanceDueWeeks: null }]);
-    expect(await departuresRepository.listBalanceCandidates(OPEN)).toEqual([{ travelDate: "2027-01-26", balanceDueWeeks: null }]);
+  it("returns the date and the due date in force the database gave", async () => {
+    setRows([{ travelDate: "2027-01-26", effectiveDue: "2026-10-20" }]);
+    expect(await departuresRepository.listBalanceCandidates(OPEN)).toEqual([{ travelDate: "2027-01-26", effectiveDue: "2026-10-20" }]);
   });
 });
 
@@ -65,7 +66,6 @@ describe("departuresRepository.listRows limit", () => {
 });
 
 const TICKETS = { orgId: "o1", branchId: null, todayYmd: "2026-10-20", q: null, limit: 25, offset: 0, show: "todo", operator: null } as const;
-const BALANCES = { orgId: "o1", branchId: "b1", todayYmd: "2026-10-20", q: null, limit: 25, offset: 0, show: "unpaid", supplier: null } as const;
 
 describe("departuresRepository.findTicketsPage", () => {
   it("filters in SQL (org first, from today, not completed) and orders by travel date, name, booking id", async () => {
@@ -95,20 +95,6 @@ describe("departuresRepository.findTicketsPage", () => {
     await departuresRepository.findTicketsPage({ ...TICKETS, offset: 50, q: "rhodes" });
     expect(renderWhere(0).text).toBe(renderWhere(1).text);
     expect(renderWhere(1).params).toContain("%rhodes%");
-  });
-});
-
-describe("departuresRepository.findBalancesPage", () => {
-  it("narrows the branch, reads the paid tick and puts balance due now first", async () => {
-    await departuresRepository.findBalancesPage(BALANCES);
-    const { text, params } = renderWhere(0);
-    expect(text).toContain('"transaction"."branch_id" = ');
-    expect(text).toContain('"booking_departure_checks"."fully_paid" IS NOT TRUE');
-    expect(params).toEqual(expect.arrayContaining(["o1", "b1", "2026-10-20"]));
-    const order = renderOrderBy(0);
-    expect(order).toContain("COALESCE(");
-    expect(order.indexOf(") DESC")).toBeGreaterThan(0);
-    expect(order.indexOf(") DESC")).toBeLessThan(order.indexOf('"booking_table"."travel_date" ASC'));
   });
 });
 

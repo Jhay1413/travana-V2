@@ -272,19 +272,22 @@ export function buildDepartureDays(
   return out;
 }
 
-/** Balances not ticked fully paid whose due date is past or falls by the Sunday that closes this week. */
+/**
+ * Balances not paid in full (the shared Balances rule: checks.fullyPaid is derived) whose due date in force (a moved
+ * date, else the operator-weeks date) is past or falls by the Sunday that closes this week.
+ */
 export function buildPayments(rows: DepartureRow[], agents: Map<string, BriefBookingAgent>, todayYmd: string): BriefPayments {
   const weekEnd = weekEndSunday(todayYmd);
   const due = rows
-    .filter((r) => !r.checks.fullyPaid && r.travelDate >= todayYmd && r.finalBalanceDate <= weekEnd)
+    .filter((r) => r.owing && r.travelDate >= todayYmd && r.effectiveDue <= weekEnd)
     .map((r): BriefPaymentRow => ({
       bookingId: r.bookingId,
       clientName: r.clientName,
       title: r.title,
       haysRef: r.haysRef,
       agentName: agents.get(r.bookingId)?.agentName ?? null,
-      dueDate: r.finalBalanceDate,
-      daysOverdue: daysBetweenYmd(r.finalBalanceDate, todayYmd),
+      dueDate: r.effectiveDue,
+      daysOverdue: daysBetweenYmd(r.effectiveDue, todayYmd),
     }))
     .sort((a, b) => a.dueDate.localeCompare(b.dueDate) || a.clientName.localeCompare(b.clientName));
   const overdue = due.filter((r) => r.daysOverdue > 0).length;
@@ -311,6 +314,12 @@ export function feedText(row: BriefFeedRow): string {
       return `${who} marked a deal as lost`;
     case "departure.paid":
       return `${who} ticked ${label ?? "a booking"} as fully paid`;
+    case "balance.payment_recorded":
+      return `${who} recorded a payment${label ? ` from ${label}` : ""}`;
+    case "balance.due_moved":
+      return `${who} moved a balance due date${label ? ` for ${label}` : ""}`;
+    case "balance.reminder_sent":
+      return `${who} sent a balance reminder${label ? ` to ${label}` : ""}`;
     default:
       return who;
   }

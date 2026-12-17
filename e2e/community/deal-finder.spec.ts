@@ -401,8 +401,11 @@ test.describe("deal finder: Add deal", () => {
     await page.goto("/community-posts");
     await page.getByTestId("input-search-community-posts").fill(deal.title);
     await expect(page.getByTestId(`card-community-post-${id}`)).toBeVisible();
-    await expect(page.getByTestId(`badge-price-${id}`)).toContainText("1,000");
-    await expect(page.getByTestId(`badge-price-${id}`)).toContainText(/pp|per person/i);
+    await expect(page.getByTestId(`badge-price-${id}`)).toHaveText("£1,000");
+    await expect(page.getByTestId(`card-community-post-${id}`)).toContainText("per person");
+    // The poster line names the deal finder.
+    await expect(page.getByTestId(`text-poster-${id}`)).toHaveText(df.name);
+    await expect(page.getByTestId(`badge-type-${id}`)).toHaveText("Mediterranean"); // Spain
     await expect(page.getByTestId(`button-edit-deal-${id}`)).toBeVisible();
     await expect(page.getByTestId(`button-remove-deal-${id}`)).toBeVisible();
     await expect(page.getByTestId(`button-add-to-social-${id}`)).toHaveCount(0);
@@ -437,6 +440,92 @@ test.describe("deal finder: Add deal", () => {
     expect((await page.request.delete(`${POSTS}/${ingestId}`)).status()).toBe(404);
     expect((await dealRow(othersId)).status).toBe("active");
     expect((await dealRow(ingestId)).status).toBe("active");
+  });
+
+  test("the Community card section (hook, caption, who it's for) is saved, shows on the card for the deal finder and for an agency, and the Who it's for filter finds it; editing only the caption counts as a change", async ({ page }) => {
+    const df = await seedDealFinder();
+    const agency = await seedDealsAgency();
+    await fakeStorage(page);
+    await signIn(page, df.email);
+    const deal = newDeal();
+    const dialog = await openAndFillDealForm(page, deal);
+    await expect(dialog.getByTestId("drawer-section-community-card")).toBeVisible();
+    await dialog.getByTestId("input-community-hook").fill("Price drop");
+    await dialog.getByTestId("textarea-community-caption").fill("A week of sun for the whole family");
+    await dialog.getByTestId("select-community-who-for").selectOption("Families");
+    await dialog.getByTestId("form-drawer-submit").click();
+    await expectToast(page, "Deal added");
+    const id = await postIdByTitle(deal.title);
+    const row = (await queryRows<{ hook: string | null; caption: string | null; who_for: string | null; region: string | null }>(`select hook, caption, who_for, region from community_posts where id = $1`, [id]))[0];
+    expect(row).toMatchObject({ hook: "Price drop", caption: "A week of sun for the whole family", who_for: "Families", region: "med" });
+
+    // The deal finder's own board: hook in the headline, caption and the Families chip; the Who it's for filter finds it.
+    await page.goto(`/community-posts?q=${encodeURIComponent(deal.title)}`);
+    await expect(page.getByTestId(`text-title-${id}`)).toHaveText(`Price drop: ${deal.title}`);
+    const card = page.getByTestId(`card-community-post-${id}`);
+    await expect(card).toContainText("A week of sun for the whole family");
+    await expect(card).toContainText("Families");
+    await expect(page.getByTestId("filter-who-Families")).toContainText("1");
+    await expect(page.getByTestId("filter-who-Couples")).toBeDisabled();
+    await page.getByTestId("filter-who-Families").click();
+    await expect(page.getByTestId(`pill-who-Families`)).toBeVisible();
+    await expect(card).toBeVisible();
+    // The deal finder has no Add to Social Posts; "Edit post" and "Remove" are on its own card.
+    await expect(page.getByTestId(`button-add-to-social-${id}`)).toHaveCount(0);
+    await expect(page.getByTestId(`button-edit-deal-${id}`)).toHaveText("Edit post");
+
+    // An agency sees the same card content (no Edit).
+    await signIn(page, agency.agentEmail);
+    await page.goto(`/community-posts?q=${encodeURIComponent(deal.title)}`);
+    await expect(page.getByTestId(`text-title-${id}`)).toHaveText(`Price drop: ${deal.title}`);
+    await expect(page.getByTestId(`text-poster-${id}`)).toHaveText(df.name);
+    await expect(page.getByTestId(`card-community-post-${id}`)).toContainText("Families");
+    await expect(page.getByTestId(`button-edit-deal-${id}`)).toHaveCount(0);
+    const { quoteId } = await (async () => {
+      const res = await page.request.post(`/api/v2/community-posts/${id}/add-to-social`);
+      expect(res.status(), await res.text()).toBe(200);
+      return ((await res.json()) as { data: { quoteId: string } }).data;
+    })();
+    const warning = async () => ((await (await page.request.get(`/api/v2/quotes/free/${quoteId}`)).json()) as { data: { communitySourceWarning: string | null } }).data.communitySourceWarning;
+    expect(await warning()).toBeNull();
+
+    // Editing only the caption is a content change: the agency's quote says the source changed.
+    await page.waitForTimeout(1100);
+    await signIn(page, df.email);
+    await page.goto(`/community-posts?q=${encodeURIComponent(deal.title)}`);
+    await page.getByTestId(`button-edit-deal-${id}`).click();
+    const edit = page.getByTestId("community-deal-dialog");
+    await expect(edit.getByTestId("textarea-community-caption")).toHaveValue("A week of sun for the whole family", { timeout: 30_000 });
+    await expect(edit.getByTestId("input-community-hook")).toHaveValue("Price drop");
+    await edit.getByTestId("textarea-community-caption").fill("Now with free kids places");
+    await edit.getByTestId("form-drawer-submit").click();
+    await expectToast(page, "Agencies that added it will see that it changed");
+    await signIn(page, agency.agentEmail);
+    expect(await warning()).toBe("changed");
+  });
+
+  test("Mine is kept in the address (owner=mine) across a reload, and another person's card has no footer buttons", async ({ page }) => {
+    const df = await seedDealFinder();
+    const other = await seedDealFinder({ lastName: unique("Oth") });
+    await signIn(page, other.email);
+    const othersId = await apiDeal(page, `E2E Others Footer ${unique("o")}`);
+    await signIn(page, df.email);
+    const mineTitle = `E2E Mine Footer ${unique("m")}`;
+    const mineId = await apiDeal(page, mineTitle);
+
+    await page.goto("/community-posts");
+    await page.getByTestId("chip-deal-owner-mine").click();
+    await expect.poll(() => new URL(page.url()).searchParams.get("owner")).toBe("mine");
+    await page.reload();
+    await expect(page.getByTestId("chip-deal-owner-mine")).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByTestId(`card-community-post-${mineId}`)).toBeVisible();
+    await expect(page.getByTestId(`card-community-post-${othersId}`)).toHaveCount(0);
+
+    // All: the other person's card shows no Edit, Remove or Add buttons.
+    await page.getByTestId("chip-deal-owner-all").click();
+    await page.getByTestId("input-search-community-posts").fill("E2E Others Footer");
+    await expect(page.getByTestId(`card-community-post-${othersId}`)).toBeVisible();
+    await expect(page.getByTestId(`card-community-post-${othersId}`).getByRole("button")).toHaveCount(0);
   });
 
   test("saving an empty form is refused and stores nothing", async ({ page }) => {
@@ -541,7 +630,7 @@ test.describe("deal finder: the agent's copy follows the deal", () => {
     await page.goto("/community-posts");
     await page.getByTestId("input-search-community-posts").fill(deal.title);
     await expect(page.getByTestId(`card-community-post-${id}`)).toBeVisible();
-    await expect(page.getByTestId(`badge-price-${id}`)).toContainText("1,000");
+    await expect(page.getByTestId(`badge-price-${id}`)).toHaveText("£1,000");
     await expect(page.getByTestId(`button-edit-deal-${id}`)).toHaveCount(0);
     await page.getByTestId(`button-add-to-social-${id}`).click();
     await expect(page).toHaveURL(/\/social-posts/);

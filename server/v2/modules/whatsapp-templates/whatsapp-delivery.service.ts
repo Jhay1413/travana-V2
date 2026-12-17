@@ -103,6 +103,8 @@ export interface VariableContext {
   /** The portal address (/portal/login). Required by any template that maps portal_link. */
   portalLink?: string;
   balanceDueDate?: string | null;
+  /** The amount still to pay, already formatted ("£850"). Only the balance reminders staff send carry one. */
+  balanceAmount?: string | null;
 }
 
 // Meta rejects empty template parameters, so every resolved value is non-empty.
@@ -158,6 +160,11 @@ export async function resolveVariableValues(
         break;
       case "balance_due_date":
         values[key] = nonEmpty(ctx.balanceDueDate, "the date on your booking");
+        break;
+      case "balance_amount":
+        // A money amount is never guessed: the balance reminders always pass the computed figure.
+        if (!ctx.balanceAmount) throw new AppError("Balance amount is not available for this send", 500);
+        values[key] = ctx.balanceAmount;
         break;
       case "portal_link":
         if (!ctx.portalLink) throw new AppError("Portal link is not available for this send", 500);

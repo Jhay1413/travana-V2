@@ -31,7 +31,7 @@ describe("testCandidates", () => {
     const v = view([
       item("booking_confirmation"),
       item("portal_ready", { on: true, canSwitchOn: false, state: "sending" }),
-      item("balance_reminder", { template: null, canSwitchOn: false }),
+      item("welcome_home", { template: null, canSwitchOn: false }),
       item("departure_reminder", { template: { name: "t", channelId: "c", language: "en", status: "pending" } }),
       item("portal_sign_in"),
       item("birthday"),
@@ -52,8 +52,8 @@ describe("whatItDoes", () => {
   });
 
   it("WhatsApp shows each automatic message with its real state, between the plain lines", () => {
-    const rows = whatItDoes("whatsapp", view([item("booking_confirmation", { on: true, state: "sending" }), item("balance_reminder", { state: "paused", stateReason: "scheduler_off", on: true }), item("out_of_hours")]));
-    expect(rows.map((r) => r.label)).toEqual(["Two-way chats", "booking_confirmation", "balance_reminder", "out_of_hours", "Send quote links"]);
+    const rows = whatItDoes("whatsapp", view([item("booking_confirmation", { on: true, state: "sending" }), item("departure_reminder", { state: "paused", stateReason: "scheduler_off", on: true }), item("out_of_hours")]));
+    expect(rows.map((r) => r.label)).toEqual(["Two-way chats", "booking_confirmation", "departure_reminder", "out_of_hours", "Send quote links"]);
     expect(rows[1].note).toMatchObject({ text: "On", tone: "green" });
     expect(rows[2].note?.tone).toBe("amber");
     expect(rows.find((r) => r.label === "out_of_hours")?.note).toMatchObject({ text: "Off", tone: "grey" });
@@ -65,7 +65,7 @@ describe("whatItDoes", () => {
   });
 
   it("lists every automatic message with its own state, the out-of-hours reply included (it does go by WhatsApp)", () => {
-    const keys: AutoMessageItem["key"][] = ["booking_confirmation", "portal_ready", "balance_reminder", "departure_reminder", "portal_sign_in", "quote_follow_up", "welcome_home", "birthday", "out_of_hours"];
+    const keys: AutoMessageItem["key"][] = ["booking_confirmation", "portal_ready", "departure_reminder", "portal_sign_in", "quote_follow_up", "welcome_home", "birthday", "out_of_hours"];
     const rows = whatItDoes("whatsapp", view(keys.map((k) => item(k))));
     expect(rows.map((r) => r.label)).toEqual(["Two-way chats", ...keys, "Send quote links"]);
     expect(rows.filter((r) => keys.includes(r.label as AutoMessageItem["key"])).every((r) => r.note !== undefined)).toBe(true);

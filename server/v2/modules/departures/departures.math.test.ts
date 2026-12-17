@@ -9,7 +9,7 @@ function row(travelDate: string, checks: Partial<DepartureChecks> = {}, dueNow?:
     bookingId: travelDate, transactionId: "t", clientId: "c", clientName: "A B", leadPassenger: "A B", travelDate,
     nights: 7, travellers: 2, title: null, destination: null, operatorName: null, operatorLogoUrl: null, haysRef: "H", supplierRef: "S",
     checks: { ...NONE, ...checks }, lastChange: null,
-    finalBalanceDate: travelDate, dueNow: dueNow ?? !checks.fullyPaid,
+    finalBalanceDate: travelDate, effectiveDue: travelDate, paidVia: null, owing: !checks.fullyPaid, dueNow: dueNow ?? !checks.fullyPaid,
   };
 }
 
@@ -134,7 +134,7 @@ describe("bucketNotPaid", () => {
 describe("balancesDueDates", () => {
   const TODAY = "2026-10-20";
   // 14 weeks = 98 days: 2027-01-26 is exactly 98 days after TODAY. 16 weeks = 112 days: 2027-02-09.
-  const c = (travelDate: string, balanceDueWeeks: number | null) => ({ travelDate, balanceDueWeeks });
+  const c = (travelDate: string, balanceDueWeeks: number | null) => ({ travelDate, effectiveDue: finalBalanceDate(travelDate, balanceDueWeeks) });
 
   it("a 14 week operator is due on the boundary day and not one day earlier", () => {
     expect(balancesDueDates([c("2027-01-26", 14)], TODAY)).toEqual(["2027-01-26"]);
@@ -189,8 +189,23 @@ describe("finalBalanceDate and isBalanceDue", () => {
       title: null, destination: null, operatorName: null, operatorLogoUrl: null, haysRef: "H", supplierRef: "S",
       checkIn: null, ticketsInHouse: null, passportInfo: null, ticketsPickUp: null, completed: null, fullyPaid: null,
       lastChangeBy: null, lastChangeByName: null, lastChangeAt: null, lastChangeWhat: null, balanceDueWeeks: 14,
+      effectiveDue: "2026-07-19", paidVia: null, owing: true,
     };
-    expect(toDepartureRow(raw, TODAY)).toMatchObject({ dueNow: true, finalBalanceDate: "2026-07-19" });
-    expect(toDepartureRow({ ...raw, fullyPaid: true }, TODAY).dueNow).toBe(false);
+    expect(toDepartureRow(raw, TODAY)).toMatchObject({ dueNow: true, finalBalanceDate: "2026-07-19", effectiveDue: "2026-07-19", paidVia: null });
+    expect(toDepartureRow({ ...raw, fullyPaid: true, paidVia: "payments", owing: false }, TODAY)).toMatchObject({ dueNow: false, paidVia: "payments" });
+    // A booking with no price is never owing, so never due, however late its date.
+    expect(toDepartureRow({ ...raw, fullyPaid: false, owing: false }, TODAY)).toMatchObject({ dueNow: false, owing: false });
+  });
+
+  it("a moved due date drives dueNow: not due before it, due on it", () => {
+    const raw = {
+      bookingId: "b", transactionId: "t", clientId: "c", firstName: "A", surename: "B", travelDate: "2026-12-25", nights: 7, travellers: 2,
+      title: null, destination: null, operatorName: null, operatorLogoUrl: null, haysRef: "H", supplierRef: "S",
+      checkIn: null, ticketsInHouse: null, passportInfo: null, ticketsPickUp: null, completed: null, fullyPaid: false,
+      lastChangeBy: null, lastChangeByName: null, lastChangeAt: null, lastChangeWhat: null, balanceDueWeeks: 14,
+      effectiveDue: "2026-10-21", paidVia: null, owing: true,
+    };
+    expect(toDepartureRow(raw, TODAY).dueNow).toBe(false);
+    expect(toDepartureRow({ ...raw, effectiveDue: "2026-10-20" }, TODAY).dueNow).toBe(true);
   });
 });

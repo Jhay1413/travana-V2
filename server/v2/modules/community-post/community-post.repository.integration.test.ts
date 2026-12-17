@@ -30,7 +30,8 @@ const bm1 = () => scope({ orgRole: "branch_manager", orgRoles: ["branch_manager"
 const adminShop1 = () => scope({ orgRole: "org_admin", orgRoles: ["org_admin"] });
 const platformNoOrg = () => scope({ orgId: "", orgRole: "platform_admin", orgRoles: ["platform_admin"], branchId: null });
 const platformInside = () => scope({ orgRole: "platform_admin", orgRoles: ["platform_admin"], branchId: null, impersonating: true });
-const filters = (added: "all" | "added" | "not_added" = "all") => ({ page: 1, pageSize: 50, added });
+const feedDefaults = { when: "all" as const, sort: "new" as const, regions: [], dests: [], price: [], board: [], who: [], from: [] };
+const filters = (added: "all" | "added" | "not_added" = "all") => ({ page: 1, pageSize: 50, ...feedDefaults, added });
 
 async function makePost(over: Partial<typeof community_posts.$inferInsert> = {}) {
   const [row] = await db
@@ -82,7 +83,7 @@ describe("feed visibility", () => {
   it("filters by search and destination", async () => {
     await makePost({ title: "Sunny Spain", destination: "Majorca" });
     await makePost({ title: "Greek Isles", destination: "Crete" });
-    expect((await communityPostRepository.findVisiblePaginated({ ...filters(), search: "sunny" }, agent1())).rows).toHaveLength(1);
+    expect((await communityPostRepository.findVisiblePaginated({ ...filters(), q: "sunny" }, agent1())).rows).toHaveLength(1);
     expect((await communityPostRepository.findVisiblePaginated({ ...filters(), destination: "CRE" }, agent1())).rows[0].destination).toBe("Crete");
   });
 });

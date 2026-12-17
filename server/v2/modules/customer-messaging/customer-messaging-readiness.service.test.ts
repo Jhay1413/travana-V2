@@ -39,7 +39,7 @@ beforeEach(() => {
   vi.mocked(repo.isOrgActive).mockResolvedValue(true);
   vi.mocked(repo.isLogAvailable).mockResolvedValue(true);
   vi.mocked(settings.getPurposeTemplates).mockResolvedValue({
-    booking_confirmation: cfg("a_tpl"), portal_ready: cfg("b_tpl", vars("client_first_name", "portal_link")), balance_reminder: cfg("c_tpl"), departure_reminder: cfg("d_tpl"),
+    booking_confirmation: cfg("a_tpl"), portal_ready: cfg("b_tpl", vars("client_first_name", "portal_link")), departure_reminder: cfg("d_tpl"),
   });
   vi.mocked(settings.getPinReset).mockResolvedValue({ templateName: "pin", templateLanguage: "en", channelId: "ch1", variables: {} });
   vi.mocked(conversationIntegrationService.resolveConfig).mockResolvedValue({ baseUrl: "http://x", token: "t" });
@@ -55,7 +55,7 @@ describe("readiness on WhatsApp", () => {
   it("everything switched on, connected, logged and with an approved, matching template is ready; five message types", async () => {
     const r = await svc.getReadiness("o1");
     expect(r.autoChannel).toBe("whatsapp");
-    expect(r.purposes.map((p) => p.purpose)).toEqual(["booking_confirmation", "portal_ready", "balance_reminder", "departure_reminder", "portal_sign_in"]);
+    expect(r.purposes.map((p) => p.purpose)).toEqual(["booking_confirmation", "portal_ready", "departure_reminder", "portal_sign_in"]);
     expect(r.purposes.every((p) => p.ready && p.reason === null && p.switchedOn && p.channel === "whatsapp")).toBe(true);
   });
 
@@ -96,7 +96,7 @@ describe("readiness on WhatsApp", () => {
   it("without the log table WhatsApp is not ready (it would send nothing): waiting for a database update", async () => {
     vi.mocked(repo.isLogAvailable).mockResolvedValue(false);
     const r = await svc.getReadiness("o1");
-    for (const p of ["booking_confirmation", "portal_ready", "balance_reminder", "departure_reminder"]) expect(find(r, p)).toMatchObject({ ready: false, reason: "database_update_needed" });
+    for (const p of ["booking_confirmation", "portal_ready", "departure_reminder"]) expect(find(r, p)).toMatchObject({ ready: false, reason: "database_update_needed" });
   });
 
   it("a suspended agency is never ready, whatever else is set up", async () => {
@@ -135,17 +135,16 @@ describe("readiness on WhatsApp", () => {
     const r = await svc.getReadiness("o1");
     expect(find(r, "booking_confirmation")).toMatchObject({ switchedOn: true, hasSwitch: true, ready: true });
     expect(find(r, "portal_ready")).toMatchObject({ switchedOn: false, hasSwitch: true, ready: false, reason: "switched_off" });
-    for (const p of ["balance_reminder", "departure_reminder"]) expect(find(r, p)).toMatchObject({ switchedOn: false, hasSwitch: false, reason: "switched_off" });
+    expect(find(r, "departure_reminder")).toMatchObject({ switchedOn: false, hasSwitch: false, reason: "switched_off" });
   });
 
-  it("a balance_due row switches on balance reminders only; any other days-before row, departure reminders only", async () => {
+  it("an old balance_due row switches nothing on any more; any other days-before row switches departure reminders on", async () => {
     vi.mocked(repo.listSwitchRows).mockResolvedValue([ALL_ON[2]]);
     let r = await svc.getReadiness("o1");
-    expect(find(r, "balance_reminder")?.switchedOn).toBe(true);
+    expect(find(r, "balance_reminder")).toBeUndefined();
     expect(find(r, "departure_reminder")?.switchedOn).toBe(false);
     vi.mocked(repo.listSwitchRows).mockResolvedValue([ALL_ON[3]]);
     r = await svc.getReadiness("o1");
-    expect(find(r, "balance_reminder")?.switchedOn).toBe(false);
     expect(find(r, "departure_reminder")?.switchedOn).toBe(true);
   });
 

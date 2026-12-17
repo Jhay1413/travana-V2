@@ -1,8 +1,18 @@
+import { COMMUNITY_CAPTION_MAX, COMMUNITY_HOOK_MAX, COMMUNITY_WHO_FOR } from "@shared/community/community-feed.contract";
 import type { QuoteFormVariant } from "@/features/quote/types/quote-form.types";
 import type { QuoteSectionDef, QuoteSectionKey } from "@/features/quote/lib/quote-form-sections";
 
 /** The most photos a Community deal can carry (the server's limit). */
 export const DEAL_FINDER_MAX_IMAGES = 10;
+
+// Longest hook and caption a Community card carries (the server's limits) and the "Who it's for" values come from shared/.
+export { COMMUNITY_CAPTION_MAX, COMMUNITY_HOOK_MAX };
+
+/** Suggestions offered for the hook (any text up to the limit is allowed). */
+export const COMMUNITY_HOOK_SUGGESTIONS = ["Price drop", "Just added", "Limited rooms", "Great value", "Last few left", "Low deposit", "Hot deal"] as const;
+
+/** "Who it's for" choices, in the order the filter panel lists them. */
+export const COMMUNITY_WHO_FOR_OPTIONS = COMMUNITY_WHO_FOR;
 
 export interface QuoteFormVariantRules {
   /** Behaves as a social post (no client, "Not for social" off the table, flight dates derived on open). */

@@ -1,16 +1,15 @@
 import type { CommunityPostImage } from "@shared/schema";
+import type { CommunityWhoFor } from "@shared/community/community-feed.contract";
+import type { CommunityCardFields } from "../community-post/community-post.mapper";
+import type { CommunityFacets, CommunityFeedFilters, CommunitySummary } from "../community-post/community-post.types";
 
 export const DEAL_FINDER_DEFAULT_PAGE_SIZE = 24;
 export const DEAL_FINDER_MAX_PAGE_SIZE = 100;
 export const DEAL_FINDER_OWNERS = ["all", "mine"] as const;
 export type DealFinderOwner = (typeof DEAL_FINDER_OWNERS)[number];
 
-export interface DealFinderFeedFilters {
-  page: number;
-  pageSize: number;
-  search?: string;
-  /** Case-insensitive "contains" match on the destination. */
-  destination?: string;
+/** The same filters as the staff feed (when, regions, dests, price, board, who, from, q, sort, paging) plus the owner toggle. */
+export interface DealFinderFeedFilters extends CommunityFeedFilters {
   owner: DealFinderOwner;
 }
 
@@ -33,6 +32,13 @@ export interface DealFinderDealInput {
   currency: string;
   dealUrl: string | null;
   hashtags: string[];
+  /** Card hook ("Price drop"), at most 40 characters. */
+  hook: string | null;
+  /** Card caption, at most 500 characters. */
+  caption: string | null;
+  whoFor: CommunityWhoFor | null;
+  /** The form's holiday type NAME: only used to pick the Lodges / Cruises tile (not stored). */
+  holidayType: string | null;
 }
 
 /** POST / PUT body of a Deal finder's deal. */
@@ -61,29 +67,18 @@ export interface DealFinderPostColumns {
   currency: string;
   deal_url: string | null;
   hashtags: string[];
+  hook: string | null;
+  caption: string | null;
+  who_for: CommunityWhoFor | null;
+  /** Computed from the country and holiday type on every save. */
+  region: string;
   images: CommunityPostImage[];
   source_image_urls: string[];
   form_values: Record<string, unknown>;
 }
 
-export interface DealFinderFeedItem {
-  id: string;
-  title: string;
-  subtitle: string | null;
-  destination: string | null;
-  country: string | null;
-  hotelName: string | null;
-  tourOperator: string | null;
-  departureAirport: string | null;
-  boardBasis: string | null;
-  nights: number | null;
-  travelDate: string | null;
-  price: string | null;
-  priceBasis: "pp" | "total" | null;
-  currency: string;
-  dealUrl: string | null;
-  images: { url: string }[];
-  createdAt: string;
+/** The card fields every feed has (incl. region, hook, caption, whoFor, posterName, pricePerPerson, isNew) plus ownership and status. */
+export interface DealFinderFeedItem extends CommunityCardFields {
   mine: boolean;
   /** "hidden" only ever appears on the caller's own posts. */
   status: "active" | "hidden";
@@ -102,6 +97,9 @@ export interface DealFinderFeedPage {
   total: number;
   page: number;
   pageSize: number;
+  /** Computed on page 1 only: page > 1 returns null (keep the ones from page 1). */
+  facets: CommunityFacets | null;
+  summary: CommunitySummary | null;
 }
 
 export interface DealFinderUpdateResult {

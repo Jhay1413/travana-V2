@@ -15,7 +15,7 @@ vi.mock("./auto-messages.repository", () => ({
 import { autoMessagesGate } from "./auto-messages-gate.service";
 import { autoMessagesRepository as repo } from "./auto-messages.repository";
 
-const rule = (over: Record<string, unknown> = {}) => ({ id: "r1", orgId: "o1", purpose: "balance_reminder", enabled: true, daysOffset: 14, ...over });
+const rule = (over: Record<string, unknown> = {}) => ({ id: "r1", orgId: "o1", purpose: "departure_reminder", enabled: true, daysOffset: 14, ...over });
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -41,27 +41,27 @@ describe("ruleVerdict", () => {
 
   it("a timed reminder is on only for the rule's own days", async () => {
     vi.mocked(repo.findRulesForPurpose).mockResolvedValue([rule()] as never);
-    expect(await autoMessagesGate.ruleVerdict({ orgId: "o1", purpose: "balance_reminder", triggerDaysBefore: 14 })).toBe("on");
-    expect(await autoMessagesGate.ruleVerdict({ orgId: "o1", purpose: "balance_reminder", triggerDaysBefore: 7 })).toBe("off");
+    expect(await autoMessagesGate.ruleVerdict({ orgId: "o1", purpose: "departure_reminder", triggerDaysBefore: 14 })).toBe("on");
+    expect(await autoMessagesGate.ruleVerdict({ orgId: "o1", purpose: "departure_reminder", triggerDaysBefore: 7 })).toBe("off");
   });
 
   it("a timed rule with no days never matches", async () => {
     vi.mocked(repo.findRulesForPurpose).mockResolvedValue([rule({ daysOffset: null })] as never);
-    expect(await autoMessagesGate.ruleVerdict({ orgId: "o1", purpose: "balance_reminder", triggerDaysBefore: 14 })).toBe("off");
+    expect(await autoMessagesGate.ruleVerdict({ orgId: "o1", purpose: "departure_reminder", triggerDaysBefore: 14 })).toBe("off");
   });
 
   it("a booking already reminded under this rule (ledger) is off, so changing the days never re-reminds it", async () => {
     vi.mocked(repo.findRulesForPurpose).mockResolvedValue([rule({ daysOffset: 3 })] as never);
     vi.mocked(repo.hasLedgerRow).mockResolvedValue(true);
-    expect(await autoMessagesGate.ruleVerdict({ orgId: "o1", purpose: "balance_reminder", triggerDaysBefore: 3, bookingId: "b1" })).toBe("off");
-    expect(repo.hasLedgerRow).toHaveBeenCalledWith({ orgId: "o1", purpose: "balance_reminder", subjectType: "booking", subjectId: "b1", periodKey: "once" });
+    expect(await autoMessagesGate.ruleVerdict({ orgId: "o1", purpose: "departure_reminder", triggerDaysBefore: 3, bookingId: "b1" })).toBe("off");
+    expect(repo.hasLedgerRow).toHaveBeenCalledWith({ orgId: "o1", purpose: "departure_reminder", subjectType: "booking", subjectId: "b1", periodKey: "once" });
   });
 
   it("does not consult the ledger without a booking or for a disabled rule", async () => {
     vi.mocked(repo.findRulesForPurpose).mockResolvedValue([rule({ enabled: false })] as never);
-    await autoMessagesGate.ruleVerdict({ orgId: "o1", purpose: "balance_reminder", triggerDaysBefore: 14, bookingId: "b1" });
+    await autoMessagesGate.ruleVerdict({ orgId: "o1", purpose: "departure_reminder", triggerDaysBefore: 14, bookingId: "b1" });
     vi.mocked(repo.findRulesForPurpose).mockResolvedValue([rule()] as never);
-    await autoMessagesGate.ruleVerdict({ orgId: "o1", purpose: "balance_reminder", triggerDaysBefore: 14 });
+    await autoMessagesGate.ruleVerdict({ orgId: "o1", purpose: "departure_reminder", triggerDaysBefore: 14 });
     expect(repo.hasLedgerRow).not.toHaveBeenCalled();
   });
 
@@ -73,32 +73,32 @@ describe("ruleVerdict", () => {
   it("fails closed when the ledger read fails", async () => {
     vi.mocked(repo.findRulesForPurpose).mockResolvedValue([rule()] as never);
     vi.mocked(repo.hasLedgerRow).mockRejectedValue(new Error("db down"));
-    expect(await autoMessagesGate.ruleVerdict({ orgId: "o1", purpose: "balance_reminder", triggerDaysBefore: 14, bookingId: "b1" })).toBe("off");
+    expect(await autoMessagesGate.ruleVerdict({ orgId: "o1", purpose: "departure_reminder", triggerDaysBefore: 14, bookingId: "b1" })).toBe("off");
   });
 });
 
 describe("ruleVerdict: off always means off", () => {
-  const smsRow = (over: Record<string, unknown> = {}) => ({ id: "s1", active: true, autoTrigger: "days_before_departure", category: "balance_due", triggerDaysBefore: 14, body: "x", ...over });
+  const smsRow = (over: Record<string, unknown> = {}) => ({ id: "s1", active: true, autoTrigger: "days_before_departure", category: "reminder", triggerDaysBefore: 14, body: "x", ...over });
 
   it("duplicate rows that disagree: any disabled row means off", async () => {
     vi.mocked(repo.findRulesForPurpose).mockResolvedValue([rule({ id: "a" }), rule({ id: "b", enabled: false })] as never);
-    expect(await autoMessagesGate.ruleVerdict({ orgId: "o1", purpose: "balance_reminder", triggerDaysBefore: 14 })).toBe("off");
+    expect(await autoMessagesGate.ruleVerdict({ orgId: "o1", purpose: "departure_reminder", triggerDaysBefore: 14 })).toBe("off");
   });
 
   it("defence: a rule that says on is off when the agency has text rows for the type and none is active", async () => {
     vi.mocked(repo.findRulesForPurpose).mockResolvedValue([rule()] as never);
     vi.mocked(repo.listSmsRows).mockResolvedValue([smsRow({ active: false })] as never);
-    expect(await autoMessagesGate.ruleVerdict({ orgId: "o1", purpose: "balance_reminder", triggerDaysBefore: 14 })).toBe("off");
+    expect(await autoMessagesGate.ruleVerdict({ orgId: "o1", purpose: "departure_reminder", triggerDaysBefore: 14 })).toBe("off");
   });
 
   it("defence: stays on with one active matching row, with no text rows at all, or when only another type's rows are off", async () => {
     vi.mocked(repo.findRulesForPurpose).mockResolvedValue([rule()] as never);
     vi.mocked(repo.listSmsRows).mockResolvedValue([smsRow({ id: "a", active: false }), smsRow({ id: "b", active: true })] as never);
-    expect(await autoMessagesGate.ruleVerdict({ orgId: "o1", purpose: "balance_reminder", triggerDaysBefore: 14 })).toBe("on");
+    expect(await autoMessagesGate.ruleVerdict({ orgId: "o1", purpose: "departure_reminder", triggerDaysBefore: 14 })).toBe("on");
     vi.mocked(repo.listSmsRows).mockResolvedValue([]);
-    expect(await autoMessagesGate.ruleVerdict({ orgId: "o1", purpose: "balance_reminder", triggerDaysBefore: 14 })).toBe("on");
-    vi.mocked(repo.listSmsRows).mockResolvedValue([smsRow({ category: "departure", active: false })] as never);
-    expect(await autoMessagesGate.ruleVerdict({ orgId: "o1", purpose: "balance_reminder", triggerDaysBefore: 14 })).toBe("on");
+    expect(await autoMessagesGate.ruleVerdict({ orgId: "o1", purpose: "departure_reminder", triggerDaysBefore: 14 })).toBe("on");
+    vi.mocked(repo.listSmsRows).mockResolvedValue([smsRow({ category: "balance_due", active: false })] as never);
+    expect(await autoMessagesGate.ruleVerdict({ orgId: "o1", purpose: "departure_reminder", triggerDaysBefore: 14 })).toBe("on");
   });
 
   it("defence also covers event types (booking confirmation)", async () => {
@@ -110,37 +110,37 @@ describe("ruleVerdict: off always means off", () => {
   it("a reminder the log already shows as sent for this booking (any date) is off, even with no ledger row", async () => {
     vi.mocked(repo.findRulesForPurpose).mockResolvedValue([rule({ daysOffset: 3 })] as never);
     vi.mocked(repo.hasSentReminderInLog).mockResolvedValue(true);
-    expect(await autoMessagesGate.ruleVerdict({ orgId: "o1", purpose: "balance_reminder", triggerDaysBefore: 3, bookingId: "b1" })).toBe("off");
-    expect(repo.hasSentReminderInLog).toHaveBeenCalledWith({ orgId: "o1", purpose: "balance_reminder", bookingId: "b1" });
+    expect(await autoMessagesGate.ruleVerdict({ orgId: "o1", purpose: "departure_reminder", triggerDaysBefore: 3, bookingId: "b1" })).toBe("off");
+    expect(repo.hasSentReminderInLog).toHaveBeenCalledWith({ orgId: "o1", purpose: "departure_reminder", bookingId: "b1" });
   });
 
   it("without a prior send the reminder is on", async () => {
     vi.mocked(repo.findRulesForPurpose).mockResolvedValue([rule({ daysOffset: 3 })] as never);
-    expect(await autoMessagesGate.ruleVerdict({ orgId: "o1", purpose: "balance_reminder", triggerDaysBefore: 3, bookingId: "b1" })).toBe("on");
+    expect(await autoMessagesGate.ruleVerdict({ orgId: "o1", purpose: "departure_reminder", triggerDaysBefore: 3, bookingId: "b1" })).toBe("on");
   });
 });
 
 describe("syncRulesFromSmsRows (SMS page -> rule)", () => {
-  const smsRow = (over: Record<string, unknown> = {}) => ({ id: "s1", active: true, autoTrigger: "days_before_departure", category: "balance_due", triggerDaysBefore: 14, body: "x", ...over });
-  const touched = [{ autoTrigger: "days_before_departure", category: "balance_due", triggerDaysBefore: 14 }];
+  const smsRow = (over: Record<string, unknown> = {}) => ({ id: "s1", active: true, autoTrigger: "days_before_departure", category: "reminder", triggerDaysBefore: 14, body: "x", ...over });
+  const touched = [{ autoTrigger: "days_before_departure", category: "reminder", triggerDaysBefore: 14 }];
 
   it("switching the only row off turns the existing rule off", async () => {
     vi.mocked(repo.listSmsRows).mockResolvedValue([smsRow({ active: false })] as never);
     await autoMessagesGate.syncRulesFromSmsRows({ orgId: "o1", userId: "u1", touched, activeChanged: true });
-    expect(repo.mirrorToExistingRules).toHaveBeenCalledWith("o1", "balance_reminder", { enabled: false }, "u1");
+    expect(repo.mirrorToExistingRules).toHaveBeenCalledWith("o1", "departure_reminder", { enabled: false }, "u1");
     expect(repo.mirrorToExistingRules).toHaveBeenCalledTimes(1);
   });
 
   it("another active row of the type keeps the rule on", async () => {
     vi.mocked(repo.listSmsRows).mockResolvedValue([smsRow({ id: "a", active: false }), smsRow({ id: "b" })] as never);
     await autoMessagesGate.syncRulesFromSmsRows({ orgId: "o1", userId: null, touched, activeChanged: true });
-    expect(repo.mirrorToExistingRules).toHaveBeenCalledWith("o1", "balance_reminder", { enabled: true }, null);
+    expect(repo.mirrorToExistingRules).toHaveBeenCalledWith("o1", "departure_reminder", { enabled: true }, null);
   });
 
   it("changed days on the row that stands for the reminder update the rule's days", async () => {
     vi.mocked(repo.listSmsRows).mockResolvedValue([smsRow({ triggerDaysBefore: 5 })] as never);
     await autoMessagesGate.syncRulesFromSmsRows({ orgId: "o1", userId: "u1", touched, activeChanged: false, daysChangedOnRowId: "s1" });
-    expect(repo.mirrorToExistingRules).toHaveBeenCalledWith("o1", "balance_reminder", { daysOffset: 5 }, "u1");
+    expect(repo.mirrorToExistingRules).toHaveBeenCalledWith("o1", "departure_reminder", { daysOffset: 5 }, "u1");
   });
 
   it("days changed on one of several active rows are not guessed onto the rule", async () => {

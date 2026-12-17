@@ -1,4 +1,12 @@
-import { holidayKindFromName, totalPerTraveller, type QuoteFormValues } from "@/features/quote";
+import {
+  COMMUNITY_CAPTION_MAX,
+  COMMUNITY_HOOK_MAX,
+  COMMUNITY_WHO_FOR_OPTIONS,
+  holidayKindFromName,
+  totalPerTraveller,
+  type CommunityCardValue,
+  type QuoteFormValues,
+} from "@/features/quote";
 import type { DealFinderDeal, DealFinderPostBody } from "../types";
 
 /** Display names for the catalogue ids on the form. Anything unknown is null. */
@@ -101,7 +109,12 @@ export function dealHotelName(kind: ReturnType<typeof holidayKindFromName>, valu
  * The card columns for a deal, taken from the quote form. The price is per person (the form's total price
  * divided by the travellers), so priceBasis is always "pp" when there is a price.
  */
-export function toCommunityDeal(values: QuoteFormValues, names: DealNames, packageTypeName: string | null | undefined): DealFinderDeal {
+export function toCommunityDeal(
+  values: QuoteFormValues,
+  names: DealNames,
+  packageTypeName: string | null | undefined,
+  card: CommunityCardValue = EMPTY_COMMUNITY_CARD,
+): DealFinderDeal {
   const kind = holidayKindFromName(packageTypeName);
   const hotelName = dealHotelName(kind, values, names);
   const place = dealDestination(names);
@@ -124,7 +137,26 @@ export function toCommunityDeal(values: QuoteFormValues, names: DealNames, packa
     currency: "GBP",
     dealUrl: httpsDealUrl(values.quoteLink),
     hashtags: [],
+    ...communityCardFields(card),
+    holidayType: clean(packageTypeName),
   };
+}
+
+export const EMPTY_COMMUNITY_CARD: CommunityCardValue = { hook: "", caption: "", whoFor: "" };
+
+/** The card's own fields from the form's "Community card" section: blank = null, text capped at the server's limits. */
+export function communityCardFields(card: CommunityCardValue): Pick<DealFinderDeal, "hook" | "caption" | "whoFor"> {
+  const whoFor = COMMUNITY_WHO_FOR_OPTIONS.find((o) => o === card.whoFor) ?? null;
+  return {
+    hook: clean(card.hook?.slice(0, COMMUNITY_HOOK_MAX)),
+    caption: clean(card.caption?.slice(0, COMMUNITY_CAPTION_MAX)),
+    whoFor,
+  };
+}
+
+/** The section's values for a saved deal (Edit reopens with what was saved). */
+export function toCommunityCardValue(deal: Partial<Pick<DealFinderDeal, "hook" | "caption" | "whoFor">> | null | undefined): CommunityCardValue {
+  return { hook: deal?.hook ?? "", caption: deal?.caption ?? "", whoFor: deal?.whoFor ?? "" };
 }
 
 /** The whole request: the card columns, the ordered images and the form as filled in (so Edit can reopen it). */
@@ -133,9 +165,10 @@ export function toDealFinderPostBody(
   names: DealNames,
   packageTypeName: string | null | undefined,
   images: string[],
+  card: CommunityCardValue = EMPTY_COMMUNITY_CARD,
 ): DealFinderPostBody {
   return {
-    deal: toCommunityDeal(values, names, packageTypeName),
+    deal: toCommunityDeal(values, names, packageTypeName, card),
     images,
     formValues: values as unknown as Record<string, unknown>,
   };

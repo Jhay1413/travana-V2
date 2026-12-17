@@ -1280,11 +1280,20 @@ export const community_posts = pgTable("community_posts", {
   created_by: text("created_by").references(() => user.id, { onDelete: "set null" }),
   /** The full quote-form values a Deal finder saved, so Edit reopens the same form. Null for scraper posts. */
   form_values: jsonb("form_values").$type<Record<string, unknown>>(),
+  /** The type tile (med, car, usa, uae, uk, lodge, cruise, other), computed on every write by communityRegionFor (shared/community). */
+  region: varchar("region", { length: 16 }).notNull().default("other"),
+  /** Short card hook ("Price drop"), free text up to 40 characters. */
+  hook: varchar("hook", { length: 40 }),
+  /** Card caption, up to 500 characters. */
+  caption: text("caption"),
+  /** Who it's for: Families, Couples, Adults only or Groups. */
+  who_for: varchar("who_for", { length: 20 }),
   created_at: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updated_at: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [
   unique("uq_community_posts_source_external").on(t.source, t.external_id),
   index("idx_community_posts_status_travel_date").on(t.status, t.travel_date),
+  index("idx_community_posts_status_region").on(t.status, t.region),
   index("idx_community_posts_created_by_status").on(t.created_by, t.status),
 ]);
 export type CommunityPost = typeof community_posts.$inferSelect;
@@ -2449,13 +2458,16 @@ export const insertOrgSocialSettingsSchema = createInsertSchema(orgSocialSetting
 // updateTemplate* holds the "General update" template agents use to message a client once the window has closed.
 export type WhatsappTemplateVariableSource =
   | "client_first_name" | "agent_name" | "agency_name" | "quote_link" | "sign_in_link" | "message" | "custom"
-  // Automatic customer messages (booking confirmation, portal ready, reminders). No money amount on purpose.
-  | "destination" | "booking_reference" | "departure_date" | "portal_link" | "balance_due_date"
+  // Automatic customer messages (booking confirmation, portal ready, reminders). A money amount only for the
+  // balance reminders staff send from Balances ("balance_amount"); automatic messages carry none.
+  | "destination" | "booking_reference" | "departure_date" | "portal_link" | "balance_due_date" | "balance_amount"
   // Messages page (type only; resolved by later packages).
   | "quote_valid_until" | "days_to_go";
 export type WhatsappTemplateVariable = { source: WhatsappTemplateVariableSource; text?: string };
 /** The automatic customer messages that carry their own WhatsApp template (portal sign-in link keeps pin_reset_*, quote link keeps quote_*). */
-export type AutoMessagePurpose = "booking_confirmation" | "portal_ready" | "balance_reminder" | "departure_reminder";
+// The automatic "Balance reminder" was removed (Balances page, Dec 2026: staff send the reminders). Old rows keep the text
+// "balance_reminder" in customer_message_log / auto_message_rules / purposeTemplates; nothing reads or sends it any more.
+export type AutoMessagePurpose = "booking_confirmation" | "portal_ready" | "departure_reminder";
 export type PurposeTemplateConfig = {
   templateName: string | null;
   language: string | null;
@@ -3832,3 +3844,103 @@ export const tripExplorerViews = pgTable("trip_explorer_views", {
 
 export type TripExplorerViewRow = typeof tripExplorerViews.$inferSelect;
 export type InsertTripExplorerViewRow = typeof tripExplorerViews.$inferInsert;
+
+// =====================================================================
+// Balances: what each customer has paid, the balance due date, and the reminders staff sent.
+// Money is numeric(10,2) here and integer pence everywhere in code (shared/balances, server balances module).
+// =====================================================================
+export const booking_payment_method = pgEnum("booking_payment_method", ["card", "bank_transfer", "cash"]);
+
+// One row per payment received from the customer. Soft-deleted (deleted_at) so the history is kept.
+export const bookingPayments = pgTable("booking_payments", {
+  id: uuid("id").default(sql`gen_random_uuid()`).primaryKey(),
+  orgId: uuid("org_id").notNull().references(() => organization.id, { onDelete: "cascade" }),
+  bookingId: uuid("booking_id").notNull().references(() => booking.id, { onDelete: "cascade" }),
+  amount: numeric("amount", { precision: 10, scale: 2 }).notNull(),
+  method: booking_payment_method("method").notNull(),
+  // The London calendar day the money arrived.
+  paidAt: date("paid_at", { mode: "string" }).notNull(),
+  note: varchar("note", { length: 200 }),
+  createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
+  createdByName: text("created_by_name"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedBy: text("updated_by").references(() => user.id, { onDelete: "set null" }),
+  updatedAt: timestamp("updated_at", { withTimezone: true }),
+  deletedAt: timestamp("deleted_at", { withTimezone: true }),
+  deletedBy: text("deleted_by").references(() => user.id, { onDelete: "set null" }),
+}, (t) => [
+  check("booking_payments_amount_positive", sql`${t.amount} > 0`),
+  index("idx_booking_payments_booking_live").on(t.bookingId).where(sql`${t.deletedAt} IS NULL`),
+  index("idx_booking_payments_org_paid_at_live").on(t.orgId, t.paidAt).where(sql`${t.deletedAt} IS NULL`),
+]);
+export type BookingPaymentRow = typeof bookingPayments.$inferSelect;
+export type InsertBookingPayment = typeof bookingPayments.$inferInsert;
+
+// One row per booking, created lazily; also the row every money write locks (FOR UPDATE).
+export const bookingBalanceState = pgTable("booking_balance_state", {
+  bookingId: uuid("booking_id").primaryKey().references(() => booking.id, { onDelete: "cascade" }),
+  orgId: uuid("org_id").notNull().references(() => organization.id, { onDelete: "cascade" }),
+  // null = the operator-weeks default.
+  dueDateOverride: date("due_date_override", { mode: "string" }),
+  // "Start reminders again from the 1st" adds one.
+  reminderCycle: integer("reminder_cycle").notNull().default(0),
+  // An admin undid the old "Fully paid" tick: the tick no longer counts.
+  legacyPaidClearedBy: text("legacy_paid_cleared_by").references(() => user.id, { onDelete: "set null" }),
+  legacyPaidClearedByName: text("legacy_paid_cleared_by_name"),
+  legacyPaidClearedAt: timestamp("legacy_paid_cleared_at", { withTimezone: true }),
+  updatedBy: text("updated_by").references(() => user.id, { onDelete: "set null" }),
+  updatedAt: timestamp("updated_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  index("idx_booking_balance_state_org").on(t.orgId),
+]);
+export type BookingBalanceStateRow = typeof bookingBalanceState.$inferSelect;
+
+// "Date changes" history of a booking's balance due date.
+export const bookingBalanceDueChanges = pgTable("booking_balance_due_changes", {
+  id: uuid("id").default(sql`gen_random_uuid()`).primaryKey(),
+  orgId: uuid("org_id").notNull().references(() => organization.id, { onDelete: "cascade" }),
+  bookingId: uuid("booking_id").notNull().references(() => booking.id, { onDelete: "cascade" }),
+  fromDate: date("from_date", { mode: "string" }).notNull(),
+  toDate: date("to_date", { mode: "string" }).notNull(),
+  reason: varchar("reason", { length: 200 }),
+  restartedReminders: boolean("restarted_reminders").notNull(),
+  clientTold: boolean("client_told").notNull(),
+  // sent | not_sent | fallback; null when staff did not ask to tell the client.
+  clientToldStatus: varchar("client_told_status", { length: 20 }),
+  changedBy: text("changed_by").references(() => user.id, { onDelete: "set null" }),
+  changedByName: text("changed_by_name"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  index("idx_booking_balance_due_changes_booking").on(t.bookingId, t.createdAt),
+]);
+export type BookingBalanceDueChangeRow = typeof bookingBalanceDueChanges.$inferSelect;
+
+// Every press of a balance reminder, whatever the outcome.
+export const bookingBalanceReminders = pgTable("booking_balance_reminders", {
+  id: uuid("id").default(sql`gen_random_uuid()`).primaryKey(),
+  orgId: uuid("org_id").notNull().references(() => organization.id, { onDelete: "cascade" }),
+  bookingId: uuid("booking_id").notNull().references(() => booking.id, { onDelete: "cascade" }),
+  clientId: uuid("client_id").references(() => clientTable.id, { onDelete: "set null" }),
+  stage: integer("stage").notNull(),
+  cycle: integer("cycle").notNull(),
+  // whatsapp | sms | wa_link
+  channel: varchar("channel", { length: 10 }).notNull(),
+  // pending (reserved under the booking's lock while the message is being sent) | sent | not_sent | fallback
+  status: varchar("status", { length: 12 }).notNull(),
+  reason: varchar("reason", { length: 40 }),
+  batchId: uuid("batch_id"),
+  // What the message said.
+  amountDue: numeric("amount_due", { precision: 10, scale: 2 }),
+  dueDate: date("due_date", { mode: "string" }),
+  sentBy: text("sent_by").references(() => user.id, { onDelete: "set null" }),
+  sentByName: text("sent_by_name"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  check("booking_balance_reminders_stage_check", sql`${t.stage} IN (1, 2, 3)`),
+  index("idx_booking_balance_reminders_booking_cycle").on(t.bookingId, t.cycle),
+  // A stage is never sent twice in one cycle, and never reserved twice: pending, sent and fallback hold the stage,
+  // not_sent does not (it can be pressed again).
+  uniqueIndex("uq_booking_balance_reminders_stage_sent").on(t.bookingId, t.cycle, t.stage).where(sql`${t.status} IN ('sent', 'fallback', 'pending')`),
+]);
+export type BookingBalanceReminderRow = typeof bookingBalanceReminders.$inferSelect;

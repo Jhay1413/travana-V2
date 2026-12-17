@@ -26,10 +26,16 @@ describe("community post controller", () => {
     vi.mocked(service.list).mockResolvedValue(page);
     const res = mockRes();
     await communityPostController.list(req({ query: { search: " sun ", added: "not_added", page: "2", pageSize: "10" } }), res as never, next);
-    expect(service.list).toHaveBeenCalledWith({ page: 2, pageSize: 10, search: "sun", destination: undefined, added: "not_added" }, scopeMatch);
+    expect(service.list).toHaveBeenCalledWith(
+      { page: 2, pageSize: 10, when: "all", sort: "new", regions: [], dests: [], price: [], board: [], who: [], from: [], q: "sun", destination: undefined, added: "not_added" },
+      scopeMatch,
+    );
     expect(res.json).toHaveBeenCalledWith({ success: true, message: expect.any(String), data: page });
     await communityPostController.list(req({}), mockRes() as never, next);
-    expect(service.list).toHaveBeenLastCalledWith({ page: 1, pageSize: 24, search: undefined, destination: undefined, added: "all" }, scopeMatch);
+    expect(service.list).toHaveBeenLastCalledWith(
+      { page: 1, pageSize: 24, when: "all", sort: "new", regions: [], dests: [], price: [], board: [], who: [], from: [], q: undefined, destination: undefined, added: "all" },
+      scopeMatch,
+    );
   });
   it("GET /:id returns the item", async () => {
     vi.mocked(service.getById).mockResolvedValue({ id: "c1" } as never);

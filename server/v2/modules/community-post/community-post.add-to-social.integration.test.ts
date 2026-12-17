@@ -1,10 +1,10 @@
 // Needs a live Postgres: run with `npm run test:integration` (not part of `npm test`).
 // The real "Add to social posts" flow against the test database. Only the outside world is faked (OpenAI, OnlySocials, the
 // vector store, destination guru, the activity log); the database, services and repositories are real.
-import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from "vitest";
 import { and, eq, isNotNull, sql } from "drizzle-orm";
 import { db } from "../../config/database";
-import { accommodation_images, community_posts, lodge_images, quote, quoteImages, transaction as transactionTable, travel_deal } from "@shared/schema";
+import { accommodation_images, community_posts, lodge_images, package_type, quote, quoteImages, transaction as transactionTable, travel_deal } from "@shared/schema";
 
 vi.mock("openai", () => ({
   default: class {
@@ -38,7 +38,7 @@ import { publicDealsRepository as v2Public } from "../website-public/public-deal
 import { publicDealsRepository as v1Public } from "../../../repositories/public-deals.repository";
 import { EMPTY_TRIP_FILTERS } from "@shared/trip-explorer/trip-explorer.contract";
 import {
-  truncateAll, makeOrg, makeBranch, makeUser, makeClient, makeTransaction, makeQuote, makeBooking, makePackageType,
+  truncateAll, makeOrg, makeBranch, makeUser, makeClient, makeTransaction, makeQuote, makeBooking, ensurePackageType,
 } from "../../test/factories";
 import type { Scope } from "../../utils/scope";
 
@@ -47,6 +47,14 @@ let shopId: string;
 let adminId: string;
 let agentId: string;
 let postId: string;
+let packageTypeId: string;
+let createdPackageType = false;
+
+// The package type table is a shared catalogue (not truncated): remove the "Package Holiday" row only if this file created it.
+afterAll(async () => {
+  await truncateAll();
+  if (createdPackageType) await db.delete(package_type).where(eq(package_type.id, packageTypeId));
+});
 
 const adminScope = (): Scope => ({ orgId, branchId: null, orgRole: "org_admin", orgRoles: ["org_admin"], userId: adminId, branchType: "shop", ownsHomeworkerBranch: false });
 const agentScope = (): Scope => ({ orgId, branchId: shopId, orgRole: "agent", orgRoles: ["agent"], userId: agentId, branchType: "shop", ownsHomeworkerBranch: false });
@@ -96,14 +104,18 @@ beforeEach(async () => {
   shopId = (await makeBranch(orgId, { name: "Shop 1" })).id;
   adminId = (await makeUser()).id;
   agentId = (await makeUser()).id;
-  await makePackageType({ name: "Package Holiday" });
+  // The shared catalogue table is not truncated: reuse "Package Holiday" and pass it to every factory (which would otherwise
+  // insert a fresh "Package" type on each call and leave duplicates behind).
+  const type = await ensurePackageType("Package Holiday");
+  packageTypeId = type.id;
+  createdPackageType = createdPackageType || type.created;
   // Real deal data, so the figures are not all zero: a quoted deal, and a booked one.
   const client = await makeClient({ orgId, branchId: shopId } as never);
   const quoted = await makeTransaction({ user_id: agentId, org_id: orgId, branch_id: shopId, client_id: client.id, status: "on_quote" });
-  await makeQuote({ transaction_id: quoted.id, isFreeQuote: false, sales_price: "1200.00", package_commission: "150", adult: 2 });
+  await makeQuote({ transaction_id: quoted.id, holiday_type_id: packageTypeId, isFreeQuote: false, sales_price: "1200.00", package_commission: "150", adult: 2 });
   const booked = await makeTransaction({ user_id: agentId, org_id: orgId, branch_id: shopId, client_id: client.id, status: "on_booking" });
-  await makeQuote({ transaction_id: booked.id, isFreeQuote: false, sales_price: "900.00", package_commission: "90", adult: 2 });
-  await makeBooking({ transaction_id: booked.id, booking_status: "BOOKED" });
+  await makeQuote({ transaction_id: booked.id, holiday_type_id: packageTypeId, isFreeQuote: false, sales_price: "900.00", package_commission: "90", adult: 2 });
+  await makeBooking({ transaction_id: booked.id, holiday_type_id: packageTypeId, booking_status: "BOOKED" });
   const [post] = await db
     .insert(community_posts)
     .values({
@@ -150,7 +162,7 @@ describe("Add to social posts makes a free social quote", () => {
   it("is live (active) only once its stamped post exists, and never public before that", async () => {
     // A copy created inactive is invisible to the board and the public website.
     const inactive = await newQuoteService.createSocialQuote(adminId, {
-      holiday_type_id: (await db.select().from(quote).limit(1))[0]?.holiday_type_id ?? (await makePackageType({ name: "Other" })).id,
+      holiday_type_id: packageTypeId,
       travel_date: "2099-06-01", quote_type: "manual", is_active: false,
     } as never, adminScope(), { linkImagesToInventory: false });
     expect(await newQuoteRepository.findFreeQuoteCardById(inactive.id, adminScope())).toBeNull();

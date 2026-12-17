@@ -17,9 +17,27 @@ describe("deal finder post body", () => {
     expect(parsed.deal).toEqual({
       title: "Costa Escape", subtitle: null, destination: null, country: null, hotelName: null, tourOperator: null,
       departureAirport: null, boardBasis: null, nights: null, travelDate: null, price: null, priceBasis: null,
-      currency: "GBP", dealUrl: null, hashtags: [],
+      currency: "GBP", dealUrl: null, hashtags: [], hook: null, caption: null, whoFor: null, holidayType: null,
     });
     expect(parsed.images).toEqual([]);
+  });
+
+  it("takes the card fields: hook up to 40, caption up to 500, a known audience, the holiday type name", () => {
+    const parsed = parseDealFinderPostBody(withDeal({ hook: " <b>Price drop</b> ", caption: "Lovely  <i>resort</i>", whoFor: "Adults only", holidayType: "Cruise Package" }));
+    expect(parsed.deal).toMatchObject({ hook: "Price drop", caption: "Lovely resort", whoFor: "Adults only", holidayType: "Cruise Package" });
+    expect(() => parseDealFinderPostBody(withDeal({ hook: "x".repeat(41) }))).toThrow();
+    expect(() => parseDealFinderPostBody(withDeal({ caption: "x".repeat(501) }))).toThrow();
+    expect(() => parseDealFinderPostBody(withDeal({ whoFor: "Everyone" }))).toThrow();
+    expect(parseDealFinderPostBody(withDeal({ hook: "x".repeat(40), caption: "x".repeat(500) })).deal.hook).toHaveLength(40);
+    expect(parseDealFinderPostBody(withDeal({ hook: "  ", whoFor: null })).deal).toMatchObject({ hook: null, whoFor: null });
+  });
+
+  it("measures the hook after stripping HTML and entities (a long raw string that is short as text is fine; 41 characters of text is not)", () => {
+    expect(parseDealFinderPostBody(withDeal({ hook: "<b>Sale</b> &amp; more &lt;now&gt;" })).deal.hook).toBe("Sale & more now");
+    expect(parseDealFinderPostBody(withDeal({ hook: "&amp;".repeat(30) })).deal.hook).toBe("&".repeat(30));
+    expect(parseDealFinderPostBody(withDeal({ hook: "<script>alert(1)</script><i></i>" })).deal.hook).toBeNull();
+    expect(() => parseDealFinderPostBody(withDeal({ hook: `<b>${"x".repeat(41)}</b>` }))).toThrow();
+    expect(() => parseDealFinderPostBody(withDeal({ hook: "x".repeat(161) }))).toThrow();
   });
 
   it("strips HTML from text, formats the price to two places, upper-cases the currency, cleans hashtags", () => {
@@ -73,12 +91,16 @@ describe("deal finder post body", () => {
 
 describe("deal finder list query", () => {
   it("defaults to page 1, 24 per page, owner all", () => {
-    expect(parseDealFinderListQuery({})).toEqual({ page: 1, pageSize: 24, search: undefined, destination: undefined, owner: "all" });
-  });
-  it("parses and trims", () => {
-    expect(parseDealFinderListQuery({ page: "2", pageSize: "10", search: " sun ", destination: " Spain ", owner: "mine" })).toEqual({
-      page: 2, pageSize: 10, search: "sun", destination: "Spain", owner: "mine",
+    expect(parseDealFinderListQuery({})).toEqual({
+      page: 1, pageSize: 24, when: "all", sort: "new", regions: [], dests: [], price: [], board: [], who: [], from: [], q: undefined, destination: undefined, owner: "all",
     });
+  });
+  it("parses and trims, with the same feed params as the staff feed", () => {
+    expect(parseDealFinderListQuery({ page: "2", pageSize: "10", search: " sun ", destination: " Spain ", owner: "mine", when: "today", regions: "lodge,cruise", sort: "soon" })).toEqual({
+      page: 2, pageSize: 10, q: "sun", destination: "Spain", owner: "mine", when: "today", sort: "soon", regions: ["lodge", "cruise"],
+      dests: [], price: [], board: [], who: [], from: [],
+    });
+    expect(dealFinderListValidator.safeParse({ query: { regions: "mars" } }).success).toBe(false);
   });
   it("refuses pageSize over 100, an unknown owner and page 0", () => {
     expect(dealFinderListValidator.safeParse({ query: { pageSize: "101" } }).success).toBe(false);

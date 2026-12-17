@@ -31,6 +31,8 @@ export const SERIAL_SPECS: readonly string[] = [
   "messages/auto-messages.spec.ts",
   "messages/new-auto-messages.spec.ts",
   "messages/safety.spec.ts",
+  // Balance reminders that go out through the fake SendSeven: resets and reads the one fake.
+  "balances/reminders-sent.spec.ts",
 ];
 
 export const SERIAL_GLOBS: string[] = SERIAL_SPECS.map((f) => `**/${f}`);

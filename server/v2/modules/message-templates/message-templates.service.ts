@@ -44,7 +44,7 @@ import { activityLogService } from "../activity-log/activity-log.service";
 
 // Business rules of the Messages page templates: lineage of edits, versioned names, reconcile with the provider.
 
-const PURPOSES: AutoMessagePurpose[] = ["booking_confirmation", "portal_ready", "balance_reminder", "departure_reminder"];
+const PURPOSES: AutoMessagePurpose[] = ["booking_confirmation", "portal_ready", "departure_reminder"];
 
 const USE_LABEL: Record<string, string> = {
   quote_link: "the quote link message",

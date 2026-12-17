@@ -3,8 +3,8 @@ import { resolve } from "node:path";
 import { describe, it, expect } from "vitest";
 import { PgDialect } from "drizzle-orm/pg-core";
 import { and, sql, type SQL } from "drizzle-orm";
-import { balancesConds, departureWhere, destinationExpr, dueNowExpr, searchCond, ticketsConds, travelThenNameOrder } from "./departures.sql";
-import type { BalancesPageFilter, TicketsPageFilter } from "./departures.types";
+import { departureWhere, destinationExpr, dueNowExpr, searchCond, ticketsConds, travelThenNameOrder } from "./departures.sql";
+import type { TicketsPageFilter } from "./departures.types";
 
 const dialect = new PgDialect();
 const render = (s: SQL) => dialect.sqlToQuery(s);
@@ -49,11 +49,13 @@ const PAGE = { orgId: "o1", branchId: null, todayYmd: "2026-10-20", q: null, lim
 describe("dueNowExpr / finalBalanceDateExpr", () => {
   it("is not paid, not departed and today on or after travel date minus weeks (14 when unknown), against the given day", () => {
     const q = render(dueNowExpr("2026-10-20"));
-    expect(q.sql).toContain('"booking_departure_checks"."fully_paid" IS NOT TRUE');
-    expect(q.sql).toContain('"booking_table"."travel_date" >= $1::date');
-    expect(q.sql).toContain("$2::date >= ");
+    expect(q.sql).toContain('"booking_departure_checks"."fully_paid" IS TRUE');
+    // Owing = not paid in full AND a total above 0: a booking with no price is never due.
+    expect(q.sql).toContain("> 0");
+    expect(q.sql).toContain('"booking_balance_state"."due_date_override"');
+    expect(q.sql).toContain('"booking_table"."travel_date" >= ');
     expect(q.sql).toContain('COALESCE("org_tour_operator"."balance_due_weeks", 14) * 7');
-    expect(q.params).toEqual(["2026-10-20", "2026-10-20"]);
+    expect(q.params.filter((p) => p === "2026-10-20")).toHaveLength(2);
   });
 });
 
@@ -95,23 +97,6 @@ describe("ticketsConds", () => {
     expect(q.sql).toContain("btrim(concat_ws(' ', \"client_table\".\"firstName\"");
     expect(q.sql).toContain("FROM booking_accomodation ba");
     expect(q.sql).not.toContain('"supplier_ref" ILIKE');
-  });
-});
-
-describe("balancesConds", () => {
-  const text = (over: Partial<BalancesPageFilter>) => render(and(...balancesConds({ ...PAGE, show: "all", supplier: null, ...over })) as SQL);
-
-  it("Show not paid / fully paid reads the paid tick", () => {
-    expect(text({ show: "unpaid" }).sql).toContain('"booking_departure_checks"."fully_paid" IS NOT TRUE');
-    expect(text({ show: "paid" }).sql).toContain('"booking_departure_checks"."fully_paid" IS TRUE');
-    expect(text({}).sql).not.toContain('"fully_paid"');
-  });
-
-  it("filters the supplier and also searches the supplier reference", () => {
-    const q = text({ supplier: "Jet2", q: "S-9" });
-    expect(q.sql).toContain('"tour_operator_table"."name" = ');
-    expect(q.sql).toContain('"booking_table"."supplier_ref" ILIKE');
-    expect(q.params).toEqual(expect.arrayContaining(["Jet2", "%S-9%"]));
   });
 });
 

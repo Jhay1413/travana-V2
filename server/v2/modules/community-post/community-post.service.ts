@@ -12,6 +12,7 @@ import { canWriteOperators } from "../tour-operator/tour-operator-access";
 import { tourOperatorLinkService } from "../tour-operator/tour-operator-link.service";
 import { tourOperatorService } from "../tour-operator/tour-operator.service";
 import { communityPostRepository } from "./community-post.repository";
+import { communityCardFields } from "./community-post.mapper";
 import { copyCommunityImagesToQuote, removeCopiedQuoteImages } from "./community-post.images";
 import {
   assertCommunityPostUsable,
@@ -35,23 +36,7 @@ import type {
 
 function toItem(row: CommunityPostRow): CommunityPostItem {
   return {
-    id: row.id,
-    title: row.title,
-    subtitle: row.subtitle,
-    destination: row.destination,
-    country: row.country,
-    hotelName: row.hotel_name,
-    tourOperator: row.tour_operator,
-    departureAirport: row.departure_airport,
-    boardBasis: row.board_basis,
-    nights: row.nights,
-    travelDate: row.travel_date,
-    price: row.price,
-    priceBasis: row.price_basis === "pp" || row.price_basis === "total" ? row.price_basis : null,
-    currency: row.currency,
-    dealUrl: row.deal_url,
-    images: row.images.map((image) => ({ url: image.url })),
-    createdAt: row.created_at.toISOString(),
+    ...communityCardFields(row),
     addedPostId: row.added_post_id,
     addedQuoteId: row.added_quote_id,
   };
@@ -145,8 +130,8 @@ async function buildMapping(post: CommunityPost, scope: Scope, imageUrls: readon
 export const communityPostService = {
   /** The shared feed: active posts whose travel date has not passed. addedPostId is the caller's own copy only. */
   async list(filters: CommunityPostListFilters, scope: ScopeOrTrusted): Promise<CommunityPostPage> {
-    const { rows, total } = await communityPostRepository.findVisiblePaginated(filters, scope);
-    return { items: rows.map(toItem), total, page: filters.page, pageSize: filters.pageSize };
+    const { rows, total, facets, summary } = await communityPostRepository.findVisiblePaginated(filters, scope);
+    return { items: rows.map(toItem), total, page: filters.page, pageSize: filters.pageSize, facets, summary };
   },
 
   async getById(id: string, scope: ScopeOrTrusted): Promise<CommunityPostItem> {

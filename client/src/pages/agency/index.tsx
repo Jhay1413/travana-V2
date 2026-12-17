@@ -6,6 +6,7 @@ import AgencyHomeworkersPage from "./homeworkers";
 import AgencyTeamPage from "./team";
 import AgencyTeamInvitePage from "./team-invite";
 import AgencyDeparturesPage from "./departures";
+import AgencyBalancesPage from "./balances";
 import AgencyIntegrationsPage from "./integrations";
 import AgencyMessagesPage from "./messages";
 import AgencyBillingPage from "./billing";
@@ -28,7 +29,9 @@ export default function AgencyPage() {
       <Route path="/agency/branches/:branchId" component={AgencyBranchDetailPage} />
       <Route path="/agency/homeworkers" component={AgencyHomeworkersPage} />
       <Route path="/agency/departures" component={AgencyDeparturesPage} />
-      <Route path="/agency/departures/balances" component={AgencyDeparturesPage} />
+      <Route path="/agency/balances" component={AgencyBalancesPage} />
+      {/* The old Balances tab moved to its own page; the shop in ?branchId= is kept. */}
+      <Route path="/agency/departures/balances" component={() => <Redirect to={`/agency/balances${window.location.search}`} />} />
       <Route path="/agency/team/invite" component={AgencyTeamInvitePage} />
       <Route path="/agency/team" component={AgencyTeamPage} />
       <Route path="/agency/messaging" component={() => <Redirect to="/agency/integrations" />} />

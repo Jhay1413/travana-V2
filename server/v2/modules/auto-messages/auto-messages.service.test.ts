@@ -10,6 +10,7 @@ const m = vi.hoisted(() => ({
     upsertRule: vi.fn(),
     updateSmsRow: vi.fn(),
     findLiveTemplateDetails: vi.fn(),
+    findRulesForPurpose: vi.fn(),
     listUpcomingReminderBookings: vi.fn(),
   },
   cm: { getAutoChannel: vi.fn(), setAutoChannel: vi.fn() },
@@ -59,7 +60,7 @@ import { registerAutoMessage, resetRegisteredAutoMessages } from "./auto-message
 const CHANNEL = { id: "ch1", channel_type: "whatsapp", is_active: true, is_verified: true, name: "Shop" };
 const tpl = (over: Record<string, unknown> = {}) => ({ id: "t1", name: "booking_conf", language: "en_GB", status: "APPROVED", body_text: "Hi {{1}}", ...over });
 const smsRow = (over: Record<string, unknown> = {}) => ({ id: "s1", active: false, autoTrigger: "on_booking_create", category: "booking_confirmation", triggerDaysBefore: null, body: "Hi {{first_name}}", ...over });
-const balanceRow = (over: Record<string, unknown> = {}) => smsRow({ id: "s2", autoTrigger: "days_before_departure", category: "balance_due", triggerDaysBefore: 14, ...over });
+const balanceRow = (over: Record<string, unknown> = {}) => smsRow({ id: "s2", autoTrigger: "days_before_departure", category: "departure", triggerDaysBefore: 14, ...over });
 const ruleRow = (over: Record<string, unknown> = {}) => ({ id: "r1", orgId: "o1", purpose: "booking_confirmation", enabled: true, daysOffset: null, sendAs: "shop", smsBody: null, templateName: null, templateChannelId: null, templateLanguage: null, ...over });
 const chosen = { templateName: "booking_conf", language: "en_GB", channelId: "ch1", variables: { "1": { source: "client_first_name" } } };
 
@@ -144,8 +145,9 @@ describe("list: on/off and precedence", () => {
     setup();
     const view = await svc.list("o1");
     expect(view.items.map((i) => i.key)).toEqual([
-      "booking_confirmation", "portal_ready", "balance_reminder", "departure_reminder", "portal_sign_in",
+      "booking_confirmation", "portal_ready", "departure_reminder", "portal_sign_in",
       "quote_follow_up", "welcome_home", "birthday", "out_of_hours",
+      "balance_chase_1", "balance_chase_2", "balance_chase_final", "balance_new_date",
     ]);
     for (const key of ["quote_follow_up", "welcome_home", "birthday", "out_of_hours"]) {
       expect(view.items.find((i) => i.key === key)).toMatchObject({ on: false, state: "off", canSwitchOn: false, stateReason: null });
@@ -158,12 +160,52 @@ describe("list: on/off and precedence", () => {
   });
 
   it("reminder timing reads the rule's days, then the SMS row's days, then the default", async () => {
-    setup({ smsRows: [balanceRow({ active: true })], templates: { balance_reminder: chosen } });
-    expect((await item("balance_reminder")).timing).toEqual({ kind: "days_before", days: 14, anchor: "departure" });
-    setup({ smsRows: [balanceRow({ active: true })], rules: [ruleRow({ purpose: "balance_reminder", daysOffset: 10 })], templates: { balance_reminder: chosen } });
-    expect((await item("balance_reminder")).timing).toMatchObject({ days: 10 });
+    setup({ smsRows: [balanceRow({ active: true })], templates: { departure_reminder: chosen } });
+    expect((await item("departure_reminder")).timing).toEqual({ kind: "days_before", days: 14, anchor: "departure" });
+    setup({ smsRows: [balanceRow({ active: true })], rules: [ruleRow({ purpose: "departure_reminder", daysOffset: 10 })], templates: { departure_reminder: chosen } });
+    expect((await item("departure_reminder")).timing).toMatchObject({ days: 10 });
     setup({});
     expect((await item("departure_reminder")).timing).toMatchObject({ days: 3 });
+  });
+});
+
+describe("the staff-sent balance messages (no switch, no timing)", () => {
+  it("are listed always on, with an event timing, even with no template chosen", async () => {
+    setup();
+    for (const key of ["balance_chase_1", "balance_chase_2", "balance_chase_final", "balance_new_date"]) {
+      expect(await item(key)).toMatchObject({ on: true, alwaysOn: true, canSwitchOn: false, state: "sending", timing: { kind: "event", text: "Sent by staff from the Balances page" } });
+    }
+  });
+
+  it("cannot be switched (409), and clearing a template is allowed", async () => {
+    setup();
+    expect(await reasonOf(svc.setSwitch("o1", "balance_chase_1", false, "u1"))).toMatchObject({ status: 409, code: "auto_message_always_on" });
+    setup({ rules: [ruleRow({ purpose: "balance_chase_1", templateName: "bal_1", templateChannelId: "ch1", templateLanguage: "en_GB" })] });
+    await svc.update("o1", "balance_chase_1", { template: null }, "u1");
+    expect(m.repo.upsertRule).toHaveBeenCalledWith("o1", "balance_chase_1", { templateName: null, templateChannelId: null, templateLanguage: null }, expect.anything(), "u1");
+  });
+
+  it("saves the agency's own text on the rule", async () => {
+    setup();
+    await svc.update("o1", "balance_chase_2", { smsBody: "Hi {{first_name}}, {{balance_amount}} is due {{balance_due_date}}" }, "u1");
+    expect(m.repo.upsertRule).toHaveBeenCalledWith("o1", "balance_chase_2", { smsBody: "Hi {{first_name}}, {{balance_amount}} is due {{balance_due_date}}" }, expect.anything(), "u1");
+  });
+
+  it("the wording read for a send maps the template's authored details to variable sources", async () => {
+    m.repo.findRulesForPurpose.mockResolvedValue([ruleRow({ purpose: "balance_chase_1", smsBody: "Pay {{balance_amount}}", templateName: "bal_1", templateChannelId: "ch1", templateLanguage: "en_GB" })]);
+    m.repo.findLiveTemplateDetails.mockResolvedValue(["first_name", "balance_amount", "balance_due_date"]);
+    expect(await svc.staffMessageWording("o1", "balance_chase_1")).toEqual({
+      smsBody: "Pay {{balance_amount}}",
+      template: { name: "bal_1", channelId: "ch1", language: "en_GB", variables: { "1": { source: "client_first_name" }, "2": { source: "balance_amount" }, "3": { source: "balance_due_date" } } },
+    });
+  });
+
+  it("no rule, or a template whose details are unknown, means no template (the built-in text still works)", async () => {
+    m.repo.findRulesForPurpose.mockResolvedValue([]);
+    expect(await svc.staffMessageWording("o1", "balance_new_date")).toEqual({ template: null, smsBody: null });
+    m.repo.findRulesForPurpose.mockResolvedValue([ruleRow({ purpose: "balance_new_date", templateName: "x", templateChannelId: "ch1", templateLanguage: "en_GB" })]);
+    m.repo.findLiveTemplateDetails.mockResolvedValue(null);
+    expect((await svc.staffMessageWording("o1", "balance_new_date")).template).toBeNull();
   });
 });
 
@@ -228,12 +270,12 @@ describe("list: state reasons", () => {
   it("sweep off: reminders are paused (scheduler_off) but event messages still send", async () => {
     process.env[SWEEP] = "false";
     setup({
-      rules: [ruleRow({ purpose: "balance_reminder", daysOffset: 14 }), ruleRow({ purpose: "booking_confirmation", daysOffset: null })],
-      templates: { balance_reminder: chosen, booking_confirmation: chosen },
+      rules: [ruleRow({ purpose: "departure_reminder", daysOffset: 14 }), ruleRow({ purpose: "booking_confirmation", daysOffset: null })],
+      templates: { departure_reminder: chosen, booking_confirmation: chosen },
     });
     const view = await svc.list("o1");
     expect(view.schedulerEnabled).toBe(false);
-    expect(view.items.find((i) => i.key === "balance_reminder")).toMatchObject({ on: true, state: "paused", stateReason: "scheduler_off" });
+    expect(view.items.find((i) => i.key === "departure_reminder")).toMatchObject({ on: true, state: "paused", stateReason: "scheduler_off" });
     expect(view.items.find((i) => i.key === "booking_confirmation")).toMatchObject({ state: "sending" });
   });
 
@@ -290,8 +332,8 @@ describe("switch-on refusal matrix (409 + reason)", () => {
 
   it("the sweep being off does NOT refuse: the message is saved on and shows Paused", async () => {
     process.env[SWEEP] = "false";
-    setup({ templates: { balance_reminder: chosen }, smsRows: [balanceRow()] });
-    const res = await svc.setSwitch("o1", "balance_reminder", true, "u1");
+    setup({ templates: { departure_reminder: chosen }, smsRows: [balanceRow()] });
+    const res = await svc.setSwitch("o1", "departure_reminder", true, "u1");
     expect(res).toMatchObject({ on: true, state: "paused", stateReason: "scheduler_off" });
   });
 
@@ -308,9 +350,9 @@ describe("switch-on refusal matrix (409 + reason)", () => {
 
 describe("switching", () => {
   it("switch on with an approved, mapped template saves an enabled rule and mirrors the matching SMS rows", async () => {
-    setup({ templates: { balance_reminder: chosen }, smsRows: [smsRow(), balanceRow({ active: false })] });
-    const res = await svc.setSwitch("o1", "balance_reminder", true, "u1");
-    expect(m.repo.upsertRule).toHaveBeenCalledWith("o1", "balance_reminder", { enabled: true }, { enabled: false, daysOffset: 14 }, "u1");
+    setup({ templates: { departure_reminder: chosen }, smsRows: [smsRow(), balanceRow({ active: false })] });
+    const res = await svc.setSwitch("o1", "departure_reminder", true, "u1");
+    expect(m.repo.upsertRule).toHaveBeenCalledWith("o1", "departure_reminder", { enabled: true }, { enabled: false, daysOffset: 14 }, "u1");
     expect(m.cmRepo.setSwitchActive).toHaveBeenCalledWith("o1", ["s2"], true);
     expect(res.on).toBe(true);
   });
@@ -324,9 +366,9 @@ describe("switching", () => {
   });
 
   it("a new rule starts from what is happening now, so creating one changes nothing by itself", async () => {
-    setup({ templates: { balance_reminder: chosen }, smsRows: [balanceRow({ active: true, triggerDaysBefore: 21 })] });
-    await svc.update("o1", "balance_reminder", { sendAs: "agent" }, "u1");
-    expect(m.repo.upsertRule).toHaveBeenCalledWith("o1", "balance_reminder", { sendAs: "agent" }, { enabled: true, daysOffset: 21 }, "u1");
+    setup({ templates: { departure_reminder: chosen }, smsRows: [balanceRow({ active: true, triggerDaysBefore: 21 })] });
+    await svc.update("o1", "departure_reminder", { sendAs: "agent" }, "u1");
+    expect(m.repo.upsertRule).toHaveBeenCalledWith("o1", "departure_reminder", { sendAs: "agent" }, { enabled: true, daysOffset: 21 }, "u1");
   });
 
   it("a database without the rules table says so (503) instead of pretending to save", async () => {
@@ -345,17 +387,17 @@ describe("switching", () => {
 
 describe("update", () => {
   it("days outside the message's range are refused", async () => {
-    setup({ templates: { balance_reminder: chosen } });
-    expect((await reasonOf(svc.update("o1", "balance_reminder", { days: 366 }, "u1")))?.status).toBe(400);
+    setup({ templates: { departure_reminder: chosen } });
+    expect((await reasonOf(svc.update("o1", "departure_reminder", { days: 366 }, "u1")))?.status).toBe(400);
     expect((await reasonOf(svc.update("o1", "booking_confirmation", { days: 3 }, "u1")))?.status).toBe(400);
     expect(m.repo.upsertRule).not.toHaveBeenCalled();
   });
 
   it("days are saved on the rule and on the SMS row standing for the message", async () => {
-    setup({ templates: { balance_reminder: chosen }, smsRows: [balanceRow({ active: true })] });
-    await svc.update("o1", "balance_reminder", { days: 10 }, "u1");
+    setup({ templates: { departure_reminder: chosen }, smsRows: [balanceRow({ active: true })] });
+    await svc.update("o1", "departure_reminder", { days: 10 }, "u1");
     expect(m.repo.updateSmsRow).toHaveBeenCalledWith("o1", "s2", { triggerDaysBefore: 10 });
-    expect(m.repo.upsertRule).toHaveBeenCalledWith("o1", "balance_reminder", { daysOffset: 10 }, expect.anything(), "u1");
+    expect(m.repo.upsertRule).toHaveBeenCalledWith("o1", "departure_reminder", { daysOffset: 10 }, expect.anything(), "u1");
   });
 
   it("a template must exist and be approved, and keeps the saved mapping when it is the same template", async () => {
@@ -412,7 +454,7 @@ describe("update", () => {
 
 describe("upcoming", () => {
   const NOW = new Date("2026-12-10T08:00:00Z");
-  const base = { rules: [ruleRow({ purpose: "balance_reminder", daysOffset: 14 })], templates: { balance_reminder: chosen } };
+  const base = { rules: [ruleRow({ purpose: "departure_reminder", daysOffset: 14 })], templates: { departure_reminder: chosen } };
 
   it("event messages have nothing scheduled", async () => {
     setup();
@@ -420,8 +462,8 @@ describe("upcoming", () => {
   });
 
   it("a message that is off has nothing coming up", async () => {
-    setup({ rules: [ruleRow({ purpose: "balance_reminder", enabled: false, daysOffset: 14 })] });
-    expect(await svc.upcoming("o1", "balance_reminder", NOW)).toEqual({ kind: "scheduled", items: [] });
+    setup({ rules: [ruleRow({ purpose: "departure_reminder", enabled: false, daysOffset: 14 })] });
+    expect(await svc.upcoming("o1", "departure_reminder", NOW)).toEqual({ kind: "scheduled", items: [] });
     expect(m.repo.listUpcomingReminderBookings).not.toHaveBeenCalled();
   });
 
@@ -435,8 +477,8 @@ describe("upcoming", () => {
       // 10 Dec 09:00 is after "now" (08:00) so this one is still due today.
       { bookingId: "b0", travelDate: "2026-12-24", destination: "Early", firstName: "Z", surename: "Z" },
     ]);
-    const res = await svc.upcoming("o1", "balance_reminder", NOW);
-    expect(m.repo.listUpcomingReminderBookings).toHaveBeenCalledWith({ orgId: "o1", purpose: "balance_reminder", fromDate: "2026-12-24", toDate: "2026-12-31", limit: 20 });
+    const res = await svc.upcoming("o1", "departure_reminder", NOW);
+    expect(m.repo.listUpcomingReminderBookings).toHaveBeenCalledWith({ orgId: "o1", purpose: "departure_reminder", fromDate: "2026-12-24", toDate: "2026-12-31", limit: 20 });
     expect(res.kind).toBe("scheduled");
     if (res.kind !== "scheduled") return;
     expect(res.items).toHaveLength(3);
@@ -451,7 +493,7 @@ describe("upcoming", () => {
       { bookingId: "far", travelDate: "2026-12-31", destination: "Y", firstName: "Far", surename: "F" },
     ]);
     // Now is 10:00 UK on the 10th: the 09:00 send for 24 Dec is already past.
-    const res = await svc.upcoming("o1", "balance_reminder", new Date("2026-12-10T10:00:00Z"));
+    const res = await svc.upcoming("o1", "departure_reminder", new Date("2026-12-10T10:00:00Z"));
     if (res.kind !== "scheduled") throw new Error("expected scheduled");
     expect(res.items.map((i) => i.who)).toEqual(["Far F"]);
   });
@@ -545,37 +587,37 @@ describe("a reminder set up more than once on the Text page (extra days must not
   const MESSAGE = "This reminder is set up more than once on the Text page. Remove the extra ones there first, then manage it here.";
 
   it("switching on is refused with 409 auto_message_multiple_reminders and nothing is written", async () => {
-    setup({ templates: { balance_reminder: chosen }, smsRows: two() });
-    const err = await svc.setSwitch("o1", "balance_reminder", true, "u1").catch((e: unknown) => e as { statusCode: number; code?: string; message: string });
+    setup({ templates: { departure_reminder: chosen }, smsRows: two() });
+    const err = await svc.setSwitch("o1", "departure_reminder", true, "u1").catch((e: unknown) => e as { statusCode: number; code?: string; message: string });
     expect(err).toMatchObject({ statusCode: 409, code: "auto_message_multiple_reminders", message: MESSAGE });
     expect(m.repo.upsertRule).not.toHaveBeenCalled();
     expect(m.cmRepo.setSwitchActive).not.toHaveBeenCalled();
   });
 
   it("changing days or send-as is refused the same way", async () => {
-    setup({ templates: { balance_reminder: chosen }, smsRows: two() });
-    expect(await reasonOf(svc.update("o1", "balance_reminder", { days: 10 }, "u1"))).toMatchObject({ status: 409, code: "auto_message_multiple_reminders" });
-    expect(await reasonOf(svc.update("o1", "balance_reminder", { sendAs: "agent" }, "u1"))).toMatchObject({ status: 409, code: "auto_message_multiple_reminders" });
+    setup({ templates: { departure_reminder: chosen }, smsRows: two() });
+    expect(await reasonOf(svc.update("o1", "departure_reminder", { days: 10 }, "u1"))).toMatchObject({ status: 409, code: "auto_message_multiple_reminders" });
+    expect(await reasonOf(svc.update("o1", "departure_reminder", { sendAs: "agent" }, "u1"))).toMatchObject({ status: 409, code: "auto_message_multiple_reminders" });
     expect(m.repo.upsertRule).not.toHaveBeenCalled();
     expect(m.repo.updateSmsRow).not.toHaveBeenCalled();
   });
 
   it("switching OFF is still allowed and switches every row off", async () => {
-    setup({ templates: { balance_reminder: chosen }, smsRows: two() });
-    const res = await svc.setSwitch("o1", "balance_reminder", false, "u1");
+    setup({ templates: { departure_reminder: chosen }, smsRows: two() });
+    const res = await svc.setSwitch("o1", "departure_reminder", false, "u1");
     expect(m.cmRepo.setSwitchActive).toHaveBeenCalledWith("o1", ["s2", "s3"], false);
     expect(res.on).toBe(false);
   });
 
   it("one active row is fine, and switching back on wakes only the row that stands for the rule", async () => {
-    setup({ rules: [ruleRow({ purpose: "balance_reminder", enabled: false, daysOffset: 7 })], templates: { balance_reminder: chosen }, smsRows: [balanceRow({ id: "s2", active: false, triggerDaysBefore: 7 }), balanceRow({ id: "s3", active: false, triggerDaysBefore: 1 })] });
-    await svc.setSwitch("o1", "balance_reminder", true, "u1");
+    setup({ rules: [ruleRow({ purpose: "departure_reminder", enabled: false, daysOffset: 7 })], templates: { departure_reminder: chosen }, smsRows: [balanceRow({ id: "s2", active: false, triggerDaysBefore: 7 }), balanceRow({ id: "s3", active: false, triggerDaysBefore: 1 })] });
+    await svc.setSwitch("o1", "departure_reminder", true, "u1");
     expect(m.cmRepo.setSwitchActive).toHaveBeenCalledWith("o1", ["s2"], true);
   });
 
   it("the list still shows the item, on, from the text rows", async () => {
-    setup({ templates: { balance_reminder: chosen }, smsRows: two() });
-    expect(await item("balance_reminder")).toMatchObject({ on: true, canSwitchOn: true });
+    setup({ templates: { departure_reminder: chosen }, smsRows: two() });
+    expect(await item("departure_reminder")).toMatchObject({ on: true, canSwitchOn: true });
   });
 });
 

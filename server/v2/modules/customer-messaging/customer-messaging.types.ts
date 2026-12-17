@@ -6,10 +6,14 @@ export const DEFAULT_AUTO_CHANNEL: AutoChannel = "whatsapp";
 export const AUTO_CHANNELS = ["whatsapp", "sms"] as const satisfies readonly AutoChannel[];
 
 /** The four automatic types with their own per-type WhatsApp template. */
-export const AUTO_PURPOSES = ["booking_confirmation", "portal_ready", "balance_reminder", "departure_reminder"] as const satisfies readonly AutoMessagePurpose[];
+export const AUTO_PURPOSES = ["booking_confirmation", "portal_ready", "departure_reminder"] as const satisfies readonly AutoMessagePurpose[];
 
 /** Every purpose that appears in the log: the four above, the sign-in link, and the quote link a staff member sends. */
-export type MessagePurpose = AutoMessagePurpose | "portal_sign_in" | "quote_link" | ScheduledPurpose;
+export type MessagePurpose = AutoMessagePurpose | "portal_sign_in" | "quote_link" | ScheduledPurpose | BalancePurpose;
+
+/** The balance messages staff send by hand from the Balances page (the wording lives on auto_message_rules under the same key). */
+export const BALANCE_PURPOSES = ["balance_chase_1", "balance_chase_2", "balance_chase_final", "balance_new_date"] as const;
+export type BalancePurpose = (typeof BALANCE_PURPOSES)[number];
 
 /** The Messages-page messages sent by the daily scheduled sweep (auto-messages/scheduled). They carry their template on the agency's rule, not in purpose_templates. */
 export const SCHEDULED_PURPOSES = ["quote_follow_up", "welcome_home", "birthday"] as const;

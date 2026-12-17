@@ -18,6 +18,7 @@ import {
   buildPortalLink,
   buildQuoteUrl,
   buildMagicLoginQuoteUrl,
+  balanceDueText,
 } from './sms.service';
 import { autoMessagesGate } from '../auto-messages/auto-messages-gate.service';
 import { withAgencySignature } from '../customer-messaging/customer-messaging.seeds';
@@ -52,16 +53,9 @@ function effectiveOrgId(scope: Scope): string | null {
   return scope.orgRole === 'platform_admin' ? null : (scope.orgId || null);
 }
 
-function formatGbp(value: unknown): string {
-  if (value === null || value === undefined || value === '') return '';
-  const n = typeof value === 'number' ? value : parseFloat(String(value));
-  if (Number.isNaN(n)) return '';
-  return `£${n.toFixed(2)}`;
-}
-
 const DEFAULT_TEMPLATES = [
   { name: 'Weekly Deals', category: 'weekly_deals' as const, body: 'Hi {{first_name}}, this week\'s hottest holiday deals just dropped. Check them out: {{portal_link}} - {{company_name}}', autoTrigger: 'manual' as const },
-  { name: 'Balance Due Reminder', category: 'balance_due' as const, body: 'Hi {{first_name}}, a friendly reminder that your balance of {{balance_due}} for your {{destination}} trip is due by {{balance_due_date}}. Reply or call us if you need help. - {{company_name}}', autoTrigger: 'days_before_departure' as const },
+  { name: 'Balance Due Reminder', category: 'balance_due' as const, body: 'Hi {{first_name}}, a friendly reminder that your balance of {{balance_due}} for your {{destination}} trip is due by {{balance_due_date}}. Reply or call us if you need help. - {{company_name}}', autoTrigger: 'manual' as const },
   { name: 'Booking Confirmation', category: 'booking_confirmation' as const, body: 'Hi {{first_name}}, your booking to {{destination}} is confirmed! Reference: {{hays_ref}}. We\'ll be in touch with next steps. - {{company_name}}', autoTrigger: 'on_booking_create' as const },
   { name: 'Tickets Ready', category: 'tickets_ready' as const, body: 'Hi {{first_name}}, great news - your tickets for {{destination}} are ready! Log in to your portal to view: {{portal_link}} - {{company_name}}', autoTrigger: 'manual' as const },
   { name: 'Portal Login', category: 'portal_login' as const, body: 'Hi {{first_name}}, your client portal is ready. Log in here: {{portal_link}} (use your email and the PIN we shared). - {{company_name}}', autoTrigger: 'on_pin_set' as const },
@@ -76,7 +70,7 @@ async function ensureSeed(orgId: string) {
     await smsRepository.createTemplate({
       orgId,
       name: t.name, category: t.category, body: t.body, autoTrigger: t.autoTrigger, active: true,
-      triggerDaysBefore: t.category === 'balance_due' ? 14 : null, triggerWeekday: null, triggerHour: null, createdBy: null,
+      triggerDaysBefore: null, triggerWeekday: null, triggerHour: null, createdBy: null,
     });
   }
 }
@@ -195,10 +189,7 @@ async function buildContextForClient(
       ctx.supplier_ref = bookingRow.supplier_ref ?? '';
       ctx.departure_date = formatUkDate(bookingRow.travel_date);
       ctx.destination = bookingRow.title ?? '';
-      const sales = bookingRow.sales_price ? parseFloat(String(bookingRow.sales_price)) : 0;
-      const deposit = bookingRow.discounts ? parseFloat(String(bookingRow.discounts)) : 0;
-      const balance = Math.max(0, sales - deposit);
-      if (sales > 0) ctx.balance_due = formatGbp(balance);
+      ctx.balance_due = await balanceDueText(bookingRow.id);
       // Placeholder rule carried over from the original reminder (see balance-due.ts): departure minus 14 days.
       const due = placeholderBalanceDueDate(bookingRow.travel_date);
       if (due) ctx.balance_due_date = formatUkDate(due);

@@ -4,7 +4,7 @@ import { describe, it, expect, beforeEach } from "vitest";
 import { and, eq, sql } from "drizzle-orm";
 import { db } from "../../config/database";
 import {
-  accomodation_list, booking, bookingDepartureChecks, booking_accomodation, clientTable, destination, org_tour_operator,
+  accomodation_list, booking, bookingBalanceState, bookingDepartureChecks, booking_accomodation, clientTable, destination, org_tour_operator,
   resorts, tour_operator, transaction,
 } from "@shared/schema";
 import { truncateAll, makeOrg, makeBranch, makeUser, makeClient, makeTransaction, makeBooking } from "../../test/factories";
@@ -12,7 +12,7 @@ import { departuresRepository } from "./departures.repository";
 import { departuresService } from "./departures.service";
 import { dueNowExpr, finalBalanceDateExpr } from "./departures.sql";
 import { finalBalanceDate, isBalanceDue } from "./departures.math";
-import type { BalancesPageFilter, TicketsPageFilter } from "./departures.types";
+import type { TicketsPageFilter } from "./departures.types";
 
 const TODAY = "2026-10-20";
 
@@ -50,6 +50,8 @@ async function deal(o: DealOpts): Promise<{ id: string }> {
     hays_ref: o.hays ?? "HAY-0",
     supplier_ref: o.supplierRef ?? "SUP-0",
     main_tour_operator_id: o.operatorId === undefined ? null : o.operatorId,
+    // A priced booking: one with no price is never owing, so never "due" (see balances.sql owingExpr).
+    sales_price: "1000.00",
   });
   if (o.destinationName) {
     const [dest] = await db.insert(destination).values({ name: o.destinationName }).returning();
@@ -64,8 +66,6 @@ async function deal(o: DealOpts): Promise<{ id: string }> {
 const base = { orgId: "", branchId: null as string | null, todayYmd: TODAY, q: null as string | null, limit: 25, offset: 0 };
 const tickets = (over: Partial<TicketsPageFilter> = {}) =>
   departuresRepository.findTicketsPage({ ...base, orgId: orgA.id, show: "all", operator: null, ...over });
-const balances = (over: Partial<BalancesPageFilter> = {}) =>
-  departuresRepository.findBalancesPage({ ...base, orgId: orgA.id, show: "all", supplier: null, ...over });
 const refs = (rows: Array<{ haysRef: string }>) => rows.map((r) => r.haysRef);
 
 beforeEach(async () => {
@@ -91,9 +91,7 @@ describe("paged lists: scope", () => {
     await deal({ travelDate: "2026-10-25", hays: "OTHER-ORG", orgId: orgB.id, branchId: branchZ.id });
 
     expect(refs((await tickets()).rows)).toEqual(["TODAY", "IN-X", "IN-Y"]);
-    expect(refs((await balances()).rows)).toEqual(expect.arrayContaining(["TODAY", "IN-X", "IN-Y"]));
     expect(refs((await tickets({ branchId: branchY.id })).rows)).toEqual(["IN-Y"]);
-    expect(refs((await balances({ branchId: branchY.id })).rows)).toEqual(["IN-Y"]);
     expect((await tickets()).total).toBe(3);
   });
 });
@@ -112,11 +110,6 @@ describe("paged lists: Show", () => {
     expect((await tickets({ show: "all" })).total).toBe(4);
   });
 
-  it("Balances: not paid (a missing row counts), fully paid, all", async () => {
-    expect(refs((await balances({ show: "unpaid" })).rows).sort()).toEqual(["NO-ROW", "STARTED"]);
-    expect(refs((await balances({ show: "paid" })).rows).sort()).toEqual(["DONE", "PAID-NOT-DONE"]);
-    expect((await balances({ show: "all" })).total).toBe(4);
-  });
 });
 
 describe("paged lists: search", () => {
@@ -135,12 +128,8 @@ describe("paged lists: search", () => {
     expect(refs((await tickets({ q: "o'neil" })).rows)).toEqual(["HAY-300"]);
   });
 
-  it("Tickets does NOT search the supplier reference; Balances does, and searches the lead passenger", async () => {
+  it("Tickets does NOT search the supplier reference", async () => {
     expect((await tickets({ q: "TUI-9" })).total).toBe(0);
-    expect(refs((await balances({ q: "tui-9" })).rows)).toEqual(["HAY-100"]);
-    expect(refs((await balances({ q: "bob marsh" })).rows)).toEqual(["HAY-200"]);
-    expect(refs((await balances({ q: "rhodes" })).rows)).toEqual(["HAY-100"]);
-    expect(refs((await balances({ q: "JET" })).rows)).toEqual(["HAY-200"]);
   });
 
   it("LIKE wildcards in the text are literal", async () => {
@@ -153,7 +142,6 @@ describe("paged lists: search", () => {
 
   it("filters by operator name (exact) and combines with Show and search", async () => {
     expect(refs((await tickets({ operator: "TUI" })).rows)).toEqual(["HAY-100"]);
-    expect(refs((await balances({ supplier: "Jet2holidays" })).rows)).toEqual(["HAY-200"]);
     expect((await tickets({ operator: "TUI", q: "bob" })).total).toBe(0);
     expect((await tickets({ operator: "tui" })).total).toBe(0);
   });
@@ -170,19 +158,6 @@ describe("paged lists: order", () => {
     expect(refs((await tickets()).rows)).toEqual(["A-NAME", ...twins, "Z-NAME", "LATE"]);
   });
 
-  it("Balances: balance due now first, then travel date, name and id", async () => {
-    // TUI is 16 weeks: due from 112 days before travel. No operator = 14 weeks (98 days).
-    // With no operator the rule is 14 weeks: due from 2026-10-20 for anything leaving before 2027-01-27.
-    await deal({ travelDate: "2027-03-01", hays: "FAR-NOT-DUE" });
-    await deal({ travelDate: "2026-12-20", hays: "LATE-DUE", first: "B" });
-    await deal({ travelDate: "2026-11-02", hays: "SOON-DUE-C", first: "C" });
-    await deal({ travelDate: "2026-11-02", hays: "SOON-DUE-A", first: "A" });
-    await deal({ travelDate: "2027-02-10", hays: "MID-NOT-DUE" });
-    await deal({ travelDate: "2026-10-21", hays: "PAID-SOON", checks: { fullyPaid: true } });
-    expect(refs((await balances()).rows)).toEqual([
-      "SOON-DUE-A", "SOON-DUE-C", "LATE-DUE", "PAID-SOON", "MID-NOT-DUE", "FAR-NOT-DUE",
-    ]);
-  });
 });
 
 describe("paged lists: pages and totals", () => {
@@ -202,7 +177,6 @@ describe("paged lists: pages and totals", () => {
     const past = await tickets({ limit: 3, offset: 9 });
     expect(past).toEqual({ rows: [], total: 7 });
     expect(await tickets({ limit: 3, offset: 0, q: "no-such-thing" })).toEqual({ rows: [], total: 0 });
-    expect(await balances({ limit: 3, offset: 9 })).toEqual({ rows: [], total: 7 });
   });
 
   it("the total follows the search and Show", async () => {
@@ -285,6 +259,7 @@ describe("SQL due-now rule equals the math rule", () => {
       .innerJoin(transaction, eq(booking.transaction_id, transaction.id))
       .innerJoin(clientTable, eq(transaction.client_id, clientTable.id))
       .leftJoin(bookingDepartureChecks, eq(bookingDepartureChecks.bookingId, booking.id))
+      .leftJoin(bookingBalanceState, eq(bookingBalanceState.bookingId, booking.id))
       .leftJoin(org_tour_operator, and(eq(org_tour_operator.tour_operator_id, booking.main_tour_operator_id), eq(org_tour_operator.org_id, orgA.id)));
 
     expect(rows).toHaveLength(cases.length);
@@ -298,13 +273,6 @@ describe("SQL due-now rule equals the math rule", () => {
     expect(rows.some((r) => !r.sqlDue)).toBe(true);
   });
 
-  it("the balances order puts exactly the math-due bookings first", async () => {
-    await deal({ travelDate: "2027-02-08", hays: "BOUNDARY-DUE", operatorId: tui.id });
-    await deal({ travelDate: "2027-02-09", hays: "DAY-BEFORE-NOT-DUE", operatorId: tui.id });
-    await deal({ travelDate: "2026-11-01", hays: "NO-OPERATOR-DUE" });
-    const out = await balances();
-    expect(refs(out.rows)).toEqual(["NO-OPERATOR-DUE", "BOUNDARY-DUE", "DAY-BEFORE-NOT-DUE"]);
-  });
 });
 
 describe("departuresService paged reads: scope per role and branch", () => {
@@ -331,14 +299,13 @@ describe("departuresService paged reads: scope per role and branch", () => {
   it("a branch manager only ever sees their own shop, in every list and in the counts", async () => {
     const manager = scopeOf("branch_manager", orgA.id, branchX.id);
     expect(refs((await departuresService.ticketsPage(manager, {}, NOW)).rows)).toEqual(["X1"]);
-    expect(refs((await departuresService.balancesPage(manager, {}, NOW)).rows)).toEqual(["X1"]);
     expect((await departuresService.facets(manager, undefined, NOW)).balanceCounts.total).toBe(1);
     await expect(departuresService.ticketsPage(manager, { branchId: branchY.id }, NOW)).rejects.toMatchObject({ statusCode: 403 });
     await expect(departuresService.facets(manager, branchY.id, NOW)).rejects.toMatchObject({ statusCode: 403 });
   });
 
   it("a platform admin is held to the selected organisation; a scope without one is a 403", async () => {
-    expect(refs((await departuresService.balancesPage(scopeOf("platform_admin", orgB.id, null), {}, NOW)).rows)).toEqual(["Z1"]);
+    expect(refs((await departuresService.ticketsPage(scopeOf("platform_admin", orgB.id, null), {}, NOW)).rows)).toEqual(["Z1"]);
     await expect(departuresService.ticketsPage(scopeOf("org_admin", "", null), {}, NOW)).rejects.toMatchObject({ statusCode: 403 });
   });
 

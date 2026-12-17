@@ -55,6 +55,8 @@ export const SOURCE_FOR_DETAIL: Record<MessageDetailKey, WhatsappTemplateVariabl
   portal_link: "portal_link",
   sign_in_link: "sign_in_link",
   booking_reference: "booking_reference",
+  balance_amount: "balance_amount",
+  balance_due_date: "balance_due_date",
 };
 
 export function statusFromProvider(status: string | undefined): TemplateStatus {
