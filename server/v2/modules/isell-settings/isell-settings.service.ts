@@ -55,7 +55,10 @@ async function requireOrg(orgId: string): Promise<string> {
 async function resolve(orgId: string): Promise<ResolvedIsellSettings> {
   const [row, ownGrokSetUp] = await Promise.all([isellSettingsRepository.findByOrg(orgId), isellCheckRequestRepository.isGrokSetUp(orgId)]);
   const mode: IsellMode = row ? row.mode : ownGrokSetUp ? "byo_grok" : "off";
-  return { mode, explicit: row !== null, ownGrokSetUp, row };
+  // "Explicit" means a Super Admin chose the mode (setMode sets mode_explicit). A row created by saving or testing an iSell login
+  // stores the default mode "off" but is NOT a decision to switch iSell off: treating any row as explicit made the owner's
+  // card show "switched off" right after saving a login (seen live 22 Dec 2026).
+  return { mode, explicit: row?.modeExplicit === true, ownGrokSetUp, row };
 }
 
 /** First write for an agency without a row must carry the derived mode, or a plain label change would switch its Grok off. */

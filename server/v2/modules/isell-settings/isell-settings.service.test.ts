@@ -37,6 +37,7 @@ const scope = (over: Partial<Scope> = {}): Scope => ({ orgId: "org-1", userId: "
 const row = (over: Record<string, unknown> = {}) => ({
   orgId: "org-1",
   mode: "platform",
+  modeExplicit: true,
   platformStatus: "connected",
   vaultLabel: "iSell - Acme",
   pausedReason: null,
@@ -80,8 +81,13 @@ describe("the default mode (no saved row) is derived at read time, never written
 
   it("a saved row wins over the derived default", async () => {
     mocks.requests.isGrokSetUp.mockResolvedValue(true);
-    mocks.repo.findByOrg.mockResolvedValue(row({ mode: "platform" }));
+    mocks.repo.findByOrg.mockResolvedValue(row({ mode: "platform", modeExplicit: true }));
     expect(await isellSettingsService.resolve("org-1")).toMatchObject({ mode: "platform", explicit: true });
+  });
+
+  it("a row created by saving a login (mode off, not chosen by a Super Admin) is NOT an explicit off", async () => {
+    mocks.repo.findByOrg.mockResolvedValue(row({ mode: "off", modeExplicit: false }));
+    expect(await isellSettingsService.resolve("org-1")).toMatchObject({ mode: "off", explicit: false });
   });
 
   it("the first write for an agency with no row carries the derived mode, so a label change cannot switch its Grok off", async () => {
@@ -102,7 +108,7 @@ describe("requestState / requestBlock: why 'Check iSell now' is blocked", () => 
   it("no saved row (derived mode) asks for the login too; a Super Admin's explicit off says it is switched off", async () => {
     mocks.repo.findByOrg.mockResolvedValue(null);
     expect((await isellSettingsService.requestBlock("org-1"))?.code).toBe("ISELL_LOGIN_NEEDED");
-    mocks.repo.findByOrg.mockResolvedValue(row({ mode: "off" }));
+    mocks.repo.findByOrg.mockResolvedValue(row({ mode: "off", modeExplicit: true }));
     expect((await isellSettingsService.requestBlock("org-1"))?.code).toBe("ISELL_OFF");
   });
 
