@@ -20,6 +20,7 @@ import {
 } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
+import { hiddenItemMessage } from "@/features/lookups/lib/hidden-item";
 import { useToast } from "@/hooks/use-toast";
 import axios from "@/api/client/axios-client";
 import { lookupKeys } from "@/hooks/queries";
@@ -71,7 +72,14 @@ export function AddRoomTypeModal({
       toast({ title: "Room type created", description: `"${values.name}" has been added.` });
       onSuccess(data);
       onOpenChange(false);
-    } catch {
+    } catch (err) {
+      const hidden = hiddenItemMessage(err);
+      if (hidden) {
+        // Nothing was created: leave the field blank.
+        toast({ title: "Can't use this room type", description: hidden, variant: "destructive" });
+        onOpenChange(false);
+        return;
+      }
       toast({ title: "Failed to create room type", variant: "destructive" });
     } finally {
       setIsSubmitting(false);

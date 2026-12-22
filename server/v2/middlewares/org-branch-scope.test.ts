@@ -8,12 +8,14 @@ vi.mock("../modules/user-org-roles/user-org-roles.repository", () => ({
   userOrgRolesRepository: { findRolesByUserAndOrg: vi.fn() },
 }));
 
+vi.mock("./auth/billing-lock", () => ({ enforceBillingLock: vi.fn().mockResolvedValue(true) }));
 vi.mock("../modules/user/user-activity.service", () => ({ userActivityService: { touch: vi.fn() } }));
 vi.mock("../modules/organization/organization.repository", () => ({
   organizationRepository: { findById: vi.fn() },
 }));
 
 import { orgBranchScope } from "./org-branch-scope";
+import { enforceBillingLock } from "./auth/billing-lock";
 import { organizationRepository } from "../modules/organization/organization.repository";
 import { authStorage } from "./auth/storage";
 import { userActivityService } from "../modules/user/user-activity.service";
@@ -270,5 +272,32 @@ describe("orgBranchScope deal finder", () => {
     const { res, next } = await runBlocked({ role: "deal_finder", banned: true });
     expect(next).not.toHaveBeenCalled();
     expect(res.status).toHaveBeenCalledWith(401);
+  });
+});
+
+describe("orgBranchScope billing lock", () => {
+  const agentMembership = { orgId: "org1", branchId: "b1", orgRole: "agent", branchType: "shop", ownerUserId: null, orgIsActive: true };
+
+  it("asks the billing-lock gate with the resolved scope and stops when it refuses", async () => {
+    vi.mocked(branchMemberRepository.findActiveContextByUserId).mockResolvedValue(agentMembership as never);
+    vi.mocked(enforceBillingLock).mockResolvedValueOnce(false);
+    const { req, next } = await runBlocked({});
+    expect(enforceBillingLock).toHaveBeenCalledOnce();
+    expect(vi.mocked(enforceBillingLock).mock.calls[0]?.[0]).toBe(req);
+    expect(req.orgId).toBe("org1");
+    expect(next).not.toHaveBeenCalled();
+    expect(userActivityService.touch).not.toHaveBeenCalled();
+  });
+
+  it("carries on when the gate lets the request through", async () => {
+    vi.mocked(branchMemberRepository.findActiveContextByUserId).mockResolvedValue(agentMembership as never);
+    const { next } = await runBlocked({});
+    expect(next).toHaveBeenCalledOnce();
+  });
+
+  it("never asks the gate for a platform admin, impersonating or not", async () => {
+    await runBlocked({ role: "platform_admin" }, { session: { impersonateOrgId: "orgX" } });
+    await runBlocked({ role: "platform_admin" });
+    expect(enforceBillingLock).not.toHaveBeenCalled();
   });
 });

@@ -12,6 +12,7 @@ import { tourOperatorLinkService } from "../tour-operator/tour-operator-link.ser
 vi.mock("./json-mapper.repository", () => ({
   jsonMapperRepository: {
     findCountryByNames: vi.fn(),
+    findCountryById: vi.fn(),
     findDestinationByName: vi.fn(),
     findResortByName: vi.fn(),
     findAccommodationByName: vi.fn(),

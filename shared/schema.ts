@@ -1,7 +1,11 @@
 import { sql, relations } from "drizzle-orm";
-import { pgTable, pgEnum, text, varchar, integer, bigint, decimal, numeric, doublePrecision, timestamp, boolean, index, jsonb, uuid, date, unique, uniqueIndex, vector, check, primaryKey, type AnyPgColumn } from "drizzle-orm/pg-core";
+import { pgTable, pgEnum, smallint, text, varchar, integer, bigint, decimal, numeric, doublePrecision, timestamp, boolean, index, jsonb, uuid, date, unique, uniqueIndex, vector, check, primaryKey, type AnyPgColumn } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
+import type { PlanAllowances } from "./billing/plan.contract";
+import type { BillingInterval, BillingMode, BillingStatus, WebhookEventStatus } from "./billing/billing-account.contract";
+import type { IsellMode, IsellPauseReason, IsellPlatformStatus } from "./isell-check/isell-settings.contract";
+import type { IsellImportCode, IsellImportSnapshot, IsellImportStatus } from "./isell-import/isell-import.contract";
 
 export const transaction_status_enum = pgEnum('transaction_status_enum', ['on_enquiry', 'on_quote', 'on_booking']);
 export const lead_source_enum = pgEnum('lead_source_enum', ['SHOP', 'FACEBOOK', 'WHATSAPP', 'INSTAGRAM', 'PHONE_ENQUIRY']);
@@ -100,7 +104,18 @@ export const plans = pgTable("plans", {
   seatLimit: integer("seat_limit"),
   priceCents: integer("price_cents").notNull().default(0),
   features: jsonb("features").default(sql`'{}'`),
+  priceCentsYearly: integer("price_cents_yearly"),
+  currency: varchar("currency").notNull().default("gbp"),
+  isPublic: boolean("is_public").notNull().default(true),
+  isActive: boolean("is_active").notNull().default(true),
+  sortOrder: integer("sort_order").notNull().default(0),
+  tagline: text("tagline"),
+  stripeProductId: varchar("stripe_product_id"),
+  stripePriceMonthlyId: varchar("stripe_price_monthly_id"),
+  stripePriceYearlyId: varchar("stripe_price_yearly_id"),
+  allowances: jsonb("allowances").$type<PlanAllowances>().notNull().default(sql`'{}'::jsonb`),
   createdAt: timestamp("created_at").notNull().defaultNow(),
+  updatedAt: timestamp("updated_at"),
 });
 
 export const insertPlanSchema = createInsertSchema(plans).omit({ id: true, createdAt: true });
@@ -326,6 +341,10 @@ export const board_basis = pgTable('board_basis', {
     .default(sql`gen_random_uuid()`)
     .primaryKey(),
   type: varchar().notNull(),
+  code: varchar('code'),
+  description: text('description'),
+  // Super Admin switch: false hides the row from the agents' pickers.
+  is_active: boolean('is_active').notNull().default(true),
   ...catalogueAuditColumns(),
 });
 export type BoardBasis = typeof board_basis.$inferSelect;
@@ -337,6 +356,10 @@ export const country = pgTable('country_table', {
     .primaryKey(),
   country_name: varchar().notNull(),
   country_code: varchar(),
+  currency: varchar('currency'),
+  passport_rule: text('passport_rule'),
+  // Super Admin switch: false hides the country and everything under it from the agents' pickers.
+  is_active: boolean('is_active').notNull().default(true),
   ...catalogueAuditColumns(),
 });
 export type Country = typeof country.$inferSelect;
@@ -349,6 +372,7 @@ export const destination = pgTable('destination_table', {
   name: varchar().notNull(),
   type: varchar(),
   country_id: uuid().references(() => country.id),
+  is_active: boolean('is_active').notNull().default(true),
   ...catalogueAuditColumns(),
 });
 export type Destination = typeof destination.$inferSelect;
@@ -360,6 +384,9 @@ export const resorts = pgTable('resorts_table', {
     .primaryKey(),
   name: varchar().notNull(),
   destination_id: uuid().references(() => destination.id),
+  // Minutes from the airport to the resort; null = not set.
+  transfer_minutes: integer('transfer_minutes'),
+  is_active: boolean('is_active').notNull().default(true),
   ...catalogueAuditColumns(),
 });
 export type Resort = typeof resorts.$inferSelect;
@@ -373,6 +400,9 @@ export const accomodation_list = pgTable('accomodation_list_table', {
   name: varchar().notNull(),
   resorts_id: uuid().references(() => resorts.id),
   description: varchar(),
+  // Hotel star rating 1-5 (validated in the API); null = not set.
+  star_rating: smallint('star_rating'),
+  is_active: boolean('is_active').notNull().default(true),
   ...catalogueAuditColumns(),
 });
 export type AccomodationList = typeof accomodation_list.$inferSelect;
@@ -492,6 +522,9 @@ export const package_type = pgTable('package_type_table', {
     .default(sql`gen_random_uuid()`)
     .primaryKey(),
   name: varchar().notNull(),
+  code: varchar('code'),
+  description: text('description'),
+  is_active: boolean('is_active').notNull().default(true),
   ...catalogueAuditColumns(),
 });
 export type PackageType = typeof package_type.$inferSelect;
@@ -574,6 +607,9 @@ export type InsertDeletionCode = typeof deletion_codes.$inferInsert;
 export const room_type = pgTable('room_type', {
   id: uuid().defaultRandom().primaryKey(),
   name: varchar(),
+  code: varchar('code'),
+  description: text('description'),
+  is_active: boolean('is_active').notNull().default(true),
   ...catalogueAuditColumns(),
 });
 export type RoomType = typeof room_type.$inferSelect;
@@ -658,6 +694,36 @@ export const airport = pgTable('airport_table', {
 export const insertAirportSchema = createInsertSchema(airport).omit({ id: true });
 export type Airport = typeof airport.$inferSelect;
 export type InsertAirport = typeof airport.$inferInsert;
+
+// Which airports serve a destination (a picker of existing airports). Cascade on both sides.
+export const destination_airport = pgTable('destination_airport', {
+  destination_id: uuid('destination_id').notNull().references(() => destination.id, { onDelete: 'cascade' }),
+  airport_id: uuid('airport_id').notNull().references(() => airport.id, { onDelete: 'cascade' }),
+}, (t) => [
+  primaryKey({ columns: [t.destination_id, t.airport_id] }),
+  index('idx_destination_airport_airport').on(t.airport_id),
+]);
+export type DestinationAirport = typeof destination_airport.$inferSelect;
+
+// Which board bases a hotel offers.
+export const accommodation_board_basis = pgTable('accommodation_board_basis', {
+  accommodation_id: uuid('accommodation_id').notNull().references(() => accomodation_list.id, { onDelete: 'cascade' }),
+  board_basis_id: uuid('board_basis_id').notNull().references(() => board_basis.id, { onDelete: 'cascade' }),
+}, (t) => [
+  primaryKey({ columns: [t.accommodation_id, t.board_basis_id] }),
+  index('idx_accommodation_board_basis_board').on(t.board_basis_id),
+]);
+export type AccommodationBoardBasis = typeof accommodation_board_basis.$inferSelect;
+
+// Which room types a hotel offers.
+export const accommodation_room_type = pgTable('accommodation_room_type', {
+  accommodation_id: uuid('accommodation_id').notNull().references(() => accomodation_list.id, { onDelete: 'cascade' }),
+  room_type_id: uuid('room_type_id').notNull().references(() => room_type.id, { onDelete: 'cascade' }),
+}, (t) => [
+  primaryKey({ columns: [t.accommodation_id, t.room_type_id] }),
+  index('idx_accommodation_room_type_room').on(t.room_type_id),
+]);
+export type AccommodationRoomType = typeof accommodation_room_type.$inferSelect;
 
 export const flights = pgTable('flights_table', {
   id: uuid().default(sql`gen_random_uuid()`).primaryKey(),
@@ -1173,6 +1239,8 @@ export const booking = pgTable('booking_table', {
   flight_meals: boolean().default(false),
   holiday_type_id: uuid().notNull().references(() => package_type.id),
   hays_ref: varchar().notNull(),
+  // iSell's own numeric booking id, cached by the iSell reader after the first successful search (re-verified on every read).
+  isell_booking_id: varchar("isell_booking_id", { length: 20 }),
   supplier_ref: varchar().notNull(),
   is_active: boolean().default(true),
   sales_price: numeric({ precision: 10, scale: 2 }),
@@ -3489,7 +3557,8 @@ export type InsertHrNote = typeof hrNotesTable.$inferInsert;
 
 export const adminAuditLog = pgTable("admin_audit_log", {
   id:           uuid("id").default(sql`gen_random_uuid()`).primaryKey(),
-  actorUserId:  text("actor_user_id").notNull().references(() => user.id, { onDelete: "restrict" }),
+  // Null only for a machine actor (the platform Grok Bot reporting an agency problem; its metadata names the token).
+  actorUserId:  text("actor_user_id").references(() => user.id, { onDelete: "restrict" }),
   action:       varchar("action", { length: 64 }).notNull(),
   targetOrgId:  uuid("target_org_id").references(() => organization.id, { onDelete: "set null" }),
   targetUserId: text("target_user_id").references(() => user.id, { onDelete: "set null" }),
@@ -3778,6 +3847,21 @@ export const dailyBriefMeetingTicks = pgTable("daily_brief_meeting_ticks", {
 
 export type DailyBriefMeetingTick = typeof dailyBriefMeetingTicks.$inferSelect;
 
+// Agent brief: ONE running manager note per person per agency (the 1-to-1 notes). Admins only; the agent never sees it.
+// Deleting the agency or the person removes it. The text is never copied into the activity log.
+export const agentBriefNotes = pgTable("agent_brief_notes", {
+  id: uuid("id").default(sql`gen_random_uuid()`).primaryKey(),
+  orgId: uuid("org_id").notNull().references(() => organization.id, { onDelete: "cascade" }),
+  subjectUserId: text("subject_user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+  body: text("body").notNull().default(""),
+  updatedBy: text("updated_by").references(() => user.id, { onDelete: "set null" }),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  unique("agent_brief_notes_org_subject_key").on(table.orgId, table.subjectUserId),
+]);
+
+export type AgentBriefNote = typeof agentBriefNotes.$inferSelect;
+
 // Which saved passengers of the client travel on a booking. No rows = everyone saved on the client (default);
 // rows = the explicit list. Deleting a passenger or the booking removes its links.
 export const bookingPassenger = pgTable("booking_passenger", {
@@ -3850,6 +3934,8 @@ export type InsertTripExplorerViewRow = typeof tripExplorerViews.$inferInsert;
 // Money is numeric(10,2) here and integer pence everywhere in code (shared/balances, server balances module).
 // =====================================================================
 export const booking_payment_method = pgEnum("booking_payment_method", ["card", "bank_transfer", "cash"]);
+export const BOOKING_PAYMENT_SOURCES = ["staff", "isell"] as const;
+export type BookingPaymentSource = (typeof BOOKING_PAYMENT_SOURCES)[number];
 
 // One row per payment received from the customer. Soft-deleted (deleted_at) so the history is kept.
 export const bookingPayments = pgTable("booking_payments", {
@@ -3861,6 +3947,13 @@ export const bookingPayments = pgTable("booking_payments", {
   // The London calendar day the money arrived.
   paidAt: date("paid_at", { mode: "string" }).notNull(),
   note: varchar("note", { length: 200 }),
+  // Who recorded it: 'staff' (typed on the Balances page) or 'isell' (topped up from an iSell check). booking_payments stays the
+  // ONLY record of money received; the check it came from is just a link (the readings live on the check, never copied here).
+  source: varchar("source", { length: 16 }).$type<BookingPaymentSource>().notNull().default("staff"),
+  isellCheckId: uuid("isell_check_id").references(() => bookingIsellChecks.id, { onDelete: "set null" }),
+  // The iSell receipt this payment mirrors (the "ID" column of the receipts page). Unique per agency INCLUDING soft-deleted rows,
+  // so a receipt staff removed is never added back.
+  isellReceiptId: varchar("isell_receipt_id", { length: 20 }),
   createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
   createdByName: text("created_by_name"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -3872,6 +3965,7 @@ export const bookingPayments = pgTable("booking_payments", {
   check("booking_payments_amount_positive", sql`${t.amount} > 0`),
   index("idx_booking_payments_booking_live").on(t.bookingId).where(sql`${t.deletedAt} IS NULL`),
   index("idx_booking_payments_org_paid_at_live").on(t.orgId, t.paidAt).where(sql`${t.deletedAt} IS NULL`),
+  uniqueIndex("uq_booking_payments_org_isell_receipt").on(t.orgId, t.isellReceiptId).where(sql`${t.isellReceiptId} IS NOT NULL`),
 ]);
 export type BookingPaymentRow = typeof bookingPayments.$inferSelect;
 export type InsertBookingPayment = typeof bookingPayments.$inferInsert;
@@ -3944,3 +4038,390 @@ export const bookingBalanceReminders = pgTable("booking_balance_reminders", {
   uniqueIndex("uq_booking_balance_reminders_stage_sent").on(t.bookingId, t.cycle, t.stage).where(sql`${t.status} IN ('sent', 'fallback', 'pending')`),
 ]);
 export type BookingBalanceReminderRow = typeof bookingBalanceReminders.$inferSelect;
+
+// ─── Org billing (Stripe) ─────────────────────────────────────────────────────
+// One account row per agency. billingMode 'manual' (the default for every existing agency) means Travana manages the
+// plan by hand and nothing is charged; 'stripe' means the plan follows the Stripe subscription (billing-sync.service).
+export const orgBillingAccount = pgTable("org_billing_account", {
+  id: uuid("id").default(sql`gen_random_uuid()`).primaryKey(),
+  orgId: uuid("org_id").notNull().references(() => organization.id, { onDelete: "cascade" }).unique(),
+  billingMode: varchar("billing_mode", { length: 12 }).$type<BillingMode>().notNull().default("manual"),
+  stripeCustomerId: varchar("stripe_customer_id").unique(),
+  stripeSubscriptionId: varchar("stripe_subscription_id").unique(),
+  // Set while a plan change is scheduled for the end of the period (downgrade / yearly -> monthly).
+  stripeScheduleId: varchar("stripe_schedule_id"),
+  status: varchar("status", { length: 16 }).$type<BillingStatus>().notNull().default("none"),
+  planCode: varchar("plan_code"),
+  interval: varchar("interval", { length: 8 }).$type<BillingInterval>(),
+  currentPeriodStart: timestamp("current_period_start"),
+  currentPeriodEnd: timestamp("current_period_end"),
+  cancelAtPeriodEnd: boolean("cancel_at_period_end").notNull().default(false),
+  canceledAt: timestamp("canceled_at"),
+  pauseResumesAt: timestamp("pause_resumes_at"),
+  // When the agency last paused: a pause is allowed once per 12 months.
+  lastPausedAt: timestamp("last_paused_at"),
+  pendingPlanCode: varchar("pending_plan_code"),
+  pendingInterval: varchar("pending_interval", { length: 8 }).$type<BillingInterval>(),
+  pendingEffectiveAt: timestamp("pending_effective_at"),
+  // Cached for display only (e.g. "Visa ending 4242"); Stripe holds the real method.
+  defaultPaymentMethodType: varchar("default_payment_method_type", { length: 24 }),
+  defaultPaymentMethodLabel: varchar("default_payment_method_label"),
+  // Billing details printed on invoices.
+  companyName: varchar("company_name"),
+  addressLine1: varchar("address_line1"),
+  addressLine2: varchar("address_line2"),
+  city: varchar("city"),
+  postalCode: varchar("postal_code", { length: 16 }),
+  country: varchar("country", { length: 2 }).notNull().default("GB"),
+  vatNumber: varchar("vat_number", { length: 32 }),
+  invoiceEmails: text("invoice_emails").array().notNull().default(sql`'{}'::text[]`),
+  poNumber: varchar("po_number", { length: 64 }),
+  // Owner-only lock (final failed payment / paused); null = not locked.
+  lockedAt: timestamp("locked_at"),
+  lastSyncedAt: timestamp("last_synced_at"),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+});
+export type OrgBillingAccount = typeof orgBillingAccount.$inferSelect;
+export type InsertOrgBillingAccount = typeof orgBillingAccount.$inferInsert;
+
+// Local mirror of Stripe invoices, kept up to date by webhooks (lists, chart, totals). Detail + PDF come live from Stripe.
+export const billingInvoice = pgTable("billing_invoice", {
+  id: uuid("id").default(sql`gen_random_uuid()`).primaryKey(),
+  orgId: uuid("org_id").notNull().references(() => organization.id, { onDelete: "cascade" }),
+  stripeInvoiceId: varchar("stripe_invoice_id").notNull().unique(),
+  number: varchar("number"),
+  periodStart: timestamp("period_start"),
+  periodEnd: timestamp("period_end"),
+  issuedAt: timestamp("issued_at"),
+  paidAt: timestamp("paid_at"),
+  // draft | open | paid | uncollectible | void (Stripe's own words)
+  status: varchar("status", { length: 16 }).notNull(),
+  subtotalCents: integer("subtotal_cents").notNull().default(0),
+  taxCents: integer("tax_cents").notNull().default(0),
+  totalCents: integer("total_cents").notNull().default(0),
+  amountPaidCents: integer("amount_paid_cents").notNull().default(0),
+  currency: varchar("currency", { length: 3 }).notNull().default("gbp"),
+  hostedInvoiceUrl: text("hosted_invoice_url"),
+  invoicePdfUrl: text("invoice_pdf_url"),
+  attemptCount: integer("attempt_count").notNull().default(0),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+}, (t) => [
+  index("idx_billing_invoice_org_issued").on(t.orgId, t.issuedAt),
+]);
+export type BillingInvoiceRow = typeof billingInvoice.$inferSelect;
+export type InsertBillingInvoiceRow = typeof billingInvoice.$inferInsert;
+
+// Idempotency log of Stripe webhook deliveries: the Stripe event id is the primary key, so a redelivery is a no-op.
+export const stripeWebhookEvent = pgTable("stripe_webhook_event", {
+  id: varchar("id").primaryKey(),
+  type: varchar("type").notNull(),
+  orgId: uuid("org_id"),
+  receivedAt: timestamp("received_at").notNull().defaultNow(),
+  processedAt: timestamp("processed_at"),
+  // received | processed | ignored | failed
+  status: varchar("status", { length: 12 }).$type<WebhookEventStatus>().notNull().default("received"),
+  error: text("error"),
+  payload: jsonb("payload").$type<Record<string, unknown>>().notNull(),
+}, (t) => [
+  index("idx_stripe_webhook_event_received").on(t.receivedAt),
+]);
+export type StripeWebhookEventRow = typeof stripeWebhookEvent.$inferSelect;
+export type InsertStripeWebhookEventRow = typeof stripeWebhookEvent.$inferInsert;
+
+// =====================================================================
+// iSell booking check (Grok Bot reads the Hays iSell extranet read-only and reports what it sees).
+// No passenger names, dates of birth, email address or account holder are ever stored here: counts and
+// "an email exists" only. Staff-entered booking_payments stay untouched; these tables sit beside them.
+// =====================================================================
+
+/** org_integration_tokens.kind of the token Grok Bot uses to push iSell checks. */
+export const INTEGRATION_TOKEN_KIND_ISELL_CHECK = "isell_check";
+/** The ONE platform Grok Bot's token: no agency (org_id is null), created by a Super Admin only. */
+export const INTEGRATION_TOKEN_KIND_ISELL_PLATFORM = "isell_platform";
+export type IntegrationTokenKind = typeof INTEGRATION_TOKEN_KIND_ISELL_CHECK | typeof INTEGRATION_TOKEN_KIND_ISELL_PLATFORM;
+
+// One revocable Bearer token per integration. Only the keyed hash is stored; the token is shown once.
+// org_id is null ONLY for kind 'isell_platform' (the platform Grok Bot); an agency token always carries its agency.
+export const orgIntegrationTokens = pgTable("org_integration_tokens", {
+  id: uuid("id").default(sql`gen_random_uuid()`).primaryKey(),
+  orgId: uuid("org_id").references(() => organization.id, { onDelete: "cascade" }),
+  kind: varchar("kind", { length: 32 }).notNull(),
+  name: varchar("name", { length: 80 }).notNull(),
+  // Lower-case hex HMAC-SHA256 of the full token (key: deriveSubkey("integration-token")).
+  tokenHash: varchar("token_hash", { length: 64 }).notNull().unique(),
+  // The non-secret 8-hex part of trv_<prefix>_<secret>, shown in lists so staff can tell tokens apart.
+  tokenPrefix: varchar("token_prefix", { length: 16 }).notNull(),
+  createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  // Updated at most once a minute.
+  lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+  revokedAt: timestamp("revoked_at", { withTimezone: true }),
+  revokedBy: text("revoked_by").references(() => user.id, { onDelete: "set null" }),
+}, (t) => [
+  index("idx_org_integration_tokens_org_kind").on(t.orgId, t.kind),
+  // Only the platform token has no agency, and every platform token has none.
+  check("chk_org_integration_tokens_org_by_kind", sql`(${t.kind} = 'isell_platform') = (${t.orgId} IS NULL)`),
+]);
+export type OrgIntegrationTokenRow = typeof orgIntegrationTokens.$inferSelect;
+export type InsertOrgIntegrationToken = typeof orgIntegrationTokens.$inferInsert;
+
+// Where Travana tells the agency's Grok Bot routine which HAY numbers to check (one row per agency).
+export const orgGrokRoutine = pgTable("org_grok_routine", {
+  orgId: uuid("org_id").primaryKey().references(() => organization.id, { onDelete: "cascade" }),
+  webhookUrl: text("webhook_url"),
+  // encrypt()ed HMAC secret used to sign the trigger.
+  encryptedSecret: text("encrypted_secret"),
+  enabled: boolean("enabled").notNull().default(false),
+  lastTriggeredAt: timestamp("last_triggered_at", { withTimezone: true }),
+  lastStatus: varchar("last_status", { length: 20 }),
+  lastError: text("last_error"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+export type OrgGrokRoutineRow = typeof orgGrokRoutine.$inferSelect;
+export type InsertOrgGrokRoutine = typeof orgGrokRoutine.$inferInsert;
+
+// Who reads iSell for an agency. The Grok vault_label is only the NAME of the entry in the platform Grok vault; the reader
+// mode's own login lives ONLY in the encrypted, write-only columns below. No row = the default is derived at read time (byo_grok when the agency has an unrevoked iSell token or an
+// enabled routine, else off).
+// (The mode, status and pause-reason lists live in the shared contract, which the browser also imports.)
+export const orgIsellSettings = pgTable("org_isell_settings", {
+  orgId: uuid("org_id").primaryKey().references(() => organization.id, { onDelete: "cascade" }),
+  mode: varchar("mode", { length: 12 }).$type<IsellMode>().notNull().default("off"),
+  platformStatus: varchar("platform_status", { length: 16 }).$type<IsellPlatformStatus>().notNull().default("not_connected"),
+  // True once a Super Admin chose the mode (setMode). A mode that was only derived when the row was created (e.g. "off" saved with
+  // a login) is not a decision, so a passing Test login may still switch the agency to the reader.
+  modeExplicit: boolean("mode_explicit").notNull().default(false),
+  // The name of the agency's entry in the platform Grok vault (e.g. "iSell - Acme Travel"). A name only, never a secret.
+  vaultLabel: varchar("vault_label", { length: 80 }),
+  pausedReason: varchar("paused_reason", { length: 16 }).$type<IsellPauseReason>(),
+  pausedAt: timestamp("paused_at", { withTimezone: true }),
+  connectedAt: timestamp("connected_at", { withTimezone: true }),
+  connectedBy: text("connected_by").references(() => user.id, { onDelete: "set null" }),
+  // Checks per London day the platform Grok Bot may read for this agency (default 200).
+  dailyCap: integer("daily_cap").notNull().default(200),
+  // iSell reader (mode "reader"): the agency's own iSell login. AES-256-GCM, stored as "v1:" + ciphertext, WRITE-ONLY (no API
+  // ever returns these; only username_hint, a masked form, is shown).
+  usernameEnc: text("username_enc"),
+  passwordEnc: text("password_enc"),
+  usernameHint: varchar("username_hint", { length: 40 }),
+  credentialsSetAt: timestamp("credentials_set_at", { withTimezone: true }),
+  credentialsSetBy: text("credentials_set_by").references(() => user.id, { onDelete: "set null" }),
+  // The reader's logged-in iSell session (cookie jar, encrypted the same way) and when it stops being reused.
+  sessionEnc: text("session_enc"),
+  sessionExpiresAt: timestamp("session_expires_at", { withTimezone: true }),
+  lastLoginOkAt: timestamp("last_login_ok_at", { withTimezone: true }),
+  lastErrorCode: varchar("last_error_code", { length: 24 }),
+  lastErrorAt: timestamp("last_error_at", { withTimezone: true }),
+  // "New booking from HAY": a short lease (expires by itself) so two imports never log in to this agency's iSell account at once.
+  importLeaseUntil: timestamp("import_lease_until", { withTimezone: true }),
+  // The iSell trading name seen at Test login, and the one every check must match (confirmed by a Super Admin).
+  tradingNameSeen: varchar("trading_name_seen", { length: 120 }),
+  tradingNameExpected: varchar("trading_name_expected", { length: 120 }),
+  tradingNameConfirmedAt: timestamp("trading_name_confirmed_at", { withTimezone: true }),
+  tradingNameConfirmedBy: text("trading_name_confirmed_by").references(() => user.id, { onDelete: "set null" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedBy: text("updated_by").references(() => user.id, { onDelete: "set null" }),
+}, (t) => [
+  // Two agencies can never share one vault entry (a wrong login would read the wrong agency), whatever the letter case.
+  uniqueIndex("uq_org_isell_settings_vault_label_lower").on(sql`lower(${t.vaultLabel})`),
+]);
+export type OrgIsellSettingsRow = typeof orgIsellSettings.$inferSelect;
+export type InsertOrgIsellSettings = typeof orgIsellSettings.$inferInsert;
+
+/** platform_grok_routine.key of the one routine that wakes the platform Grok Bot for iSell checks. */
+export const PLATFORM_GROK_ROUTINE_ISELL = "isell";
+
+// The platform Grok Bot's routine: the same shape as org_grok_routine, but one row for the whole platform (the key is the
+// primary key, so a second row for the same purpose cannot exist). URL and secret are stored encrypted.
+export const platformGrokRoutine = pgTable("platform_grok_routine", {
+  key: varchar("key", { length: 32 }).primaryKey().default(PLATFORM_GROK_ROUTINE_ISELL),
+  webhookUrl: text("webhook_url"),
+  encryptedSecret: text("encrypted_secret"),
+  enabled: boolean("enabled").notNull().default(false),
+  lastTriggeredAt: timestamp("last_triggered_at", { withTimezone: true }),
+  lastStatus: varchar("last_status", { length: 20 }),
+  lastError: text("last_error"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+export type PlatformGrokRoutineRow = typeof platformGrokRoutine.$inferSelect;
+export type InsertPlatformGrokRoutine = typeof platformGrokRoutine.$inferInsert;
+
+/** One iSell receipt as stored on a reader check (no card number, expiry, auth code or names). Money in pence, dates ISO. */
+export interface IsellReceiptRecord {
+  id: string;
+  date: string;
+  method: string;
+  totalPence: number;
+  cardFeePence: number;
+  unapportionedPence: number;
+}
+/** One iSell refund as stored on a reader check (flag only). Fields the page does not show are null. */
+export interface IsellRefundRecord {
+  id: string | null;
+  date: string | null;
+  method: string | null;
+  amountPence: number | null;
+}
+
+/** Extra, non-personal detail of a check kept for audit and display (refs, accommodation, flights, transfers). */
+export interface IsellCheckSnapshot {
+  portfolioId: string | null;
+  hmBookingReference: string;
+  supplierReference: string | null;
+  transfersIncluded: boolean;
+  accommodation: { hotelName: string; resort: string; nights: number; roomCode: string | null; roomType: string; boardBasis: string };
+  flights: {
+    outbound: IsellCheckFlight;
+    return: IsellCheckFlight;
+  };
+}
+export interface IsellCheckFlight {
+  flightNumber: string;
+  departureAirport: string;
+  departureDatetime: string;
+  arrivalAirport: string;
+  arrivalDatetime: string;
+}
+
+// One row per accepted push (history). The latest by checked_at is "the" current check of the booking.
+export const bookingIsellChecks = pgTable("booking_isell_checks", {
+  id: uuid("id").default(sql`gen_random_uuid()`).primaryKey(),
+  orgId: uuid("org_id").notNull().references(() => organization.id, { onDelete: "cascade" }),
+  bookingId: uuid("booking_id").notNull().references(() => booking.id, { onDelete: "cascade" }),
+  haysRef: varchar("hays_ref").notNull(),
+  tokenId: uuid("token_id").references(() => orgIntegrationTokens.id, { onDelete: "set null" }),
+  // When Grok read iSell (its own clock); the stale guard compares this, never receivedAt.
+  checkedAt: timestamp("checked_at", { withTimezone: true }).notNull(),
+  receivedAt: timestamp("received_at", { withTimezone: true }).notNull().defaultNow(),
+  // "overview": only the iSell Overview tab was read (money, dates, status); the booking-detail columns below are then null.
+  // "receipts": the iSell reader read the receipts page (money, dates, status); the booking-detail columns below are then null.
+  scope: varchar("scope", { length: 10 }).$type<"full" | "overview" | "receipts">().notNull().default("full"),
+  // Who produced the check: Grok Bot or Travana's own iSell reader.
+  source: varchar("source", { length: 8 }).$type<"grok" | "reader">().notNull().default("grok"),
+  // Reader checks only. Receipts carry NO card data (no number, expiry, auth code, names): see IsellReceiptRecord.
+  receipts: jsonb("receipts").$type<IsellReceiptRecord[]>(),
+  refunds: jsonb("refunds").$type<IsellRefundRecord[]>(),
+  isellBookingId: varchar("isell_booking_id", { length: 20 }),
+  currency: varchar("currency", { length: 3 }).notNull().default("GBP"),
+  grossPackagePrice: numeric("gross_package_price", { precision: 10, scale: 2 }),
+  grossTotalPrice: numeric("gross_total_price", { precision: 10, scale: 2 }),
+  serviceCharge: numeric("service_charge", { precision: 10, scale: 2 }),
+  promoDiscount: numeric("promo_discount", { precision: 10, scale: 2 }),
+  depositPaid: numeric("deposit_paid", { precision: 10, scale: 2 }).notNull(),
+  depositMethod: varchar("deposit_method", { length: 60 }),
+  depositDate: date("deposit_date", { mode: "string" }),
+  // The Costings "Deposit" column (can differ from the Receipts total: that is flagged).
+  costingsDeposit: numeric("costings_deposit", { precision: 10, scale: 2 }),
+  balanceDue: numeric("balance_due", { precision: 10, scale: 2 }).notNull(),
+  // iSell's own balance due date (shown next to ours, never copied over it).
+  // Null when iSell shows no due date (reader checks only; Grok checks always carry one).
+  paymentDueDate: date("payment_due_date", { mode: "string" }),
+  departureDate: date("departure_date", { mode: "string" }).notNull(),
+  adults: integer("adults"),
+  children: integer("children"),
+  infants: integer("infants"),
+  totalPassengers: integer("total_passengers"),
+  // Length of the passengers[] list Grok sent (the list itself is discarded).
+  passengerListCount: integer("passenger_list_count"),
+  leadCount: integer("lead_count"),
+  emailPresent: boolean("email_present"),
+  emailSource: varchar("email_source", { length: 20 }),
+  grokFlags: jsonb("grok_flags").$type<string[]>().notNull().default(sql`'[]'::jsonb`),
+  serverFlags: jsonb("server_flags").$type<string[]>().notNull().default(sql`'[]'::jsonb`),
+  snapshot: jsonb("snapshot").$type<IsellCheckSnapshot>(),
+}, (t) => [
+  index("idx_booking_isell_checks_booking_checked").on(t.bookingId, t.checkedAt.desc()),
+  index("idx_booking_isell_checks_org_checked").on(t.orgId, t.checkedAt),
+]);
+export type BookingIsellCheckRow = typeof bookingIsellChecks.$inferSelect;
+export type InsertBookingIsellCheck = typeof bookingIsellChecks.$inferInsert;
+
+// "manual": a staff member pressed "Check iSell now" (one row per booking per London day; varchar column, no enum change).
+export const ISELL_REQUEST_REASONS = ["after_booking", "pre_balance", "manual"] as const;
+export type IsellRequestReason = (typeof ISELL_REQUEST_REASONS)[number];
+// "queued": a manual request of a platform agency whose wake-up was held back by the 2-minute debounce (the sweeper sends it).
+// "reader": the request is for Travana's own iSell reader (the worker claims it), not for a Grok Bot.
+export const ISELL_DISPATCH_STATUSES = ["not_configured", "sent", "failed", "queued", "reader"] as const;
+export type IsellDispatchStatus = (typeof ISELL_DISPATCH_STATUSES)[number];
+
+// "Travana asked Grok to check this booking": one row per (booking, reason, target date), inserted if absent.
+export const bookingIsellCheckRequests = pgTable("booking_isell_check_requests", {
+  id: uuid("id").default(sql`gen_random_uuid()`).primaryKey(),
+  orgId: uuid("org_id").notNull().references(() => organization.id, { onDelete: "cascade" }),
+  bookingId: uuid("booking_id").notNull().references(() => booking.id, { onDelete: "cascade" }),
+  haysRef: varchar("hays_ref").notNull(),
+  reason: varchar("reason", { length: 16 }).$type<IsellRequestReason>().notNull(),
+  // The date the check is for: booked day + 2 (after_booking) or due date - 28 (pre_balance).
+  targetDate: date("target_date", { mode: "string" }).notNull(),
+  // London day Travana first asked; a check fulfils the request when it was taken on or after this day.
+  firstRequestedOn: date("first_requested_on", { mode: "string" }).notNull(),
+  lastDispatchedAt: timestamp("last_dispatched_at", { withTimezone: true }),
+  dispatchStatus: varchar("dispatch_status", { length: 16 }).$type<IsellDispatchStatus>().notNull().default("not_configured"),
+  attempts: integer("attempts").notNull().default(0),
+  fulfilledCheckId: uuid("fulfilled_check_id").references(() => bookingIsellChecks.id, { onDelete: "set null" }),
+  fulfilledAt: timestamp("fulfilled_at", { withTimezone: true }),
+  // Set after 3 daily attempts with no reply ("no reply", no alerts).
+  expiredAt: timestamp("expired_at", { withTimezone: true }),
+  // The reader worker's claim on the request (SKIP LOCKED), and the last typed error it hit (an isell-reader error code).
+  claimedAt: timestamp("claimed_at", { withTimezone: true }),
+  claimedBy: varchar("claimed_by", { length: 40 }),
+  lastErrorCode: varchar("last_error_code", { length: 24 }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  unique("uq_booking_isell_check_requests_booking_reason_target").on(t.bookingId, t.reason, t.targetDate),
+  index("idx_booking_isell_check_requests_org_open").on(t.orgId).where(sql`${t.fulfilledAt} IS NULL AND ${t.expiredAt} IS NULL`),
+]);
+export type BookingIsellCheckRequestRow = typeof bookingIsellCheckRequests.$inferSelect;
+export type InsertBookingIsellCheckRequest = typeof bookingIsellCheckRequests.$inferInsert;
+
+// "New booking from HAY": one row per attempt to build a booking from an iSell booking. The unique partial index allows ONE open
+// import (reading or needs_review) per agency and HAY. review_enc holds the encrypted data of the check screen (personal data)
+// for needs_review only and is cleared when the import ends or the 7-day hold runs out; snapshot never holds personal data.
+export const isellBookingImports = pgTable("isell_booking_imports", {
+  id: uuid("id").default(sql`gen_random_uuid()`).primaryKey(),
+  orgId: uuid("org_id").notNull().references(() => organization.id, { onDelete: "cascade" }),
+  // Canonical "HAY-" + 7 or 8 digits.
+  haysRef: varchar("hays_ref").notNull(),
+  requestedBy: text("requested_by").references(() => user.id, { onDelete: "set null" }),
+  // The shop the requester was in when they asked (a shop manager sees their shop's imports).
+  branchId: uuid("branch_id").references(() => branches.id, { onDelete: "set null" }),
+  status: varchar("status", { length: 16 }).$type<IsellImportStatus>().notNull().default("reading"),
+  resultBookingId: uuid("result_booking_id").references(() => booking.id, { onDelete: "set null" }),
+  resultClientId: uuid("result_client_id").references(() => clientTable.id, { onDelete: "set null" }),
+  // Problem codes (needs_review) or the failure code (failed); never text from iSell.
+  problems: jsonb("problems").$type<IsellImportCode[]>().notNull().default(sql`'[]'::jsonb`),
+  // AES-GCM sealed JSON of the mapped iSell data (passengers included). Cleared on created/failed/cancelled and after review_expires_at.
+  reviewEnc: text("review_enc"),
+  reviewExpiresAt: timestamp("review_expires_at", { withTimezone: true }),
+  snapshot: jsonb("snapshot").$type<IsellImportSnapshot>(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  uniqueIndex("uq_isell_booking_imports_open").on(t.orgId, t.haysRef).where(sql`${t.status} IN ('reading', 'needs_review')`),
+  index("idx_isell_booking_imports_org_created").on(t.orgId, t.createdAt.desc()),
+  index("idx_isell_booking_imports_review_expiry").on(t.reviewExpiresAt).where(sql`${t.reviewEnc} IS NOT NULL`),
+]);
+export type IsellBookingImportRow = typeof isellBookingImports.$inferSelect;
+export type InsertIsellBookingImport = typeof isellBookingImports.$inferInsert;
+
+// "Remembered iSell operators": iSell names a tour operator by its legal name ("Easyjet Holidays Limited"), the agency's list may
+// say something else. The first time staff pick the operator for a supplier name, the pick is remembered per agency; the next
+// fill from iSell uses it (while that operator is still linked to the agency). supplier_key is the normalised name.
+export const isellOperatorAliases = pgTable("isell_operator_aliases", {
+  id: uuid("id").default(sql`gen_random_uuid()`).primaryKey(),
+  orgId: uuid("org_id").notNull().references(() => organization.id, { onDelete: "cascade" }),
+  supplierKey: varchar("supplier_key").notNull(),
+  supplierText: varchar("supplier_text").notNull(),
+  tourOperatorId: uuid("tour_operator_id").notNull().references(() => tour_operator.id, { onDelete: "cascade" }),
+  createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  uniqueIndex("uq_isell_operator_aliases_org_key").on(t.orgId, t.supplierKey),
+]);
+export type IsellOperatorAliasRow = typeof isellOperatorAliases.$inferSelect;

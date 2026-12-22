@@ -1,5 +1,7 @@
 import { packageTypeSettingsRepository } from './package-type.repository';
-import { AppError } from '../../../utils/error-handler';
+import { AppError } from '../../utils/error-handler';
+import { travelDeleteGuardService } from '../../modules/travel-data/travel-delete-guard.service';
+import type { PackageTypeWriteInput } from './package-type.validator';
 
 export const packageTypeSettingsService = {
   async findAll(query: Record<string, unknown>) {
@@ -17,17 +19,18 @@ export const packageTypeSettingsService = {
     return packageTypeSettingsRepository.findByName(name);
   },
 
-  async create(data: unknown) {
+  async create(data: PackageTypeWriteInput) {
     return packageTypeSettingsRepository.create(data);
   },
 
-  async update(id: string, data: unknown) {
+  async update(id: string, data: Partial<PackageTypeWriteInput>) {
     const row = await packageTypeSettingsRepository.update(id, data);
     if (!row) throw new AppError('Package type not found', 404);
     return row;
   },
 
+  /** Refused with a 409 while any quote, booking or enquiry uses the package type. */
   async remove(id: string) {
-    await packageTypeSettingsRepository.remove(id);
+    await travelDeleteGuardService.guardedDelete('package-types', id, () => packageTypeSettingsRepository.remove(id));
   },
 };

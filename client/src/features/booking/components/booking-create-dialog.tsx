@@ -12,9 +12,10 @@ import { orderedImageUrls, type FormImageItem } from "@/features/quote/lib/form-
 import { usePackageTypes, useCurrentUser } from "@/hooks/queries";
 import { useReconcileUpsells } from "@/features/booking/api/use-booking-upsell-mutations";
 import { saveUpsellsAfterCreate } from "@/features/booking/lib/save-upsells-after-create";
+import { useQueueIsellCheckAfterSave, useRememberOperatorAfterSave } from "@/features/isell-import";
 import { BookingRHFForm } from "./booking-rhf-form";
 import { buildBookingCreatePayload } from "@/features/booking/lib/booking-create-payload";
-import type { BookingFormValues, BookingCreateDialogProps } from "@/features/booking/types";
+import type { BookingFormValues, BookingCreateDialogProps, BookingSaveExtra } from "@/features/booking/types";
 import { defaultBookingFormValues } from "@/features/booking/types";
 import type { CreateTransactionData } from "@/features/quote/types";
 
@@ -35,6 +36,8 @@ export function BookingCreateDialog({
   const [isFinalizing, setIsFinalizing] = useState(false);
   const { data: packageTypesData } = usePackageTypes();
   const { data: currentUser } = useCurrentUser();
+  const queueIsellCheck = useQueueIsellCheckAfterSave();
+  const rememberOperator = useRememberOperatorAfterSave();
 
   const defaultValues = useMemo<Partial<BookingFormValues>>(
     () => ({ ...defaultBookingFormValues, ...initialValues }),
@@ -45,6 +48,7 @@ export function BookingCreateDialog({
   const handleSubmit = async (
     values: BookingFormValues,
     images?: { files: File[]; urls: string[]; deletedImageIds: string[]; items?: FormImageItem[] },
+    extra?: BookingSaveExtra,
   ) => {
     if (!currentUser?.id) {
       toast({
@@ -55,7 +59,7 @@ export function BookingCreateDialog({
       return;
     }
 
-    const payload = buildBookingCreatePayload(values, clientId, currentUser.id, packageTypesData);
+    const payload = buildBookingCreatePayload(values, clientId, currentUser.id, packageTypesData, extra?.pendingCatalogue);
     setIsFinalizing(true);
     createTransaction.mutate(payload, {
       onSuccess: async (result) => {
@@ -123,6 +127,9 @@ export function BookingCreateDialog({
               : "New booking has been created.",
           variant: problems.length > 0 ? "destructive" : "default",
         });
+        // A booking with a HAY: ask for the iSell check so the receipts become payments (never fails the save).
+        void queueIsellCheck(bookingId, values.haysRef);
+        rememberOperator(extra?.isellPreview, values.tourOperatorId, values.extraAccommodations);
         onOpenChange(false);
         onSuccess?.(bookingId || "");
        } finally {

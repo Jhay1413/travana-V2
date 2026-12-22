@@ -3,6 +3,7 @@
 import { holidayKindFromName } from "@/features/quote/lib/quote-form-sections";
 import { scopePayloadForKind } from "@/features/quote/lib/holiday-kind-rules";
 import type { BookingFormValues } from "@/features/booking/types";
+import type { PendingCatalogueEntry } from "@shared/isell-import/isell-pending-catalogue.contract";
 
 function buildDateTime(date: string, time: string): string | null {
   if (!date) return null;
@@ -18,6 +19,8 @@ export function buildBookingUpdatePayload(
   packageTypesData: { id: string; name: string | null }[] | undefined,
   /** The form values as the booking was opened; lets a save leave hidden sections alone (see scopePayloadForKind). */
   baseline?: BookingFormValues,
+  /** Hotels, resorts and room types added to the catalogue in the same save (the rows hold "new:..." ids). */
+  pendingCatalogue: PendingCatalogueEntry[] = [],
 ) {
   const packageTypeName =
     packageTypesData?.find((p) => p.id === values.packageType)?.name || values.packageType;
@@ -176,10 +179,11 @@ export function buildBookingUpdatePayload(
   // persisted separately via the dedicated endpoints in handleSubmit.
 
   // Hotel Only / Flight Only drop what they do not show; every other type is returned as built.
-  return scopePayloadForKind(payload, values, holidayKindFromName(packageTypeName), {
+  const scoped = scopePayloadForKind(payload, values, holidayKindFromName(packageTypeName), {
     mode: "edit",
     connectingLegs: false,
     baseline,
     initialKind: baseline ? holidayKindFromName(typeName(baseline.packageType, packageTypesData)) : undefined,
   });
+  return pendingCatalogue.length > 0 ? { ...scoped, pendingCatalogue } : scoped;
 }

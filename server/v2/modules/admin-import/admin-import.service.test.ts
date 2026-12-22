@@ -1,8 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+vi.mock("../travel-data/travel-delete-guard.service", () => ({
+  travelDeleteGuardService: { guardedDelete: vi.fn() },
+}));
+
 vi.mock("./admin-import.repository", () => ({
-  tableMap: { tour_operator: {}, country: {} },
+  tableMap: Object.fromEntries(["tour_operator", "country", "destination", "resorts", "accomodation_list", "board_basis", "room_type", "package_type", "park"].map((k) => [k, {}])),
   tableConfig: {
+    park: { label: "Parks", columns: ["id", "name"], searchFields: ["name"], dependsOn: [] },
     tour_operator: { label: "Tour Operators", columns: ["id", "name", "code", "website", "phone", "logo_url"], searchFields: ["name"], dependsOn: [] },
     country: { label: "Countries", columns: ["id", "country_name"], searchFields: ["country_name"], dependsOn: [] },
   },
@@ -15,6 +20,8 @@ vi.mock("./admin-import.repository", () => ({
   },
 }));
 
+import { AppError } from "../../utils/error-handler";
+import { travelDeleteGuardService as guard } from "../travel-data/travel-delete-guard.service";
 import { adminImportService } from "./admin-import.service";
 import { adminImportRepository as repo } from "./admin-import.repository";
 
@@ -65,9 +72,41 @@ describe("adminImportService - tour operator catalogue", () => {
   it("other tables are untouched", async () => {
     await adminImportService.createRow("country", { country_name: "Spain", extra: 1 });
     expect(repo.createRow).toHaveBeenCalledWith("country", { country_name: "Spain", extra: 1 });
-    await adminImportService.deleteRow("country", "c1");
-    await adminImportService.clearTable("country");
-    expect(repo.deleteRow).toHaveBeenCalledWith("country", "c1");
-    expect(repo.clearTable).toHaveBeenCalledWith("country");
+    await adminImportService.deleteRow("park", "p1");
+    await adminImportService.clearTable("park");
+    expect(repo.deleteRow).toHaveBeenCalledWith("park", "p1");
+    expect(repo.clearTable).toHaveBeenCalledWith("park");
+    expect(guard.guardedDelete).not.toHaveBeenCalled();
   });
+});
+
+describe("adminImportService - shared travel data", () => {
+  it.each([
+    ["country", "country"],
+    ["destination", "destination"],
+    ["resorts", "resort"],
+    ["accomodation_list", "hotel"],
+    ["board_basis", "board-basis"],
+    ["room_type", "room-types"],
+    ["package_type", "package-types"],
+  ])("%s: a single delete goes through the delete guard (%s)", async (table, kind) => {
+    guard.guardedDelete.mockImplementation(async (_k, _id, remove) => remove());
+    await adminImportService.deleteRow(table, "x1");
+    expect(guard.guardedDelete).toHaveBeenCalledWith(kind, "x1", expect.any(Function));
+    expect(repo.deleteRow).toHaveBeenCalledWith(table, "x1");
+  });
+
+  it("a guarded row in use is not deleted", async () => {
+    guard.guardedDelete.mockRejectedValue(new AppError("in use", 409, true, "IN_USE"));
+    await expect(adminImportService.deleteRow("country", "c1")).rejects.toMatchObject({ statusCode: 409 });
+    expect(repo.deleteRow).not.toHaveBeenCalled();
+  });
+
+  it.each(["country", "destination", "resorts", "accomodation_list", "board_basis", "room_type", "package_type"])(
+    "%s cannot be cleared",
+    async (table) => {
+      await expect(adminImportService.clearTable(table)).rejects.toMatchObject({ statusCode: 400 });
+      expect(repo.clearTable).not.toHaveBeenCalled();
+    },
+  );
 });

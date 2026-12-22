@@ -6,13 +6,14 @@ import { FormCloseButton, FormHead, FormOverlay } from "@/components/shared/form
 import { useToast } from "@/hooks/use-toast";
 import { useUpdateBooking, useUploadBookingImages, useAddBookingImageUrls, useDeleteBookingImage, useReconcileUpsells } from "@/hooks/mutations";
 import { useReorderBookingImages } from "@/features/booking/api/use-booking-image-mutations";
-import { useBooking, usePackageTypes } from "@/hooks/queries";
+import { useBooking, usePackageTypesWithSelected } from "@/hooks/queries";
+import { useQueueIsellCheckAfterSave, useRememberOperatorAfterSave } from "@/features/isell-import";
 import { BookingRHFForm } from "./booking-rhf-form";
 import { starRatingToForm } from "@/features/quote/lib/holiday-kind-rules";
 import { buildBookingUpdatePayload } from "@/features/booking/lib/booking-update-payload";
 import { defaultBookingFormValues, upsellsToFormValues } from "@/features/booking/types";
 import { normalizeTransferType } from "@/features/quote/types/quote-form.types";
-import type { BookingFormValues, BookingUpdateDialogProps, UpsellRecord } from "@/features/booking/types";
+import type { BookingFormValues, BookingSaveExtra, BookingUpdateDialogProps, UpsellRecord } from "@/features/booking/types";
 import { orderedImageUrls, type FormImageItem } from "@/features/quote/lib/form-images";
 
 function splitDateTime(iso: string | null | undefined): { date: string; time: string } {
@@ -263,8 +264,11 @@ export function BookingEditDialog({
   const addImageUrls = useAddBookingImageUrls();
   const deleteImage = useDeleteBookingImage();
   const reorderImages = useReorderBookingImages();
-  const { data: packageTypesData } = usePackageTypes();
+  const queueIsellCheck = useQueueIsellCheckAfterSave();
+  const rememberOperator = useRememberOperatorAfterSave();
   const { data: bookingData, isLoading, isError } = useBooking(bookingId);
+  // The booking's own type stays in the list even if the Super Admin has hidden it since.
+  const { data: packageTypesData } = usePackageTypesWithSelected([bookingData?.holiday_type_id]);
 
   const defaultValues = useMemo(
     () => (bookingData ? buildDefaultValues(bookingData) : undefined),
@@ -290,9 +294,10 @@ export function BookingEditDialog({
 
   const handleSubmit = async (
     values: BookingFormValues,
-    images?: { files: File[]; urls: string[]; deletedImageIds: string[]; items?: FormImageItem[] }
+    images?: { files: File[]; urls: string[]; deletedImageIds: string[]; items?: FormImageItem[] },
+    extra?: BookingSaveExtra,
   ) => {
-    const payload = buildBookingUpdatePayload(values, packageTypesData, defaultValues);
+    const payload = buildBookingUpdatePayload(values, packageTypesData, defaultValues, extra?.pendingCatalogue);
     const imageFiles = images?.files || [];
     // Only images that aren't already saved — addImageUrls appends with no
     // dedupe, so resubmitting saved ones would duplicate the whole gallery.
@@ -374,6 +379,9 @@ export function BookingEditDialog({
               : "Changes saved successfully.",
             variant: partialFailure ? "destructive" : "default",
           });
+          // A HAY added or changed here (for example filled from iSell): ask for the iSell check so the receipts become payments.
+          rememberOperator(extra?.isellPreview, values.tourOperatorId, values.extraAccommodations);
+          if ((values.haysRef ?? "").trim() !== (defaultValues?.haysRef ?? "").trim()) void queueIsellCheck(bookingId, values.haysRef);
           onOpenChange(false);
           onSuccess?.();
         },

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useFormContext } from "react-hook-form";
+import { useFormContext, useWatch } from "react-hook-form";
 import { ExternalLink, Tag, X } from "lucide-react";
 import { FormSection } from "@/components/shared/form-shell";
 import { formSectionDomId } from "@/features/quote/lib/quote-section-ids";
@@ -19,7 +19,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import type { TypeSwitchWarning } from "@/features/quote/lib/holiday-kind-rules";
-import { usePackageTypes } from "@/hooks/queries";
+import { usePackageTypesWithSelected } from "@/hooks/queries";
 import { useQuoteFormSources } from "@/features/quote/lib/form-sources";
 import { findOperator, operatorSelectOptions, OperatorRateHint, useOperatorNames } from "@/features/tour-operator";
 import { fmControlClass, fmInputClass, fmLabelClass } from "@/features/quote/components/fm-classes";
@@ -40,6 +40,8 @@ interface QuoteDrawerOverviewProps {
   typeSwitchWarning?: (nextPackageTypeId: string) => TypeSwitchWarning | null;
   /** The deal finder form has no lead source (it belongs to an agency's customer). */
   showLeadSource?: boolean;
+  /** Booking form only: true while the commission is iSell's Profit, so picking an operator must not recalculate it. */
+  keepCommission?: () => boolean;
 }
 
 /**
@@ -47,9 +49,10 @@ interface QuoteDrawerOverviewProps {
  * then Holiday Type / Tour Operator / Lead Source in one row. Shared by the
  * quote and booking forms — both carry these fields under the same names.
  */
-export function QuoteDrawerOverview({ titleLabel = "Quote title", showQuoteLink = true, typeSwitchWarning, showLeadSource = true }: QuoteDrawerOverviewProps) {
+export function QuoteDrawerOverview({ titleLabel = "Quote title", showQuoteLink = true, typeSwitchWarning, showLeadSource = true, keepCommission }: QuoteDrawerOverviewProps) {
   const { control, setValue, getValues } = useFormContext<SharedHolidayFormValues>();
-  const { data: packageTypesData } = usePackageTypes();
+  const selectedPackageType = useWatch({ control, name: "packageType" });
+  const { data: packageTypesData } = usePackageTypesWithSelected([selectedPackageType]);
   const { useTourOperators } = useQuoteFormSources();
   const { data: tourOperatorsData } = useTourOperators();
   const operatorNames = useOperatorNames();
@@ -134,7 +137,7 @@ export function QuoteDrawerOverview({ titleLabel = "Quote title", showQuoteLink 
                     field.onChange(value);
                     const op = findOperator(tourOperatorsData, value);
                     const pct = operatorCommissionPct(op);
-                    if (pct != null) {
+                    if (pct != null && !keepCommission?.()) {
                       setValue(
                         "commission",
                         commissionForOperator(pct, getValues("price"), getValues("discount"), getValues("serviceCharge")),

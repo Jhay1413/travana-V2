@@ -1,8 +1,8 @@
-import { db } from '../../../config/database';
-import { board_basis } from '@shared/schema';
+import { db } from '../../config/database';
+import { board_basis, type InsertBoardBasis } from '@shared/schema';
 import { sql, ilike, eq, asc } from 'drizzle-orm';
 
-function parsePagination(query: Record<string, any>) {
+function parsePagination(query: Record<string, unknown>) {
   const page = Math.max(1, parseInt(query.page as string) || 1);
   const limit = Math.min(100, Math.max(1, parseInt(query.limit as string) || 25));
   const search = ((query.search as string) || '').trim();
@@ -11,7 +11,7 @@ function parsePagination(query: Record<string, any>) {
 }
 
 export const boardBasisSettingsRepository = {
-  async findAll(query: Record<string, any>) {
+  async findAll(query: Record<string, unknown>) {
     const { page, limit, search, offset } = parsePagination(query);
     const where = search ? ilike(board_basis.type, `%${search}%`) : undefined;
     const [{ count }] = await db.select({ count: sql<number>`count(*)` }).from(board_basis).where(where);
@@ -24,15 +24,14 @@ export const boardBasisSettingsRepository = {
     return row || null;
   },
 
-  async create(data: any) {
-    const { id: _id, ...rest } = data;
-    const [row] = await db.insert(board_basis).values(rest).returning();
+  async create(data: InsertBoardBasis) {
+    const [row] = await db.insert(board_basis).values(data).returning();
     return row;
   },
 
-  async update(id: string, data: any) {
-    const { id: _id, ...rest } = data;
-    const [row] = await db.update(board_basis).set(rest).where(eq(board_basis.id, id)).returning();
+  async update(id: string, data: Partial<InsertBoardBasis>) {
+    if (Object.keys(data).length === 0) return boardBasisSettingsRepository.findById(id);
+    const [row] = await db.update(board_basis).set(data).where(eq(board_basis.id, id)).returning();
     return row || null;
   },
 

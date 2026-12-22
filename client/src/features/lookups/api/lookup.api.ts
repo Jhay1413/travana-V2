@@ -119,13 +119,18 @@ export interface LodgeImage {
   isPrimary: boolean | null;
 }
 
+function idsParams(ids?: string[]): Record<string, string> {
+  return ids?.length ? { ids: ids.join(",") } : {};
+}
+
 export const lookupApi = {
-  getPackageTypes: async (): Promise<LookupPackageType[]> => {
-    const { data } = await axios.get<LookupPackageType[]>("/api/v2/lookup/package-types");
+  // `ids` returns exactly those rows, hidden or not, so a value already saved on a record still shows.
+  getPackageTypes: async (ids?: string[]): Promise<LookupPackageType[]> => {
+    const { data } = await axios.get<LookupPackageType[]>("/api/v2/lookup/package-types", { params: idsParams(ids) });
     return data;
   },
-  getCountries: async (): Promise<LookupCountry[]> => {
-    const { data } = await axios.get<LookupCountry[]>("/api/v2/lookup/countries");
+  getCountries: async (ids?: string[]): Promise<LookupCountry[]> => {
+    const { data } = await axios.get<LookupCountry[]>("/api/v2/lookup/countries", { params: idsParams(ids) });
     return data;
   },
   getDestinations: async (countryId?: string, search?: string, limit?: number, ids?: string[]): Promise<LookupDestination[]> => {
@@ -158,8 +163,8 @@ export const lookupApi = {
     const { data } = await axios.get<LookupAccommodation[]>("/api/v2/lookup/accommodations", { params });
     return data;
   },
-  getBoardBasis: async (): Promise<LookupBoardBasis[]> => {
-    const { data } = await axios.get<LookupBoardBasis[]>("/api/v2/lookup/board-basis");
+  getBoardBasis: async (ids?: string[]): Promise<LookupBoardBasis[]> => {
+    const { data } = await axios.get<LookupBoardBasis[]>("/api/v2/lookup/board-basis", { params: idsParams(ids) });
     return data;
   },
   getParks: async (parkId?: string): Promise<LookupPark[]> => {
@@ -178,8 +183,8 @@ export const lookupApi = {
     const { data } = await axios.get<LookupAccommodationType[]>("/api/v2/lookup/accommodation-types");
     return data;
   },
-  getRoomTypes: async (): Promise<LookupRoomType[]> => {
-    const { data } = await axios.get<LookupRoomType[]>("/api/v2/lookup/room-types");
+  getRoomTypes: async (ids?: string[]): Promise<LookupRoomType[]> => {
+    const { data } = await axios.get<LookupRoomType[]>("/api/v2/lookup/room-types", { params: idsParams(ids) });
     return data;
   },
   getAccommodationImages: async (accommodationId?: string): Promise<AccommodationImage[]> => {

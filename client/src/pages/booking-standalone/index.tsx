@@ -27,6 +27,7 @@ import { useBookingPin, useBookingDelete, useBookingTagEditor, useBookingImageAc
 import { BookingMediaPanel } from "@/features/booking/components/BookingMediaPanel";
 import { BookingItinerarySpecs } from "@/features/booking/components/BookingItinerarySpecs";
 import { BookingCostingsCard } from "@/features/booking/components/BookingCostingsCard";
+import { IsellCheckPanel } from "@/features/booking/components/IsellCheckPanel";
 
 export default function BookingPage() {
   const [, setLocation] = useLocation();
@@ -343,6 +344,8 @@ export default function BookingPage() {
 
             <div className="grid gap-3 text-sm xl:text-base" data-testid="col-booking-right">
               <BookingCostingsCard booking={booking} hasReferral={!!bookingData?.hasReferral} upsells={bookingData?.upsells} />
+
+              <IsellCheckPanel bookingId={bookingId} />
 
               <QuoteTasksSection quoteId={bookingId} entityType="booking" assignedUserId={(bookingData as any)?.user_id} />
 

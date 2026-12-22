@@ -149,10 +149,13 @@ test.describe("who has an agency overview, and whose figures", () => {
     expect(Number(theirs.kpis.monthBookingsCount)).toBe(0);
     // The removed Compare and Where-profit-comes-from endpoints are gone (not just forbidden).
     for (const gone of ["compare?period=month&against=prev", "profit-sources"]) {
-      // No route answers any more. The dev server's page fallback may still reply 200 with HTML, so what matters is: no JSON figures.
+      // No route answers any more. server/index.ts ends every unknown /api path in a JSON 404 ("Not found"); older builds fell
+      // through to the app's HTML page. Either way: never a 2xx and never any figures.
       const res = await page.request.get(`/api/v2/organization-overview/${gone}`);
-      expect(res.headers()["content-type"] ?? "", gone).not.toContain("application/json");
-      expect((await res.text()).trimStart().startsWith("{"), gone).toBe(false);
+      expect(res.status(), gone).toBe(404);
+      const body = await res.text();
+      expect(body.trimStart().startsWith("{") ? JSON.parse(body) : {}, gone).toEqual(expect.not.objectContaining({ data: expect.anything() }));
+      expect(body, gone).not.toMatch(/profit|commission/i);
     }
   });
 

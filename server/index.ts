@@ -18,6 +18,13 @@ import { startDepartureSweepScheduler } from "./v2/modules/sms/sms.cron";
 import { startQuietHoursReleaseScheduler } from "./v2/modules/auto-messages/quiet-hours/quiet-hours.cron";
 import { startScheduledMessageScheduler } from "./v2/modules/auto-messages/scheduled/scheduled-messages.cron";
 import { startActivityLogRetentionScheduler } from "./v2/modules/activity-log/activity-log.retention";
+import { startIsellCheckRetentionScheduler } from "./v2/modules/isell-check/isell-check.retention";
+import { startIsellImportRetentionScheduler } from "./v2/modules/isell-import/isell-import.retention";
+import { startIsellCheckDispatchScheduler } from "./v2/modules/isell-check/isell-check.cron";
+import { startIsellPlatformWakeScheduler } from "./v2/modules/isell-check/isell-check.platform-wake";
+import { startIsellReaderWorker } from "./v2/modules/isell-reader/isell-reader.worker";
+import { startBillingReconcileScheduler } from "./v2/modules/billing/billing-reconcile.cron";
+import { stripeSetupWarning } from "./v2/config/stripe";
 // Registers the out-of-hours automatic message at boot (the inbound hooks import it too; this makes it explicit).
 import "./v2/modules/auto-messages/out-of-hours/out-of-hours.register";
 
@@ -82,12 +89,23 @@ app.use(createRequestLogger((line) => log(line)));
 
   app.use("/api", routes);
 
+  // Every real API router is mounted above: an unknown /api path is a JSON 404, never the app's HTML page (the static / Vite
+  // catch-all below would answer 200 with index.html, which hides a wrong method or address from API clients).
+  app.use("/api", (_req, res) => {
+    res.status(404).json({ success: false, message: "Not found" });
+  });
+
   const path = await import("path");
   app.use("/avatars", express.static(path.default.join(process.cwd(), "public", "avatars")));
   app.use("/uploads", express.static(path.default.join(process.cwd(), "public", "uploads")));
   app.use("/mockup-previews", express.static(path.default.join(process.cwd(), "public", "mockup-previews")));
   app.get(/^\/mockup-previews\/sandbox(\/.*)?$/, (_req, res) => {
     res.sendFile(path.default.join(process.cwd(), "public", "mockup-previews", "sandbox", "index.html"));
+  });
+  // Travana has no OAuth server. MCP clients (Grok, Cursor) probe these discovery addresses before connecting; a JSON 404
+  // tells them to use the Bearer token header instead of getting the app's HTML page and failing the sign-in.
+  app.get(/^\/\.well-known\/(oauth-authorization-server|oauth-protected-resource|openid-configuration)(\/.*)?$/, (_req, res) => {
+    res.status(404).json({ error: "not_found", message: "No OAuth here: send Authorization: Bearer <token>." });
   });
   app.get("/privacy-policy", (_req, res) => res.sendFile(path.default.join(process.cwd(), "public", "privacy-policy.html")));
   app.get("/data-deletion", (_req, res) => res.sendFile(path.default.join(process.cwd(), "public", "privacy-policy.html")));
@@ -130,6 +148,23 @@ app.use(createRequestLogger((line) => log(line)));
 
       // 03:30 UK daily purge of activity-log rows older than the retention window (7 days).
       startActivityLogRetentionScheduler(log);
+
+      // 03:45 UK daily purge of iSell booking checks older than 24 months.
+      startIsellCheckRetentionScheduler(log);
+
+      // 03:50 UK daily clearing of expired "New booking from HAY" check data (the 7-day encrypted hold).
+      startIsellImportRetentionScheduler(log);
+
+      // 07:00 UK daily iSell booking checks: records which bookings are due, tells each agency's Grok routine. OFF unless ISELL_CHECK_CRON_ENABLED=true.
+      startIsellCheckDispatchScheduler(process.env, log);
+      startIsellPlatformWakeScheduler(process.env, log);
+      // Every 2 minutes: Travana's own iSell reader works through the open check requests. OFF unless ISELL_READER_ENABLED=true.
+      startIsellReaderWorker(process.env, log);
+
+      // 02:15 UK nightly Stripe reconcile (missed webhooks, stuck events). OFF unless BILLING_RECONCILE_CRON_ENABLED=true.
+      startBillingReconcileScheduler(process.env, log);
+      const stripeWarning = stripeSetupWarning();
+      if (stripeWarning) console.warn(stripeWarning);
     },
   );
 })();

@@ -55,4 +55,18 @@ describe("errorHandler", () => {
     expect(res.json).toHaveBeenCalledWith({ success: false, message: "Internal server error" });
     errSpy.mockRestore();
   });
+
+  it("never logs a body-parser error object (its raw body can hold a password): a short message only, answered 400", () => {
+    const res = mockRes();
+    const spy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const err = Object.assign(new SyntaxError("Unexpected token"), { type: "entity.parse.failed", body: '{"password":"hunter2"' });
+
+    errorHandler(err, {} as never, res, vi.fn());
+
+    expect(res.status).toHaveBeenCalledWith(400);
+    expect(res.json).toHaveBeenCalledWith({ success: false, message: "The request body could not be read" });
+    expect(JSON.stringify(spy.mock.calls)).not.toContain("hunter2");
+    expect(spy.mock.calls[0]).toEqual(["[error] request body rejected: entity.parse.failed"]);
+    spy.mockRestore();
+  });
 });

@@ -1,8 +1,11 @@
 import { roomTypeSettingsRepository } from './room-type.repository';
-import { AppError } from '../../../utils/error-handler';
+import { AppError } from '../../utils/error-handler';
+import { travelDeleteGuardService } from '../../modules/travel-data/travel-delete-guard.service';
+import { travelHiddenService } from '../../modules/travel-data/travel-hidden.service';
+import type { RoomTypeWriteInput } from './room-type.validator';
 
 export const roomTypeSettingsService = {
-  async findAll(query: Record<string, any>) {
+  async findAll(query: Record<string, unknown>) {
     return roomTypeSettingsRepository.findAll(query);
   },
 
@@ -12,17 +15,19 @@ export const roomTypeSettingsService = {
     return row;
   },
 
-  async create(data: any) {
+  async create(data: RoomTypeWriteInput, opts: { quickAdd?: boolean } = {}) {
+    if (opts.quickAdd) await travelHiddenService.assertNotHidden('room-types', data.name);
     return roomTypeSettingsRepository.create(data);
   },
 
-  async update(id: string, data: any) {
+  async update(id: string, data: Partial<RoomTypeWriteInput>) {
     const row = await roomTypeSettingsRepository.update(id, data);
     if (!row) throw new AppError('Room type not found', 404);
     return row;
   },
 
+  /** Refused with a 409 while any hotel ticks it or any quote or booking names it (matched by name, ignoring case). */
   async remove(id: string) {
-    await roomTypeSettingsRepository.remove(id);
+    await travelDeleteGuardService.guardedDelete('room-types', id, () => roomTypeSettingsRepository.remove(id));
   },
 };

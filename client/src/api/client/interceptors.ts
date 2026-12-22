@@ -2,6 +2,7 @@ import axiosClient from "./axios-client";
 import { writeAuthNotice } from "@/lib/auth-notice";
 import { unwrapBlobErrorBody } from "@/lib/blob-error-body";
 import { sendsPortalIdToSendSeven } from "@/features/conversations/lib/portal-conversation-id";
+import { dispatchBillingLocked, parseBillingLocked } from "@/features/billing/lib/billing-lock";
 import type { AxiosError, InternalAxiosRequestConfig } from "axios";
 
 axiosClient.interceptors.request.use(
@@ -56,6 +57,12 @@ axiosClient.interceptors.response.use(
       if (!url.includes("/api/auth/")) {
         window.dispatchEvent(new Event("auth:unauthorized"));
       }
+    }
+    if (error.response?.status === 403 && typeof window !== "undefined") {
+      // The agency's plan is unpaid or paused: the app swaps to the "Your account is locked" screen. The session stays
+      // alive and no re-authentication is triggered (signing in again would change nothing).
+      const lock = parseBillingLocked(responseData);
+      if (lock) dispatchBillingLocked(window, lock);
     }
     const message =
       (responseData.message as string | undefined) ||

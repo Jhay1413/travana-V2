@@ -77,7 +77,8 @@ export interface AuditLogFilters {
 }
 
 export interface ChangePlanPayload {
-  plan:      "starter" | "growth" | "pro" | "enterprise";
+  /** A code from the plans table (see the Plans page). */
+  plan:      string;
   seatLimit?: number;
 }
 

@@ -2,7 +2,7 @@ import { useState } from "react";
 import { requestErrorMessage } from "@/lib/request-error";
 import { useDeletePayment, useEditPayment, useUndoLegacyPaid } from "../../api/use-balances";
 import { formatStampDay } from "../../lib/dates";
-import { METHOD_LABELS, PICKABLE_METHODS, isEditablePayment, newestFirst, paymentTitle, paymentWhen } from "../../lib/labels";
+import { METHOD_LABELS, PICKABLE_METHODS, isEditablePayment, isellBadge, newestFirst, paymentTitle, paymentWhen } from "../../lib/labels";
 import { formatPence, penceToInput } from "../../lib/money";
 import { checkPaymentForm } from "../../lib/payment-form";
 import type { BalanceDetail, BalancePayment, PaymentMethod } from "../../types";
@@ -160,7 +160,14 @@ export function PaymentsSoFar({ detail, today, canUndoTick }: PaymentsSoFarProps
         <div key={p.id} className="border-t border-[#F1F4F8] py-2" data-testid={`row-payment-${p.id}`}>
           <div className="flex items-center gap-2.5">
             <div className="flex-1">
-              <div className="text-[13px] font-semibold">{paymentTitle(p)}</div>
+              <div className="text-[13px] font-semibold">
+                {paymentTitle(p)}
+                {isellBadge(p) ? (
+                  <span className="ml-1.5 rounded-full bg-[#EEF2FF] px-2 py-0.5 text-[10px] font-semibold text-[#3730A3]" data-testid={`badge-from-isell-${p.id}`}>
+                    {isellBadge(p)}
+                  </span>
+                ) : null}
+              </div>
               <div className="text-[11px] text-[#4B5563]">{paymentWhen(p, today)}</div>
             </div>
             <b className="font-bold text-[#047857]">{formatPence(p.amountPence)}</b>

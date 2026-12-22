@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { isPendingCatalogueId } from "@shared/isell-import/isell-pending-catalogue.contract";
 import {
   lookupApi,
   type AccommodationImage,
@@ -33,6 +34,37 @@ export const lookupKeys = {
   cruiseItineraries: (shipId?: string) => ["lookup", "cruise-itineraries", shipId] as const,
 };
 
+/** What the pickers read from a list that may need a hidden, already-saved row added to it. */
+export interface MergedLookup<T> {
+  data: T[] | undefined;
+  isLoading: boolean;
+  isFetching: boolean;
+}
+
+/**
+ * The agents' pickers leave out items the Super Admin has hidden. A value already on a record must still show, so
+ * `selectedIds` (uuids; anything else is ignored) that are missing from the list are fetched by id and merged in.
+ */
+function useListWithSelected<T extends { id: string }>(
+  kind: string,
+  list: { data: T[] | undefined; isLoading: boolean; isFetching: boolean },
+  selectedIds: (string | undefined | null)[],
+  fetchByIds: (ids: string[]) => Promise<T[]>,
+): MergedLookup<T> {
+  const have = new Set((list.data ?? []).map((r) => r.id));
+  const missing = Array.from(new Set(selectedIds.filter((i): i is string => !!i && UUID_RE.test(i)))).filter((i) => !have.has(i));
+  const extra = useQuery({
+    queryKey: lookupKeys.byIds(kind, missing),
+    queryFn: () => fetchByIds(missing),
+    enabled: !!list.data && missing.length > 0,
+    staleTime: 1000 * 60 * 30,
+  });
+  const data = list.data && extra.data && extra.data.length > 0 ? [...list.data, ...extra.data.filter((r) => !have.has(r.id))] : list.data;
+  return { data, isLoading: list.isLoading, isFetching: list.isFetching };
+}
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 export function usePackageTypes() {
   return useQuery({
     queryKey: lookupKeys.packageTypes,
@@ -41,12 +73,22 @@ export function usePackageTypes() {
   });
 }
 
+/** The package types plus any hidden ones already saved on the record (`selectedIds`). */
+export function usePackageTypesWithSelected(selectedIds: (string | undefined | null)[]) {
+  return useListWithSelected("package-types", usePackageTypes(), selectedIds, (ids) => lookupApi.getPackageTypes(ids));
+}
+
 export function useCountries() {
   return useQuery({
     queryKey: lookupKeys.countries,
     queryFn: () => lookupApi.getCountries(),
     staleTime: 1000 * 60 * 30,
   });
+}
+
+/** The countries plus any hidden ones already saved on the record (`selectedIds`). */
+export function useCountriesWithSelected(selectedIds: (string | undefined | null)[]) {
+  return useListWithSelected("countries", useCountries(), selectedIds, (ids) => lookupApi.getCountries(ids));
 }
 
 export function useDestinations(countryId?: string) {
@@ -76,7 +118,12 @@ export function useAccommodations(resortId?: string) {
   });
 }
 
-export function useAccommodationSearch(search: string, resortId?: string, destinationId?: string, countryId?: string) {
+// A hotel or resort Fill from iSell proposed holds a "new:..." id until the booking is saved: it is not a catalogue id, so it must never
+// reach a request (a by-id lookup or a search filter).
+const realId = (id: string | undefined): string | undefined => (id && !isPendingCatalogueId(id) ? id : undefined);
+
+export function useAccommodationSearch(search: string, rawResortId?: string, destinationId?: string, countryId?: string) {
+  const resortId = realId(rawResortId);
   return useQuery({
     queryKey: lookupKeys.accommodationSearch(search, resortId, destinationId, countryId),
     queryFn: () => lookupApi.getAccommodations(resortId, destinationId, countryId, search || undefined, search ? 20 : undefined),
@@ -91,6 +138,11 @@ export function useBoardBasis() {
     queryFn: () => lookupApi.getBoardBasis(),
     staleTime: 1000 * 60 * 30,
   });
+}
+
+/** The board types plus any hidden ones already saved on the record (`selectedIds`). */
+export function useBoardBasisWithSelected(selectedIds: (string | undefined | null)[]) {
+  return useListWithSelected("board-basis", useBoardBasis(), selectedIds, (ids) => lookupApi.getBoardBasis(ids));
 }
 
 export function useParks(parkId?: string) {
@@ -139,7 +191,7 @@ export function useDestinationSearch(search: string, countryId?: string) {
 // render an option it does not have. These fetch the selected rows by id so the
 // caller can merge them into its options and the value always displays.
 export function useDestinationsByIds(ids: (string | undefined | null)[]) {
-  const clean = Array.from(new Set(ids.filter((i): i is string => !!i)));
+  const clean = Array.from(new Set(ids.filter((i): i is string => !!i && !isPendingCatalogueId(i))));
   return useQuery({
     queryKey: lookupKeys.byIds("destinations", clean),
     queryFn: () => lookupApi.getDestinations(undefined, undefined, undefined, clean),
@@ -149,7 +201,7 @@ export function useDestinationsByIds(ids: (string | undefined | null)[]) {
 }
 
 export function useResortsByIds(ids: (string | undefined | null)[]) {
-  const clean = Array.from(new Set(ids.filter((i): i is string => !!i)));
+  const clean = Array.from(new Set(ids.filter((i): i is string => !!i && !isPendingCatalogueId(i))));
   return useQuery({
     queryKey: lookupKeys.byIds("resorts", clean),
     queryFn: () => lookupApi.getResorts(undefined, undefined, undefined, undefined, clean),
@@ -159,7 +211,7 @@ export function useResortsByIds(ids: (string | undefined | null)[]) {
 }
 
 export function useAccommodationsByIds(ids: (string | undefined | null)[]) {
-  const clean = Array.from(new Set(ids.filter((i): i is string => !!i)));
+  const clean = Array.from(new Set(ids.filter((i): i is string => !!i && !isPendingCatalogueId(i))));
   return useQuery({
     queryKey: lookupKeys.byIds("accommodations", clean),
     queryFn: () => lookupApi.getAccommodations(undefined, undefined, undefined, undefined, undefined, clean),
@@ -176,7 +228,8 @@ export function useAllResorts() {
   });
 }
 
-export function useResortSearch(search: string, destinationId?: string, countryId?: string) {
+export function useResortSearch(search: string, rawDestinationId?: string, countryId?: string) {
+  const destinationId = realId(rawDestinationId);
   return useQuery({
     queryKey: ["lookup", "resorts", "search", search, destinationId, countryId] as const,
     queryFn: () => lookupApi.getResorts(destinationId, countryId, search || undefined, 20),
@@ -207,6 +260,11 @@ export function useRoomTypes() {
     queryFn: () => lookupApi.getRoomTypes(),
     staleTime: 1000 * 60 * 30,
   });
+}
+
+/** The room types plus any hidden ones already saved on the record (`selectedIds`). */
+export function useRoomTypesWithSelected(selectedIds: (string | undefined | null)[]) {
+  return useListWithSelected("room-types", useRoomTypes(), selectedIds, (ids) => lookupApi.getRoomTypes(ids));
 }
 
 export function useAccommodationImages(accommodationId?: string) {

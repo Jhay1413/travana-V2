@@ -14,7 +14,7 @@ import AgencyUsagePage from "./usage";
 import AgencyTargetsPage from "./targets";
 import AgencyForwardsPage from "./forwards";
 import AgencyLeaderboardPage from "./leaderboard";
-import AgencyDataPage from "./data";
+import AgencyTravelDataPage from "./travel-data";
 import AgencyTextsPage from "./texts";
 import AgencyAuditPage from "./audit";
 import AgencyTourOperatorsPage from "./tour-operators";
@@ -44,7 +44,9 @@ export default function AgencyPage() {
       <Route path="/agency/forwards" component={AgencyForwardsPage} />
       <Route path="/agency/leaderboard" component={AgencyLeaderboardPage} />
       <Route path="/agency/templates" component={() => <Redirect to="/agency/messages" />} />
-      <Route path="/agency/data" component={AgencyDataPage} />
+      {/* The old Reference data placeholder became the Travel data page. */}
+      <Route path="/agency/data" component={() => <Redirect to="/agency/travel-data" />} />
+      <Route path="/agency/travel-data" component={AgencyTravelDataPage} />
       <Route path="/agency/texts" component={AgencyTextsPage} />
       <Route path="/agency/audit" component={AgencyAuditPage} />
       <Route path="/agency/tour-operators" component={AgencyTourOperatorsPage} />

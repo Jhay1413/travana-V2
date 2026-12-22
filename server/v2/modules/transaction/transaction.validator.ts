@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { QUOTE_STATUS_MAP } from "./quote-status-map";
 import { starRatingSchema } from "../quote/quote-child.validator";
+import { pendingCatalogueSchema } from "../isell-catalogue/isell-catalogue.validator";
 
 const DEAL_PRIORITIES = ["low", "medium", "high"] as const;
 
@@ -90,7 +91,7 @@ const quoteChildSchema = z
   .passthrough()
   .superRefine(noIdKeys("quote"));
 
-const bookingChildSchema = z.object(dealChildShape).passthrough().superRefine(noIdKeys("booking"));
+const bookingChildSchema = z.object({ ...dealChildShape, pendingCatalogue: pendingCatalogueSchema.optional() }).passthrough().superRefine(noIdKeys("booking"));
 
 const dealEnvelopeSchema = z
   .object({

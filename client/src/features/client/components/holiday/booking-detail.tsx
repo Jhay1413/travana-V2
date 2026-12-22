@@ -5,7 +5,7 @@ import { useBooking, useQuote } from "@/hooks/queries";
 import { CruiseItinerary } from "@/features/quote/components/CruiseItinerary";
 import { transformQuoteData } from "@/features/quote/components/quote-types";
 import { buildQuoteLikeFields } from "@/features/client/components/holiday-fields";
-import { BookingPaymentsCard } from "@/features/booking";
+import { BookingPaymentsCard, IsellCheckPanel } from "@/features/booking";
 import { isPrimaryQuote } from "@/features/client/components/client-types";
 import { factRows } from "@/features/client/lib/holiday-facts";
 import { starRatingOf } from "@/features/client/lib/holiday-variant";
@@ -140,6 +140,7 @@ export function BookingDetail(props: HolidayDetailBaseProps) {
           <>
             <TripCostingsCard display={display} raw={raw} mode="booking" onEdit={readOnly ? undefined : openEdit} />
             <BookingPaymentsCard bookingId={id} />
+            <IsellCheckPanel bookingId={id} />
             {sourceQuoteId && <ViewsCard quoteId={sourceQuoteId} sentAt={sourceQuote?.quote_sent_at} />}
           </>
         }

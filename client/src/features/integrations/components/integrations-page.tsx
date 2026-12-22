@@ -20,6 +20,7 @@ import { DelegateDialog } from "./delegate-dialog";
 import { DetailPanel, type DetailMessage } from "./detail/detail-panel";
 import { IntegrationsHero } from "./hero/integrations-hero";
 import { RealtimeCard } from "./realtime-card";
+import { IsellCheckSection } from "./isell-check/isell-check-section";
 import { channelLabel } from "../lib/channel-status";
 
 const WRITE_ROLES: OrgRole[] = ["org_admin", "branch_manager", "platform_admin"];
@@ -32,6 +33,8 @@ export function IntegrationsPage() {
   const provisioned = status.data?.provisioned === true;
   const canWrite = hasAnyRole(WRITE_ROLES);
   const showRealtime = can("admin", "branding");
+  // The iSell booking check sets up access tokens: the same owner-only gate as the real-time switch.
+  const showIsellCheck = can("admin", "branding");
   useRefreshOnReturn();
 
   const channels = useChannels(provisioned);
@@ -149,6 +152,8 @@ export function IntegrationsPage() {
           <DelegateDialog channelType={delegateType} onClose={() => setDelegateType(null)} />
         </>
       )}
+      {/* Owner only, and independent of the messaging workspace (Grok Bot talks to Travana, not to SendSeven). */}
+      {showIsellCheck && <IsellCheckSection />}
     </div>
   );
 }

@@ -1,5 +1,6 @@
 import { Request, Response } from 'express';
 import { countrySettingsService } from './country.service';
+import { isQuickAddCaller } from '../travel-validator.helpers';
 import { asyncHandler } from '../../../utils/async-handler';
 import { successResponse } from '../../../utils/response';
 
@@ -15,7 +16,7 @@ export const countrySettingsController = {
   }),
 
   create: asyncHandler(async (req: Request, res: Response) => {
-    const row = await countrySettingsService.create(req.body);
+    const row = await countrySettingsService.create(req.body, { quickAdd: isQuickAddCaller(req) });
     return successResponse(res, row, 'Country created', 201);
   }),
 

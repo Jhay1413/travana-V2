@@ -15,7 +15,8 @@ export default defineConfig({
     // Closes each file's database pool when the file finishes.
     setupFiles: ["./server/v2/test/integration-setup.ts"],
     // config/database.ts reads DATABASE_URL at import — set it for the workers.
-    env: { DATABASE_URL: TEST_DATABASE_URL },
+    // A throwaway key for code that seals data (iSell logins, import review data); never a real secret.
+    env: { DATABASE_URL: TEST_DATABASE_URL, EMAIL_ENCRYPTION_KEY: "integration-test-key-not-a-real-secret" },
     // One DB, shared across files: run serially so TRUNCATE in one file can't
     // race another file's rows.
     pool: "forks",

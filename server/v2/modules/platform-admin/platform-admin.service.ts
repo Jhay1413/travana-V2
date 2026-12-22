@@ -5,8 +5,9 @@ import { branchMemberRepository } from '../branch-member/branch-member.repositor
 import { platformAdminRepository, type ListUsersFilters } from './platform-admin.repository';
 import { userAccessService } from '../user/user-access.service';
 import { organizationSeatService } from '../organization/organization-seat.service';
-import { planRepository } from '../plan/plan.repository';
+import { requireAssignablePlan } from '../plan/plan-assignment.service';
 import { activityLogService } from '../activity-log/activity-log.service';
+import { platformAdminBillingService } from './platform-admin-billing.service';
 import {
   platformAdminAuditRepository,
   type AuditFilters,
@@ -83,12 +84,13 @@ export const platformAdminService = {
   async changePlan(id: string, plan: string, seatLimit: number | undefined, actor: AdminActor) {
     const org = await platformAdminRepository.findOrgByIdWithCounts(id);
     if (!org) throw new AppError('Organization not found', 404);
+    // An agency paying through Stripe with a live subscription keeps its plan in Stripe: refuse rather than be overwritten.
+    await platformAdminBillingService.assertPlanChangeAllowed(id);
+    // The code must exist in the plans table (and be active).
+    const planRow = await requireAssignablePlan(plan);
     // Seats follow the plan unless the caller sets an explicit limit (null = unlimited).
     let effectiveLimit: number | null | undefined = seatLimit;
-    if (effectiveLimit === undefined) {
-      const planRow = await planRepository.findByCode(plan);
-      if (planRow) effectiveLimit = planRow.seatLimit;
-    }
+    if (effectiveLimit === undefined) effectiveLimit = planRow.seatLimit;
     await platformAdminRepository.updatePlan(id, plan, effectiveLimit);
     await recordAudit({
       actor,

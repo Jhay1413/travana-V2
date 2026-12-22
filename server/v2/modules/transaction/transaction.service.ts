@@ -13,6 +13,8 @@ import { vipEnrollmentService } from "../../../services/vipEnrollment.service";
 import { walletService } from "../wallet/wallet.service";
 import { neonClientRepository } from "../neon-client/neon-client.repository";
 import { tourOperatorLinkService } from "../tour-operator/tour-operator-link.service";
+import { withDbTransaction } from "../../config/database";
+import { isellCatalogueService } from "../isell-catalogue/isell-catalogue.service";
 import { AppError } from "../../utils/error-handler";
 import { refuseDealWrite } from "../../utils/deal-access";
 import { partitionAcceptableImageUrls } from "../../utils/image-storage";
@@ -109,6 +111,8 @@ interface BookingRelationPayload extends InsertBooking {
   loungePasses?: Record<string, unknown>[];
   airportParkings?: Record<string, unknown>[];
   extraAccommodations?: Record<string, unknown>[];
+  /** Hotels and resorts to add to the catalogue when this booking is saved (see isell-catalogue). */
+  pendingCatalogue?: unknown;
 }
 
 function toDateOrNull(value: unknown): Date | null {
@@ -293,7 +297,7 @@ const NEW_DEAL_COLUMNS = ["client_id", "user_id", "lead_source", "priority", "is
  *  - user_id must be an active member of the caller's org (and not across the shop/homeworker boundary).
  * Only the known deal columns are copied, so id / created_at / status cannot be injected.
  */
-async function prepareNewDeal(raw: Partial<InsertTransaction>, scope: Scope): Promise<InsertTransaction> {
+export async function prepareNewDeal(raw: Partial<InsertTransaction>, scope: Scope): Promise<InsertTransaction> {
   // A platform admin who is not impersonating an organisation has no org to create a deal in.
   if (!scope.orgId) throw new AppError("Select an organisation first", 400);
   const isAdmin = scope.orgRole === "org_admin" || scope.orgRole === "platform_admin";
@@ -553,7 +557,7 @@ export const transactionService = {
     await tourOperatorLinkService.assertPayloadOperatorsLinked(scope, bookingData, async () => []);
     const {
       outboundFlight, inboundFlight, outboundConnectingLegs, inboundConnectingLegs, primaryAccommodation, images,
-      transfers, carHires, attractionTickets, loungePasses, airportParkings, extraAccommodations,
+      transfers, carHires, attractionTickets, loungePasses, airportParkings, extraAccommodations, pendingCatalogue,
       ...bookingFields
     } = bookingData;
     const bookingDataRecord = bookingData as unknown as Record<string, unknown>;
@@ -569,127 +573,133 @@ export const transactionService = {
     const bookingValues: Record<string, unknown> = { ...bookingFields };
     if (bookingValues.deleted_at) bookingValues.deleted_at = toDateOrNull(bookingValues.deleted_at);
 
-    const result = await transactionRepository.createWithBookingAndChildren({
-      transactionData,
-      bookingFields: bookingValues as any,
-      outboundFlight: normalizedOutboundFlight ? (convertFlightDates(normalizedOutboundFlight as Record<string, unknown>) as any) : null,
-      inboundFlight: normalizedInboundFlight ? (convertFlightDates(normalizedInboundFlight as Record<string, unknown>) as any) : null,
-      outboundConnectingLegs: normalizedOutboundConnecting.map((leg) => leg ? (convertFlightDates(leg as Record<string, unknown>) as any) : null).filter(Boolean) as any,
-      inboundConnectingLegs: normalizedInboundConnecting.map((leg) => leg ? (convertFlightDates(leg as Record<string, unknown>) as any) : null).filter(Boolean) as any,
-      primaryAccommodation: primaryAccommodation ? (convertAccommodationDates(primaryAccommodation) as any) : null,
-      images: imageParts.accepted,
-      scope,
+    // The booking, its rows and any hotel or resort added from iSell are ONE transaction: if anything fails nothing is kept.
+    const result = await withDbTransaction(async () => {
+      const resolved = await isellCatalogueService.resolve(scope, { pendingCatalogue, primaryAccommodation: primaryAccommodation as Record<string, unknown> | undefined, extraAccommodations });
+      const created = await transactionRepository.createWithBookingAndChildren({
+        transactionData,
+        bookingFields: bookingValues as any,
+        outboundFlight: normalizedOutboundFlight ? (convertFlightDates(normalizedOutboundFlight as Record<string, unknown>) as any) : null,
+        inboundFlight: normalizedInboundFlight ? (convertFlightDates(normalizedInboundFlight as Record<string, unknown>) as any) : null,
+        outboundConnectingLegs: normalizedOutboundConnecting.map((leg) => leg ? (convertFlightDates(leg as Record<string, unknown>) as any) : null).filter(Boolean) as any,
+        inboundConnectingLegs: normalizedInboundConnecting.map((leg) => leg ? (convertFlightDates(leg as Record<string, unknown>) as any) : null).filter(Boolean) as any,
+        primaryAccommodation: resolved.primaryAccommodation ? (convertAccommodationDates(resolved.primaryAccommodation as Partial<InsertBookingAccomodation>) as any) : null,
+        images: imageParts.accepted,
+        scope,
+      });
+
+      const bookingId = created.booking.id;
+      if (transfers?.length) {
+        for (const t of transfers) {
+          await bookingRepository.addTransfer({
+            booking_id: bookingId,
+            booking_ref: (t.booking_ref as string) || null,
+            tour_operator_id: (t.tour_operator_id as string) || null,
+            pick_up_location: (t.pick_up_location as string) || null,
+            drop_off_location: (t.drop_off_location as string) || null,
+            pick_up_time: toDateOrNull(t.pick_up_time),
+            drop_off_time: toDateOrNull(t.drop_off_time),
+            note: (t.note as string) || null,
+            cost: t.cost != null ? String(t.cost) : null,
+            commission: t.commission != null ? String(t.commission) : null,
+            is_included_in_package: (t.is_included_in_package as boolean) ?? true,
+          } as import("@shared/schema").InsertBookingTransfer);
+        }
+      }
+      if (carHires?.length) {
+        for (const c of carHires) {
+          await bookingRepository.addCarHire({
+            booking_id: bookingId,
+            booking_ref: (c.booking_ref as string) || null,
+            tour_operator_id: (c.tour_operator_id as string) || null,
+            pick_up_location: (c.pick_up_location as string) || null,
+            drop_off_location: (c.drop_off_location as string) || null,
+            pick_up_time: toDateOrNull(c.pick_up_time),
+            drop_off_time: toDateOrNull(c.drop_off_time),
+            no_of_days: (c.no_of_days as number) ?? 1,
+            driver_age: (c.driver_age as number) ?? 25,
+            cost: c.cost != null ? String(c.cost) : null,
+            commission: c.commission != null ? String(c.commission) : null,
+            is_included_in_package: (c.is_included_in_package as boolean) ?? true,
+          } as import("@shared/schema").InsertBookingCarHire);
+        }
+      }
+      if (attractionTickets?.length) {
+        for (const t of attractionTickets) {
+          await bookingRepository.addAttractionTicket({
+            booking_id: bookingId,
+            booking_ref: (t.booking_ref as string) || null,
+            tour_operator_id: (t.tour_operator_id as string) || null,
+            ticket_type: (t.ticket_type as string) || null,
+            date_of_visit: toDateOrNull(t.date_of_visit),
+            number_of_tickets: (t.number_of_tickets as number) ?? 1,
+            cost: t.cost != null ? String(t.cost) : null,
+            commission: t.commission != null ? String(t.commission) : null,
+            is_included_in_package: (t.is_included_in_package as boolean) ?? true,
+          } as import("@shared/schema").InsertBookingAttractionTicket);
+        }
+      }
+      if (loungePasses?.length) {
+        for (const p of loungePasses) {
+          await bookingRepository.addLoungePass({
+            booking_id: bookingId,
+            booking_ref: (p.booking_ref as string) || null,
+            tour_operator_id: (p.tour_operator_id as string) || null,
+            airport_id: (p.airport_id as string) || null,
+            terminal: (p.terminal as string) || null,
+            date_of_usage: toDateOrNull(p.date_of_usage),
+            note: (p.note as string) || null,
+            cost: p.cost != null ? String(p.cost) : null,
+            commission: p.commission != null ? String(p.commission) : null,
+            is_included_in_package: (p.is_included_in_package as boolean) ?? true,
+          } as import("@shared/schema").InsertBookingLoungePass);
+        }
+      }
+      if (airportParkings?.length) {
+        for (const p of airportParkings) {
+          await bookingRepository.addAirportParking({
+            booking_id: bookingId,
+            booking_ref: (p.booking_ref as string) || null,
+            tour_operator_id: (p.tour_operator_id as string) || null,
+            airport_id: (p.airport_id as string) || null,
+            parking_type: (p.parking_type as string) || null,
+            parking_date: toDateOrNull(p.parking_date),
+            car_make: (p.car_make as string) || null,
+            car_model: (p.car_model as string) || null,
+            colour: (p.colour as string) || null,
+            car_reg_number: (p.car_reg_number as string) || null,
+            duration: (p.duration as string) || null,
+            cost: p.cost != null ? String(p.cost) : null,
+            commission: p.commission != null ? String(p.commission) : null,
+            is_included_in_package: (p.is_included_in_package as boolean) ?? true,
+          } as import("@shared/schema").InsertBookingAirportParking);
+        }
+      }
+      if (resolved.extraAccommodations?.length) {
+        for (const a of resolved.extraAccommodations) {
+          await bookingRepository.addAccommodation({
+            booking_id: bookingId,
+            booking_ref: (a.booking_ref as string) || null,
+            tour_operator_id: (a.tour_operator_id as string) || null,
+            accomodation_id: (a.accomodation_id as string) || null,
+            board_basis_id: (a.board_basis_id as string) || null,
+            room_type: (a.room_type as string) || null,
+            check_in_date_time: toDateOrNull(a.check_in_date_time),
+            no_of_nights: (a.no_of_nights as number) ?? 0,
+            cost: a.cost != null ? String(a.cost) : null,
+            commission: a.commission != null ? String(a.commission) : null,
+            is_included_in_package: (a.is_included_in_package as boolean) ?? true,
+            is_primary: false,
+          } as import("@shared/schema").InsertBookingAccomodation);
+        }
+      }
+
+      if ([transfers, carHires, attractionTickets, loungePasses, airportParkings, resolved.extraAccommodations].some((x) => x?.length)) {
+        await refreshBookingPricePerPerson(bookingId);
+      }
+      return created;
     });
-
     const bookingId = result.booking.id;
-    if (transfers?.length) {
-      for (const t of transfers) {
-        await bookingRepository.addTransfer({
-          booking_id: bookingId,
-          booking_ref: (t.booking_ref as string) || null,
-          tour_operator_id: (t.tour_operator_id as string) || null,
-          pick_up_location: (t.pick_up_location as string) || null,
-          drop_off_location: (t.drop_off_location as string) || null,
-          pick_up_time: toDateOrNull(t.pick_up_time),
-          drop_off_time: toDateOrNull(t.drop_off_time),
-          note: (t.note as string) || null,
-          cost: t.cost != null ? String(t.cost) : null,
-          commission: t.commission != null ? String(t.commission) : null,
-          is_included_in_package: (t.is_included_in_package as boolean) ?? true,
-        } as import("@shared/schema").InsertBookingTransfer);
-      }
-    }
-    if (carHires?.length) {
-      for (const c of carHires) {
-        await bookingRepository.addCarHire({
-          booking_id: bookingId,
-          booking_ref: (c.booking_ref as string) || null,
-          tour_operator_id: (c.tour_operator_id as string) || null,
-          pick_up_location: (c.pick_up_location as string) || null,
-          drop_off_location: (c.drop_off_location as string) || null,
-          pick_up_time: toDateOrNull(c.pick_up_time),
-          drop_off_time: toDateOrNull(c.drop_off_time),
-          no_of_days: (c.no_of_days as number) ?? 1,
-          driver_age: (c.driver_age as number) ?? 25,
-          cost: c.cost != null ? String(c.cost) : null,
-          commission: c.commission != null ? String(c.commission) : null,
-          is_included_in_package: (c.is_included_in_package as boolean) ?? true,
-        } as import("@shared/schema").InsertBookingCarHire);
-      }
-    }
-    if (attractionTickets?.length) {
-      for (const t of attractionTickets) {
-        await bookingRepository.addAttractionTicket({
-          booking_id: bookingId,
-          booking_ref: (t.booking_ref as string) || null,
-          tour_operator_id: (t.tour_operator_id as string) || null,
-          ticket_type: (t.ticket_type as string) || null,
-          date_of_visit: toDateOrNull(t.date_of_visit),
-          number_of_tickets: (t.number_of_tickets as number) ?? 1,
-          cost: t.cost != null ? String(t.cost) : null,
-          commission: t.commission != null ? String(t.commission) : null,
-          is_included_in_package: (t.is_included_in_package as boolean) ?? true,
-        } as import("@shared/schema").InsertBookingAttractionTicket);
-      }
-    }
-    if (loungePasses?.length) {
-      for (const p of loungePasses) {
-        await bookingRepository.addLoungePass({
-          booking_id: bookingId,
-          booking_ref: (p.booking_ref as string) || null,
-          tour_operator_id: (p.tour_operator_id as string) || null,
-          airport_id: (p.airport_id as string) || null,
-          terminal: (p.terminal as string) || null,
-          date_of_usage: toDateOrNull(p.date_of_usage),
-          note: (p.note as string) || null,
-          cost: p.cost != null ? String(p.cost) : null,
-          commission: p.commission != null ? String(p.commission) : null,
-          is_included_in_package: (p.is_included_in_package as boolean) ?? true,
-        } as import("@shared/schema").InsertBookingLoungePass);
-      }
-    }
-    if (airportParkings?.length) {
-      for (const p of airportParkings) {
-        await bookingRepository.addAirportParking({
-          booking_id: bookingId,
-          booking_ref: (p.booking_ref as string) || null,
-          tour_operator_id: (p.tour_operator_id as string) || null,
-          airport_id: (p.airport_id as string) || null,
-          parking_type: (p.parking_type as string) || null,
-          parking_date: toDateOrNull(p.parking_date),
-          car_make: (p.car_make as string) || null,
-          car_model: (p.car_model as string) || null,
-          colour: (p.colour as string) || null,
-          car_reg_number: (p.car_reg_number as string) || null,
-          duration: (p.duration as string) || null,
-          cost: p.cost != null ? String(p.cost) : null,
-          commission: p.commission != null ? String(p.commission) : null,
-          is_included_in_package: (p.is_included_in_package as boolean) ?? true,
-        } as import("@shared/schema").InsertBookingAirportParking);
-      }
-    }
-    if (extraAccommodations?.length) {
-      for (const a of extraAccommodations) {
-        await bookingRepository.addAccommodation({
-          booking_id: bookingId,
-          booking_ref: (a.booking_ref as string) || null,
-          tour_operator_id: (a.tour_operator_id as string) || null,
-          accomodation_id: (a.accomodation_id as string) || null,
-          board_basis_id: (a.board_basis_id as string) || null,
-          room_type: (a.room_type as string) || null,
-          check_in_date_time: toDateOrNull(a.check_in_date_time),
-          no_of_nights: (a.no_of_nights as number) ?? 0,
-          cost: a.cost != null ? String(a.cost) : null,
-          commission: a.commission != null ? String(a.commission) : null,
-          is_included_in_package: (a.is_included_in_package as boolean) ?? true,
-          is_primary: false,
-        } as import("@shared/schema").InsertBookingAccomodation);
-      }
-    }
-
-    if ([transfers, carHires, attractionTickets, loungePasses, airportParkings, extraAccommodations].some((x) => x?.length)) {
-      await refreshBookingPricePerPerson(bookingId);
-    }
     const cruiseDataB = buildCruiseData(bookingDataRecord);
     if (cruiseDataB) recordCatalogueCreates("cruise-extras", (await bookingRepository.upsertCruise(bookingId, cruiseDataB)) ?? []);
 

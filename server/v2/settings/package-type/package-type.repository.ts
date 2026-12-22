@@ -40,6 +40,8 @@ export const packageTypeSettingsRepository = {
 
   async update(id: string, data: unknown) {
     const { id: _id, ...rest } = data as Record<string, unknown>;
+    // An empty patch would be an invalid UPDATE; just read the row.
+    if (Object.keys(rest).length === 0) return packageTypeSettingsRepository.findById(id);
     const [row] = await db.update(package_type).set(rest as Partial<typeof package_type.$inferInsert>).where(eq(package_type.id, id)).returning();
     return row || null;
   },

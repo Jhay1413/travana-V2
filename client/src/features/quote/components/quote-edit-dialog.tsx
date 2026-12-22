@@ -24,7 +24,7 @@ import { useUpdateQuote, useUpdateTransaction } from "@/hooks/mutations";
 import { useReorderQuoteImages } from "@/features/quote/api/use-quote-image-mutations";
 import { useQuote } from "@/hooks/queries";
 import { normalizeTransferType } from "@/features/quote/types/quote-form.types";
-import { usePackageTypes } from "@/hooks/queries";
+import { usePackageTypesWithSelected } from "@/hooks/queries";
 import { uploadImagesDirect } from "@/features/quote/api/upload-images-direct";
 import { newImageUrls, orderedImageUrls, type FormImageItem } from "@/features/quote/lib/form-images";
 import { QuoteRHFForm } from "./quote-rhf-form";
@@ -302,8 +302,9 @@ export function QuoteEditDialog({
   const updateQuote = useUpdateQuote();
   const reorderImages = useReorderQuoteImages();
   const updateTransaction = useUpdateTransaction();
-  const { data: packageTypesData } = usePackageTypes();
   const { data: quoteData, isLoading, isError } = useQuote(quoteId);
+  // The quote's own type stays in the list even if the Super Admin has hidden it since.
+  const { data: packageTypesData } = usePackageTypesWithSelected([quoteData?.holiday_type_id]);
   const [isUploadingImages, setIsUploadingImages] = useState(false);
   const defaultValues = quoteData ? buildDefaultValues(quoteData) : undefined;
   const initialExtraAccomLabels = (quoteData?.accommodations || [])

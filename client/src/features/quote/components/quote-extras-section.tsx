@@ -34,15 +34,15 @@ import { fmControlClass, fmInputClass, fmLabelClass, fmSmallButtonClass } from "
 import {
   useAirports,
   useTourOperators,
-  useBoardBasis,
+  useBoardBasisWithSelected,
   useAccommodationSearch,
-  useRoomTypes,
+  useRoomTypesWithSelected,
 } from "@/hooks/queries";
 import { autoExtraCommission, extraCommissionPct, nextExtraCommission } from "@/features/quote/lib/extra-commission";
 import { operatorCommissionPct } from "@/features/quote/lib/pricing";
 import { includedPackageResets } from "@/features/quote/lib/extras-included-toggle";
 import { withExtraDateDefaults, type ExtrasDateContext } from "@/features/quote/lib/extras-date-defaults";
-import { orderBoardBasisRows } from "@/features/lookups";
+import { orderBoardBasisRows, pendingOptionsFor, usePendingCatalogue, withSavedOption } from "@/features/lookups";
 import { QuoteFlightLegs } from "@/features/quote/components/drawer-sections/QuoteDrawerFlightsSection";
 import { EMPTY_FLIGHT_FIELDS } from "@/features/quote/lib/holiday-kind-rules";
 import { operatorSelectOptions, useOperatorNames } from "@/features/tour-operator";
@@ -564,6 +564,7 @@ function ExtraAccommodationExtra({ control, index, initialLabel, boardBasisOptio
   const [accomLabel, setAccomLabel] = useState(initialLabel ?? "");
   useEffect(() => { if (initialLabel && !accomLabel) setAccomLabel(initialLabel); }, [initialLabel]);
   const { data: accommodationsData, isFetching: isAccomFetching } = useAccommodationSearch(accomSearch);
+  const pendingEntries = usePendingCatalogue();
   const accommodationOptions = (accommodationsData || []).map((a: any) => ({ value: a.id, label: a.name || a.id }));
   const [showAddBoardBasis, setShowAddBoardBasis] = useState(false);
   const [showAddRoomType, setShowAddRoomType] = useState(false);
@@ -606,7 +607,7 @@ function ExtraAccommodationExtra({ control, index, initialLabel, boardBasisOptio
             <FormControl>
               <SearchableSelect
                 className={fmControlClass}
-                options={accommodationOptions}
+                options={[...accommodationOptions, ...pendingOptionsFor(pendingEntries, "hotel", field.value)]}
                 value={field.value ?? ""}
                 onValueChange={(val) => {
                   field.onChange(val);
@@ -651,7 +652,7 @@ function ExtraAccommodationExtra({ control, index, initialLabel, boardBasisOptio
             <FormControl>
               <SearchableSelect
                 className={fmControlClass}
-                options={roomTypeOptions}
+                options={withSavedOption([...roomTypeOptions, ...pendingOptionsFor(pendingEntries, "roomType", field.value)], field.value)}
                 value={field.value ?? ""}
                 onValueChange={field.onChange}
                 onSearchCapture={setRoomTypeSearch}
@@ -710,8 +711,10 @@ export function QuoteExtrasSection({ control, initialAccomLabels = [], mainTourO
   const quoteDestinationId = formMethods.watch("destination") as string | undefined;
   const quoteResortId = formMethods.watch("resort") as string | undefined;
   const { data: airportsData } = useAirports();
-  const { data: boardBasisData } = useBoardBasis();
-  const { data: roomTypesData } = useRoomTypes();
+  // Hidden board / room types already on this quote's extra stays still show.
+  const savedExtraStays = (formMethods.watch("extraAccommodations") ?? []) as Array<{ boardBasisId?: string; roomType?: string }>;
+  const { data: boardBasisData } = useBoardBasisWithSelected(savedExtraStays.map((s) => s.boardBasisId));
+  const { data: roomTypesData } = useRoomTypesWithSelected(savedExtraStays.map((s) => s.roomType));
 
   // Include the IATA code in the label so the client-side search matches codes
   // like "NCL" (Newcastle) as well as the airport name.

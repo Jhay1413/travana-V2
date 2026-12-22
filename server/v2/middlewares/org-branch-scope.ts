@@ -7,6 +7,7 @@ import { getUserId } from '../../utils/get-user-id';
 import { accountBlock, isOrgSuspendedFor, rejectBlockedSession, rejectOrgSuspended } from './auth/account-standing';
 import { organizationRepository } from '../modules/organization/organization.repository';
 import { resolveAccountBlock } from './auth/resolve-account-block';
+import { enforceBillingLock } from './auth/billing-lock';
 import { DEAL_FINDER_ROLE } from '@shared/schema';
 import { userActivityService } from '../modules/user/user-activity.service';
 
@@ -105,6 +106,9 @@ async function resolveOrgScope(req: Request, res: Response, next: NextFunction):
   req.ownsHomeworkerBranch = membership?.branchType === 'homeworker' && membership.ownerUserId === userId;
   req.orgRoles = roles;
   req.orgRole  = primaryRole(roles) ?? (dbUser.orgRole ?? '');
+
+  // Stripe-managed agency locked for non-payment or a pause: staff are refused, the owner keeps Billing (see billing-lock.ts).
+  if (!(await enforceBillingLock(req, res))) return;
   return next();
 }
 

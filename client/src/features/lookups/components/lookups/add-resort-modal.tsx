@@ -28,6 +28,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { useCountries, useDestinations } from "@/hooks/queries";
+import { hiddenItemMessage } from "@/features/lookups/lib/hidden-item";
 import { useToast } from "@/hooks/use-toast";
 import axios from "@/api/client/axios-client";
 import { lookupKeys } from "@/hooks/queries";
@@ -131,7 +132,14 @@ export function AddResortModal({
       toast({ title: "Resort created", description: `"${values.name}" has been added.` });
       onSuccess(enriched);
       onOpenChange(false);
-    } catch {
+    } catch (err) {
+      const hidden = hiddenItemMessage(err);
+      if (hidden) {
+        // Nothing was created: leave the field blank.
+        toast({ title: "Can't use this resort", description: hidden, variant: "destructive" });
+        onOpenChange(false);
+        return;
+      }
       toast({ title: "Failed to create resort", variant: "destructive" });
     } finally {
       setIsSubmitting(false);

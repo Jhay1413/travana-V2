@@ -81,3 +81,20 @@ describe("buildBookingCreatePayload", () => {
     expect(b.transfer_type).toBe("Private Transfer");
   });
 });
+
+describe("pending catalogue on create", () => {
+  const entries = [{ token: "h1", kind: "hotel" as const, name: "Hotel Test Sol", destinationId: "d", countryId: "c", resortId: "r" }];
+  it("carries the new hotel / resort / room type proposals and the pending ids in the rows (the server adds them in the same save)", () => {
+    const values = fixture({ accommodationId: "new:h1", roomType: "new:t1" });
+    const payload = buildBookingCreatePayload(values, "client-1", "user-1", types, entries);
+    expect(payload.booking).toMatchObject({ pendingCatalogue: entries, primaryAccommodation: { accomodation_id: "new:h1", room_type: "new:t1" } });
+  });
+  it("sends no pendingCatalogue key when nothing is proposed", () => {
+    expect("pendingCatalogue" in buildBookingCreatePayload(fixture(), "client-1", "user-1", types).booking).toBe(false);
+  });
+  it("a pending hotel on an extra accommodation row stays in the row", () => {
+    const row = { bookingRef: "5550011", tourOperatorId: "", accommodationId: "new:h1", boardBasisId: "", roomType: "new:t1", checkInDate: "2027-05-09", checkInTime: "15:00", noOfNights: 2, cost: 0, commission: 0, isIncludedInPackage: true, cruiseStay: "pre" as const };
+    const payload = buildBookingCreatePayload(fixture({ extraAccommodations: [row] }), "client-1", "user-1", types, entries);
+    expect(payload.booking.extraAccommodations?.[0]).toMatchObject({ accomodation_id: "new:h1", room_type: "new:t1", cost: "0", commission: "0", is_included_in_package: true });
+  });
+});

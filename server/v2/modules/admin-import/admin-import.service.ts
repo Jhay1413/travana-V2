@@ -1,5 +1,6 @@
 import { adminImportRepository, tableMap, tableConfig } from './admin-import.repository';
 import { AppError } from '../../utils/error-handler';
+import { travelDeleteGuardService, type TravelDeleteKind } from '../travel-data/travel-delete-guard.service';
 
 // The tour operator catalogue is platform-wide: only its identity columns can be
 // written here (commission, login and the like live per organisation in
@@ -34,6 +35,24 @@ function refuseCatalogueDelete(tableName: string): void {
   }
 }
 
+// The Travel data catalogue is shared by every agency and referenced by their quotes, bookings and enquiries. Rows
+// here go through the same delete guard as /settings, and these tables can never be cleared wholesale.
+const TRAVEL_DELETE_KIND: Record<string, TravelDeleteKind> = {
+  country: 'country',
+  destination: 'destination',
+  resorts: 'resort',
+  accomodation_list: 'hotel',
+  board_basis: 'board-basis',
+  room_type: 'room-types',
+  package_type: 'package-types',
+};
+
+function refuseTravelClear(tableName: string): void {
+  if (TRAVEL_DELETE_KIND[tableName]) {
+    throw new AppError('Shared travel data cannot be cleared here. Delete rows one by one from Travel data, or hide them.', 400);
+  }
+}
+
 export const adminImportService = {
   async getTables() {
     const tables = Object.entries(tableConfig).map(([key, cfg]) => ({ key, label: cfg.label, columns: cfg.columns, dependsOn: cfg.dependsOn }));
@@ -60,6 +79,11 @@ export const adminImportService = {
   async deleteRow(tableName: string, id: string) {
     if (!tableMap[tableName]) throw new AppError(`Unknown table: ${tableName}`, 400);
     refuseCatalogueDelete(tableName);
+    const kind = TRAVEL_DELETE_KIND[tableName];
+    if (kind) {
+      await travelDeleteGuardService.guardedDelete(kind, id, () => adminImportRepository.deleteRow(tableName, id));
+      return;
+    }
     await adminImportRepository.deleteRow(tableName, id);
   },
 
@@ -74,6 +98,7 @@ export const adminImportService = {
   async clearTable(tableName: string) {
     if (!tableMap[tableName]) throw new AppError(`Unknown table: ${tableName}`, 400);
     refuseCatalogueDelete(tableName);
+    refuseTravelClear(tableName);
     await adminImportRepository.clearTable(tableName);
   },
 };

@@ -1,6 +1,6 @@
 import { and, eq, ne, sql } from "drizzle-orm";
 import { db } from "../../config/database";
-import { organization, user, userOrgRoles } from "@shared/schema";
+import { orgBillingAccount, organization, plans, user, userOrgRoles } from "@shared/schema";
 import { notSuspendedOrBanned } from "../../utils/user-conditions";
 
 export interface SeatCounts {
@@ -23,6 +23,20 @@ function referralOnly(orgId: string) {
 }
 
 export const organizationSeatRepository = {
+  /**
+   * The seat limit of the plan this agency is about to be downgraded to (a change scheduled for the end of the period),
+   * or null when no change is pending or that plan has no seat limit.
+   */
+  async findPendingSeatLimit(orgId: string): Promise<number | null> {
+    const [row] = await db
+      .select({ seatLimit: plans.seatLimit })
+      .from(orgBillingAccount)
+      .innerJoin(plans, eq(plans.code, orgBillingAccount.pendingPlanCode))
+      .where(eq(orgBillingAccount.orgId, orgId))
+      .limit(1);
+    return row?.seatLimit ?? null;
+  },
+
   /**
    * Seats in use. Active = accepted, not platform staff, not suspended / banned /
    * removed (homeworkers included). Pending = invited and not yet accepted.

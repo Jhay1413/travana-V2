@@ -61,7 +61,7 @@ export function DailyBriefPage() {
       <CountCards day={day} date={data.date} counts={data.counts} agencyView={data.scope === "agency"} />
 
       <div className="grid gap-5 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
-        <AgentsTable agents={data.agents} />
+        <AgentsTable agents={data.agents} day={day} />
         <div className="space-y-5">
           <MeetingCard
             meeting={{ ...data.meeting, points: data.meeting.points.map((p) => (p.key in pendingTicks ? { ...p, ticked: pendingTicks[p.key] } : p)) }}

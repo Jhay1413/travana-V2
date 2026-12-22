@@ -12,7 +12,7 @@
  * Not covered here (see docs/e2e-test-coverage.md): bank holidays in working days (working days are Monday to Saturday), clock-change
  * edge days, a 16 week operator (the unit and integration tests pin the 14 / 16 week rule).
  */
-import { ukAddDays, ukDateString, ukStartOfDay, ukStartOfMonth } from "../../server/v2/utils/london-dates";
+import { ukAddDays, ukDateString, ukStartOfDay, ukStartOfMonth, ukStartOfWeek } from "../../server/v2/utils/london-dates";
 import { apiCreateClient, dataOf, signIn } from "../helpers/deals";
 import { expect, test } from "../helpers/fixtures";
 import { boardWorld } from "../helpers/pipeline";
@@ -42,6 +42,8 @@ import { setLegacyPaid } from "../helpers/balances";
 
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 const londonToday = () => ukDateString(new Date());
+/** The seeded "Monday of this week" booking sits at the start of the Monday-week, so on a Monday it is today's too. */
+const mondayIsToday = () => ukStartOfWeek(new Date()).getTime() === ukStartOfDay(new Date()).getTime();
 const addDays = (ymd: string, n: number) => ukDateString(ukAddDays(new Date(`${ymd}T12:00:00Z`), n));
 
 async function openOverview(page: Page): Promise<void> {
@@ -340,7 +342,7 @@ test.describe("balances and the alert strip", () => {
     await expect(page).toHaveURL(/\/agency\/balances$/);
     // The Balances page lists every owing booking (the 15 week one too), soonest balance due date first.
     const expectedOrder = [mid, ...(later ? [later] : []), early].map((d) => `row-balance-${d.bookingId}`);
-    await expect(page.getByTestId(`row-balance-${mid.bookingId}`)).toBeVisible(); // the list page, not the overview card, is on screen
+    await expect(page.getByTestId(`row-balance-${mid.bookingId}`)).toBeVisible({ timeout: 60_000 }); // the list page, not the overview card, is on screen
     expect(await rowIds(page, "card-balances", "row-balance-")).toEqual(expectedOrder);
     await expect(page.getByTestId(`row-balance-${mid.bookingId}`)).toHaveAttribute("data-status", "overdue");
     // 105 days out minus 14 weeks: due in 7 days, so "due within a month".
@@ -384,7 +386,7 @@ test.describe("balances by operator weeks", () => {
     // 16 week at 113 days tomorrow), each row carrying its status.
     await balances.getByTestId("button-balances-chase").click();
     await expect(page).toHaveURL(/\/agency\/balances$/);
-    await expect(page.getByTestId(`row-balance-${fourteenAt98.bookingId}`)).toBeVisible(); // the list page, not the overview card, is on screen
+    await expect(page.getByTestId(`row-balance-${fourteenAt98.bookingId}`)).toBeVisible({ timeout: 60_000 }); // the list page (it can be slow to load cold), not the overview card, is on screen
     const order = await rowIds(page, "card-balances", "row-balance-");
     expect(order.slice(0, 3)).toEqual([sixteenAt105, fourteenAt98, sixteenAt113].map((d) => `row-balance-${d.bookingId}`));
     await expect(page.getByTestId(`row-balance-${sixteenAt105.bookingId}`)).toHaveAttribute("data-status", "overdue");
@@ -667,8 +669,9 @@ test.describe("read-only views of one seeded agency", () => {
     const now = new Date();
     const all = figuresOf(m, undefined, now);
     // The windows are doing work: today 244 + 30 + 60 + 50 + 40, and the month adds more on top.
-    expect(all.today.profit).toBe(424);
-    expect(all.today.bookings).toBe(4);
+    // A4 ("Monday of this week", 70 profit, sales 700) is seeded at the start of the Monday-week, so on a Monday it is also today.
+    expect(all.today.profit).toBe(424 + (mondayIsToday() ? 70 : 0));
+    expect(all.today.bookings).toBe(4 + (mondayIsToday() ? 1 : 0));
     expect(all.month.profit).toBeGreaterThan(all.today.profit);
 
     await expect(page.getByTestId("tile-profit-today-value")).toHaveText(gbp(all.today.profit));
@@ -825,7 +828,8 @@ test.describe("read-only views of one seeded agency", () => {
 
     await page.getByTestId("switch-team-metric-sales").click();
     await expect(page.getByTestId("switch-team-metric-sales")).toHaveAttribute("aria-pressed", "true");
-    expect(ann.today.sales).toBe(2400 + 60); // A1 sold 2,400 and the 60 upsell was added today
+    // A1 sold 2,400 and the 60 upsell was added today; on a Monday A4 (sales 700, seeded at the start of the week) is today too.
+    expect(ann.today.sales).toBe(2400 + 60 + (mondayIsToday() ? 700 : 0));
     await expect(cell(page, row, 1)).toHaveText(gbp(ann.today.sales));
     await expect(cell(page, row, 2)).toHaveText(gbp(ann.week.sales));
     await expect(cell(page, row, 3)).toHaveText(gbp(ann.month.sales));

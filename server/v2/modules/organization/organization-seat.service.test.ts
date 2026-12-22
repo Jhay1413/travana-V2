@@ -1,17 +1,58 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 vi.mock("./organization-seat.repository", () => ({
-  organizationSeatRepository: { countUsage: vi.fn() },
+  organizationSeatRepository: { countUsage: vi.fn(), findPendingSeatLimit: vi.fn() },
 }));
 
-import { organizationSeatService } from "./organization-seat.service";
+import { effectiveSeatCap, organizationSeatService } from "./organization-seat.service";
 import { organizationSeatRepository } from "./organization-seat.repository";
 
 function usage(limit: number | null, activeMembers: number, pendingInvites: number) {
   vi.mocked(organizationSeatRepository.countUsage).mockResolvedValue({ limit, activeMembers, pendingInvites });
 }
 
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => {
+  vi.resetAllMocks();
+  vi.mocked(organizationSeatRepository.findPendingSeatLimit).mockResolvedValue(null);
+});
+
+describe("effectiveSeatCap", () => {
+  it.each([
+    [10, null, 10],
+    [null, null, null],
+    [null, 5, 5],
+    [10, 5, 5],
+    [5, 10, 5],
+  ])("current %s, pending %s -> %s", (current, pending, expected) => {
+    expect(effectiveSeatCap(current, pending)).toBe(expected);
+  });
+});
+
+describe("organizationSeatService.assertSeatAvailable while a downgrade is pending", () => {
+  it("caps at the coming plan's limit: 4 of 10 seats used but only 4 allowed next month -> 409", async () => {
+    usage(10, 3, 1);
+    vi.mocked(organizationSeatRepository.findPendingSeatLimit).mockResolvedValue(4);
+    await expect(organizationSeatService.assertSeatAvailable("o1")).rejects.toMatchObject({ statusCode: 409, message: expect.stringContaining("coming plan") });
+  });
+
+  it("still allows an invite below the coming limit", async () => {
+    usage(10, 2, 1);
+    vi.mocked(organizationSeatRepository.findPendingSeatLimit).mockResolvedValue(4);
+    await expect(organizationSeatService.assertSeatAvailable("o1")).resolves.toBeUndefined();
+  });
+
+  it("caps an unlimited current plan at the coming plan's limit", async () => {
+    usage(null, 5, 0);
+    vi.mocked(organizationSeatRepository.findPendingSeatLimit).mockResolvedValue(5);
+    await expect(organizationSeatService.assertSeatAvailable("o1")).rejects.toMatchObject({ statusCode: 409 });
+  });
+
+  it("a higher coming limit never loosens the current one", async () => {
+    usage(5, 5, 0);
+    vi.mocked(organizationSeatRepository.findPendingSeatLimit).mockResolvedValue(20);
+    await expect(organizationSeatService.assertSeatAvailable("o1")).rejects.toMatchObject({ statusCode: 409, message: "All 5 seats are in use" });
+  });
+});
 
 describe("organizationSeatService.getUsage", () => {
   it("adds active members and pending invites", async () => {

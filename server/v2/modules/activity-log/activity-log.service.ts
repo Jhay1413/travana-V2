@@ -11,6 +11,7 @@ import {
   type ActivityLogOptions,
   type ActivityLogPage,
 } from "@shared/activity-log/activity-log.contract";
+import { afterCommit } from "../../config/database";
 import { AppError } from "../../utils/error-handler";
 import { londonMidnight } from "../../utils/uk-time";
 import { ukAddDays } from "../../utils/london-dates";
@@ -183,7 +184,8 @@ export const activityLogService = {
 
   /** Fire-and-forget: queues the write and returns at once, so the request never waits on the log. Never throws. */
   record(ctx: ActivityContext, entry: ActivityEntry): void {
-    void activityLogService.write(ctx, entry);
+    // Inside a database transaction the row is written after it commits (never joins it, never describes undone work).
+    afterCommit(() => void activityLogService.write(ctx, entry));
   },
 
   /**

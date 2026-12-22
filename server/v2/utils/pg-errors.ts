@@ -18,6 +18,16 @@ export function isValueTooLong(err: unknown): boolean {
   return cause !== undefined && cause !== err && isValueTooLong(cause);
 }
 
+const FOREIGN_KEY_VIOLATION = '23503';
+
+/** True for a Postgres foreign-key violation (a row another table still points at). */
+export function isForeignKeyViolation(err: unknown): boolean {
+  if (typeof err !== 'object' || err === null) return false;
+  const { code, cause } = err as { code?: unknown; cause?: unknown };
+  if (code === FOREIGN_KEY_VIOLATION) return true;
+  return cause !== undefined && cause !== err && isForeignKeyViolation(cause);
+}
+
 const UNDEFINED_COLUMN = '42703';
 
 /** True for a Postgres undefined-column error (a column the schema names but the database does not have yet). */

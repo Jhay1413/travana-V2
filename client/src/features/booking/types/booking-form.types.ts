@@ -1,4 +1,6 @@
 import { z } from "zod";
+import type { IsellImportPreview } from "@/features/isell-import";
+import type { PendingCatalogueEntry } from "@shared/isell-import/isell-pending-catalogue.contract";
 import type { FormImageItem } from "@/features/quote/lib/form-images";
 import type { SharedHolidayFormValues } from "@/features/quote/types/quote-form.types";
 import type { BookingSectionKey } from "@/features/booking/lib/booking-form-sections";
@@ -303,11 +305,21 @@ export const defaultBookingFormValues: BookingFormValues = {
   is_test: false,
 };
 
+/** What a booking save carries besides the values when the form was filled from iSell. */
+export interface BookingSaveExtra {
+  /** The preview the form was filled from, for the HAY being saved. */
+  isellPreview: IsellImportPreview | null;
+  /** Hotels, resorts and room types the booking still points at that are added to the catalogue on save ("new:..." ids). */
+  pendingCatalogue: PendingCatalogueEntry[];
+}
+
 export interface BookingRHFFormProps {
   defaultValues?: Partial<BookingFormValues>;
   onSubmit: (
     values: BookingFormValues,
-    images?: { files: File[]; urls: string[]; deletedImageIds: string[]; items?: FormImageItem[] }
+    images?: { files: File[]; urls: string[]; deletedImageIds: string[]; items?: FormImageItem[] },
+    /** Set when the form was filled from iSell for the HAY being saved (the operator pick may be remembered after the save). */
+    extra?: BookingSaveExtra,
   ) => Promise<void> | void;
   isLoading?: boolean;
   submitLabel?: string;

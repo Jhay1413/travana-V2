@@ -17,7 +17,8 @@ export type AiUsageFeature =
   | "image_upscale"
   | "embedding"
   | "staff_chat_test"
-  | "passport_read";
+  | "passport_read"
+  | "isell_import";
 
 export interface AiUsageTokens {
   promptTokens: number;

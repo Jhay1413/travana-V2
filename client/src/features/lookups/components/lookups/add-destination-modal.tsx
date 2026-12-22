@@ -28,6 +28,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { useCountries } from "@/hooks/queries";
+import { hiddenItemMessage } from "@/features/lookups/lib/hidden-item";
 import { useToast } from "@/hooks/use-toast";
 import axios from "@/api/client/axios-client";
 import { lookupKeys } from "@/hooks/queries";
@@ -102,7 +103,14 @@ export function AddDestinationModal({
       toast({ title: "Destination created", description: `"${values.name}" has been added.` });
       onSuccess(data);
       onOpenChange(false);
-    } catch {
+    } catch (err) {
+      const hidden = hiddenItemMessage(err);
+      if (hidden) {
+        // Nothing was created: leave the field blank.
+        toast({ title: "Can't use this destination", description: hidden, variant: "destructive" });
+        onOpenChange(false);
+        return;
+      }
       toast({ title: "Failed to create destination", variant: "destructive" });
     } finally {
       setIsSubmitting(false);

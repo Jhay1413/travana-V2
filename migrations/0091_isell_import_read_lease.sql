@@ -1,0 +1,1 @@
+ALTER TABLE "org_isell_settings" ADD COLUMN "import_lease_until" timestamp with time zone;

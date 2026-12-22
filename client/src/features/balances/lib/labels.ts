@@ -130,6 +130,12 @@ export function paymentTitle(p: Pick<BalancePayment, "label" | "method">): strin
   return `${p.label} · ${METHOD_LABELS[p.method]}`;
 }
 
+/** The small badge on a payment topped up from an iSell check: "From iSell", with the check's day when known. Null otherwise. */
+export function isellBadge(p: Pick<BalancePayment, "fromIsell" | "isellCheckedOn">): string | null {
+  if (!p.fromIsell) return null;
+  return p.isellCheckedOn ? `From iSell · checked ${formatDayMonth(p.isellCheckedOn)}` : "From iSell";
+}
+
 export function paymentWhen(p: Pick<BalancePayment, "paidAt" | "note">, today: string): string {
   const day = formatDay(p.paidAt, today, true);
   return p.note ? `${day} · ${p.note}` : day;

@@ -1,5 +1,5 @@
-import { db } from '../../../config/database';
-import { country } from '@shared/schema';
+import { db } from '../../config/database';
+import { country, type InsertCountry } from '@shared/schema';
 import { sql, ilike, or, eq, asc } from 'drizzle-orm';
 
 function parsePagination(query: Record<string, unknown>) {
@@ -26,15 +26,15 @@ export const countrySettingsRepository = {
     return row || null;
   },
 
-  async create(data: unknown) {
-    const { id: _id, ...rest } = data as Record<string, unknown>;
-    const [row] = await db.insert(country).values(rest as typeof country.$inferInsert).returning();
+  async create(data: InsertCountry) {
+    const [row] = await db.insert(country).values(data).returning();
     return row;
   },
 
-  async update(id: string, data: unknown) {
-    const { id: _id, ...rest } = data as Record<string, unknown>;
-    const [row] = await db.update(country).set(rest).where(eq(country.id, id)).returning();
+  async update(id: string, data: Partial<InsertCountry>) {
+    // An empty patch (nothing but the id) would be an invalid UPDATE; just read the row.
+    if (Object.keys(data).length === 0) return countrySettingsRepository.findById(id);
+    const [row] = await db.update(country).set(data).where(eq(country.id, id)).returning();
     return row || null;
   },
 

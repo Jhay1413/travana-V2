@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import { AsyncLocalStorage } from "node:async_hooks";
@@ -65,11 +66,16 @@ const rootDb = drizzle(pool);
 
 // While withDbTransaction() runs, every `db.xxx` call made inside it (in any repository) goes through that
 // transaction's connection, so a multi-repository write can be one atomic unit without threading a handle.
-const txStore = new AsyncLocalStorage<typeof rootDb>();
+interface TxContext {
+  tx: typeof rootDb;
+  /** Work queued by afterCommit(): runs once the transaction has committed, and is dropped when it rolls back. */
+  afterCommit: Array<() => void>;
+}
+const txStore = new AsyncLocalStorage<TxContext>();
 
 export const db: typeof rootDb = new Proxy(rootDb, {
   get(_target, prop) {
-    const target = txStore.getStore() ?? rootDb;
+    const target = txStore.getStore()?.tx ?? rootDb;
     const value = Reflect.get(target, prop, target);
     return typeof value === "function" ? value.bind(target) : value;
   },
@@ -78,7 +84,41 @@ export const db: typeof rootDb = new Proxy(rootDb, {
 /** Runs `fn` in ONE database transaction; a throw anywhere rolls everything back. Nested calls join the outer one. */
 export async function withDbTransaction<T>(fn: () => Promise<T>): Promise<T> {
   if (txStore.getStore()) return fn();
-  return rootDb.transaction((tx) => txStore.run(tx as unknown as typeof rootDb, fn));
+  const hooks: Array<() => void> = [];
+  const result = await rootDb.transaction((tx) => txStore.run({ tx: tx as unknown as typeof rootDb, afterCommit: hooks }, fn));
+  for (const hook of hooks) {
+    try {
+      hook();
+    } catch (err) {
+      console.error("[db] after-commit hook failed:", err instanceof Error ? err.message : "error");
+    }
+  }
+  return result;
+}
+
+/**
+ * Runs `fn` once the surrounding withDbTransaction() has COMMITTED (never when it rolls back). Outside a transaction it runs at
+ * once. For fire-and-forget side effects (the activity log) that must not join the transaction or describe work that was undone.
+ */
+export function afterCommit(fn: () => void): void {
+  const ctx = txStore.getStore();
+  if (ctx) ctx.afterCommit.push(fn);
+  else fn();
+}
+
+/**
+ * Runs `fn` inside ONE transaction that first takes a TRANSACTION-level advisory lock (pg_try_advisory_xact_lock). The lock ends
+ * with the transaction, so it works behind a transaction-mode connection pooler (Neon "-pooler" hosts), where a session lock
+ * (pg_try_advisory_lock + pg_advisory_unlock) can leak because the unlock reaches another backend. Everything `fn` writes through
+ * `db` is part of the same transaction. { acquired: false } when another run holds the lock.
+ */
+export async function withTransactionLock<T>(lockKey: number, fn: () => Promise<T>): Promise<{ acquired: true; result: T } | { acquired: false }> {
+  return withDbTransaction(async () => {
+    const res = await db.execute(sql`select pg_try_advisory_xact_lock(${lockKey}) as locked`);
+    const row = (res as unknown as { rows: Array<{ locked: boolean }> }).rows[0];
+    if (row?.locked !== true) return { acquired: false as const };
+    return { acquired: true as const, result: await fn() };
+  });
 }
 
 export { pool };

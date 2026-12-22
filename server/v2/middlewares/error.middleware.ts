@@ -2,6 +2,16 @@ import { Request, Response, NextFunction } from "express";
 import multer from "multer";
 import { AppError } from "../utils/error-handler";
 
+interface BodyParserError extends Error {
+  type?: string;
+  body?: unknown;
+}
+
+function isBodyParserError(err: Error): err is BodyParserError {
+  const e = err as BodyParserError;
+  return e.type === "entity.parse.failed" || e.type === "entity.too.large" || e.type === "encoding.unsupported" || e.type === "charset.unsupported" || "body" in e;
+}
+
 export const errorHandler = (
   err: Error | AppError,
   _req: Request,
@@ -30,6 +40,13 @@ export const errorHandler = (
       success: false,
       message: messages[err.code] || `Upload error: ${err.message}`,
     });
+  }
+
+  // A body-parser error (bad JSON, too large) carries the raw request body on `err.body`: it can hold a password or a token,
+  // so only a short message is logged, never the error object.
+  if (isBodyParserError(err)) {
+    console.error(`[error] request body rejected: ${err.type ?? "body-parser"}`);
+    return res.status(400).json({ success: false, message: "The request body could not be read" });
   }
 
   console.error(err);

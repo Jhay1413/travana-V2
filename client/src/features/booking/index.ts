@@ -11,3 +11,5 @@ export * from "./api/use-booking-image-mutations";
 export * from "./api/use-booking-upsell-mutations";
 export { BookingCreateDialog } from "./components/booking-create-dialog";
 export { BookingPaymentsCard } from "./components/booking-payments-card";
+export { IsellCheckPanel } from "./components/IsellCheckPanel";
+export { IsellCostingsRows } from "./components/IsellCostingsRows";

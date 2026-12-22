@@ -121,6 +121,8 @@ function paymentLines(c: CoreRow, payments: PaymentRecord[]): BalancePaymentLine
     editable: true,
     createdByName: p.createdByName,
     createdAt: p.createdAt.toISOString(),
+    fromIsell: p.source === "isell",
+    isellCheckedOn: p.source === "isell" && p.isellCheckedAt ? ukDateString(p.isellCheckedAt) : null,
   }));
   if (c.walletPence > 0) {
     lines.push({
@@ -133,6 +135,8 @@ function paymentLines(c: CoreRow, payments: PaymentRecord[]): BalancePaymentLine
       editable: false,
       createdByName: null,
       createdAt: null,
+      fromIsell: false,
+      isellCheckedOn: null,
     });
   }
   return lines;

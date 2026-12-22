@@ -70,10 +70,15 @@ export type { BookingFormValues, FlightLegValue, BookingRHFFormProps } from "@/f
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Form, FormField, FormItem, FormLabel, FormControl, FormMessage } from "@/components/ui/form";
-import { useAirports, useTourOperators, usePackageTypes, lookupKeys } from "@/hooks/queries";
+import { useAirports, useTourOperators, usePackageTypesWithSelected, lookupKeys } from "@/hooks/queries";
 import { useToast } from "@/hooks/use-toast";
 import { collectFormErrorFields, summarizeFormErrors, scrollToFirstFormError } from "@/lib/form-errors";
 import { HAYS_REF_MESSAGE, normaliseHaysRef } from "@shared/booking-refs";
+import { referencedPendingEntries } from "@shared/isell-import/isell-pending-catalogue.contract";
+import { PendingCatalogueProvider } from "@/features/lookups";
+import { FillFromIsellButton, FillFromIsellNotice, ReplaceDetailsDialog } from "@/features/booking/components/booking-isell-fill";
+import { useFillFromIsell } from "@/features/booking/components/hooks/use-fill-from-isell";
+import { createCommissionMark, mayAutoCalculateCommission } from "@/features/booking/lib/isell-commission-mark";
 
 const formatGbp = (n: number): string =>
   `${n < 0 ? "−" : ""}£${Math.abs(n).toLocaleString("en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -171,7 +176,7 @@ export function BookingRHFForm({
   });
 
   // ── Lookup data ──────────────────────────────────────────────────────────
-  const { data: packageTypesData } = usePackageTypes();
+  const { data: packageTypesData } = usePackageTypesWithSelected([packageType]);
   const { data: airportsData } = useAirports();
   const { data: tourOperatorsData } = useTourOperators();
 
@@ -251,10 +256,14 @@ export function BookingRHFForm({
     );
   }, [price, passengersAdults, passengersChildren, discount, serviceCharge, extrasTotal, setValue]);
 
+  // After Fill from iSell the commission is iSell's Profit and the effect below must not touch it (see isell-commission-mark).
+  const [commissionMark] = useState(createCommissionMark);
+
   // ── Commission auto-calculation ───────────────────────────────────────────
   // Commission = price × operator % − discount + service charge. The discount is
   // taken off the commission (not the price) and the service charge is added to it.
   useEffect(() => {
+    if (!mayAutoCalculateCommission(commissionMark)) return;
     if (tourOperatorId && tourOperatorsData) {
       const currentPrice = Number(price) || 0;
       const currentDiscount = Number(discount) || 0;
@@ -293,6 +302,10 @@ export function BookingRHFForm({
     if (update.outboundDepartDate) setValue("outboundDepartDate", update.outboundDepartDate, { shouldDirty: true });
     if (update.inboundDepartDate) setValue("inboundDepartDate", update.inboundDepartDate, { shouldDirty: true });
   }, [checkInDate, nights, setValue]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ── Fill from iSell ───────────────────────────────────────────────────────
+  // Declared after the flight-date effect above: its own effect restores iSell's flight dates once that has run.
+  const fillIsell = useFillFromIsell(form, haysRef ?? "", isExisting, commissionMark, skipLodgeResetRef);
 
   // ── Rebase the dirty baseline once lookups settle ─────────────────────────
   // The effects above fill derived values (commission, package type) without any
@@ -393,6 +406,7 @@ export function BookingRHFForm({
 
   // ── Render ────────────────────────────────────────────────────────────────
   return (
+    <PendingCatalogueProvider entries={fillIsell.pendingCatalogue}>
     <Form {...form}>
       <form
         // The head, side menu, body and footer are direct flex children of the pop-up.
@@ -418,6 +432,11 @@ export function BookingRHFForm({
               urls: resolvedUrls(imageItems),
               deletedImageIds,
               items: imageItems,
+            }, {
+              // Only an answer for the HAY being saved counts (the staff may have typed another one after filling).
+              isellPreview: fillIsell.result && normaliseHaysRef(submitted.haysRef ?? "") === fillIsell.result.preview.hayRef ? fillIsell.result.preview : null,
+              // Only what the rows still point at: a real pick drops the proposal.
+              pendingCatalogue: referencedPendingEntries(fillIsell.pendingCatalogue, [submitted.accommodationId, submitted.roomType, ...submitted.extraAccommodations.flatMap((r) => [r.accommodationId, r.roomType])]),
             });
           },
           // Without this, a failed validation makes the Save button appear to do
@@ -446,6 +465,8 @@ export function BookingRHFForm({
         />
 
         {importBar.bar}
+        {fillIsell.result ? <FillFromIsellNotice result={fillIsell.result} onDismiss={fillIsell.dismissResult} /> : null}
+        <ReplaceDetailsDialog confirm={fillIsell.confirm} />
         {hasImportFeedback ? (
           <div style={{ padding: "12px 28px", borderBottom: "1px solid #E3E8EF", background: "#fff", flex: "none" }}>
             <DealImportFeedback
@@ -491,9 +512,12 @@ export function BookingRHFForm({
                     render={({ field }) => (
                       <FormItem className="space-y-0">
                         <FormLabel className={fmLabelClass}>Hays ref</FormLabel>
-                        <FormControl>
-                          <Input {...field} value={field.value ?? ""} className={fmInputClass} placeholder="e.g. HAY-1234567" />
-                        </FormControl>
+                        <div className="flex items-center gap-2">
+                          <FormControl>
+                            <Input {...field} value={field.value ?? ""} className={fmInputClass} placeholder="e.g. HAY-1234567" />
+                          </FormControl>
+                          <FillFromIsellButton state={fillIsell.state} busy={fillIsell.busy} onClick={fillIsell.fill} />
+                        </div>
                         <FormMessage />
                       </FormItem>
                     )}
@@ -513,7 +537,7 @@ export function BookingRHFForm({
                   />
                 </div>
               </FormSection>
-              <QuoteDrawerOverview titleLabel="Booking title" showQuoteLink={false} typeSwitchWarning={askBeforeTypeChange} />
+              <QuoteDrawerOverview titleLabel="Booking title" showQuoteLink={false} typeSwitchWarning={askBeforeTypeChange} keepCommission={() => commissionMark.isSet()} />
               <QuoteDrawerTravelSection
                 showCruiseStay={isCruise}
                 showFlightExtras={holidayKind === "hotel-only" ? fieldFlags.showFlightExtras : true}
@@ -608,5 +632,6 @@ export function BookingRHFForm({
         </FormFooter>
       </form>
     </Form>
+    </PendingCatalogueProvider>
   );
 }

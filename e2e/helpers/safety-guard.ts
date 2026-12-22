@@ -23,6 +23,14 @@ export const FORBIDDEN_ENV_NAMES = [
   // Not a credential, but it switches on real client texts (departure reminder sweep).
   // Listed so the guard refuses to start the server if it is present at all, even empty.
   "SMS_DEPARTURE_SWEEP_ENABLED",
+  // Not a credential either: it switches on the nightly Stripe reconcile, which must never run against the test server.
+  "BILLING_RECONCILE_CRON_ENABLED",
+  // Not a credential either: it switches on the daily iSell check run, which calls each agency's Grok webhook.
+  "ISELL_CHECK_CRON_ENABLED",
+  // Not a credential either: it switches on the 2-minute sweep that wakes the platform Grok routine (on by default in production).
+  "ISELL_PLATFORM_WAKE_ENABLED",
+  // Not a credential either: it switches on the 2-minute worker that logs in to agencies' real iSell accounts.
+  "ISELL_READER_ENABLED",
 ] as const;
 
 /** The only database name the suite may truncate. */
@@ -103,10 +111,59 @@ export function assertConsoleEmail(env: Record<string, string | undefined>): voi
   if (env.EMAIL_PROVIDER !== "console") throw new SafetyGuardError("EMAIL_PROVIDER must be exactly \"console\" in the server env");
 }
 
+/** The only Stripe key the test server may hold: obviously fake, and only together with a loopback API address. */
+export const E2E_STRIPE_KEY_PREFIX = "sk_test_e2e_";
+/** The fake providers' port (env.ts FAKE_PROVIDERS_PORT; a test keeps the two equal). */
+export const ALLOWED_STRIPE_PORT = "5056";
+
+/**
+ * Throws when a Stripe key is present unless it is an `sk_test_e2e_*` key AND the SDK is pointed at this machine
+ * (STRIPE_API_HOST localhost / 127.0.0.1 over http), so the suite can never reach the real Stripe API.
+ * No key at all is fine (billing then answers "not configured").
+ */
+export function assertSafeStripeEnv(env: Record<string, string | undefined>): void {
+  const key = envValue(env, "STRIPE_SECRET_KEY");
+  if (key === undefined) return;
+  if (!key.startsWith(E2E_STRIPE_KEY_PREFIX)) {
+    throw new SafetyGuardError(`STRIPE_SECRET_KEY must start with "${E2E_STRIPE_KEY_PREFIX}" in the server env`);
+  }
+  const host = envValue(env, "STRIPE_API_HOST");
+  if (host !== "127.0.0.1" && host !== "localhost") {
+    throw new SafetyGuardError("STRIPE_API_HOST must be 127.0.0.1 or localhost when a Stripe key is set");
+  }
+  const port = envValue(env, "STRIPE_API_PORT");
+  if (port !== undefined && port !== ALLOWED_STRIPE_PORT) {
+    throw new SafetyGuardError(`STRIPE_API_PORT must be ${ALLOWED_STRIPE_PORT} (the loopback fake) when set`);
+  }
+  if (envValue(env, "STRIPE_API_PROTOCOL") !== "http") {
+    throw new SafetyGuardError("STRIPE_API_PROTOCOL must be \"http\" (the loopback fake) when a Stripe key is set");
+  }
+}
+
+/**
+ * Throws when ISELL_BASE_URL is set to anything but this machine: the iSell reader must never be pointed at the real iSell from
+ * a test server (a fake iSell on loopback is fine). Unset is fine (the reader worker is off in tests anyway).
+ */
+export function assertSafeIsellEnv(env: Record<string, string | undefined>): void {
+  const raw = envValue(env, "ISELL_BASE_URL");
+  if (raw === undefined || raw.trim() === "") return;
+  let host: string;
+  try {
+    host = new URL(raw).hostname;
+  } catch {
+    throw new SafetyGuardError("ISELL_BASE_URL is not a valid URL");
+  }
+  if (!["127.0.0.1", "localhost", "[::1]", "::1"].includes(host)) {
+    throw new SafetyGuardError("ISELL_BASE_URL must point at this machine (127.0.0.1 / localhost) in the server env");
+  }
+}
+
 /** The full check run by the launcher and the global setup. */
 export function assertSafeServerEnv(env: Record<string, string | undefined>): void {
   assertSafeDatabaseUrl(env.DATABASE_URL, "DATABASE_URL");
   assertSafeDatabaseUrl(env.NEON_DATABASE_URL, "NEON_DATABASE_URL");
   assertNoForbiddenEnv(env);
   assertConsoleEmail(env);
+  assertSafeStripeEnv(env);
+  assertSafeIsellEnv(env);
 }

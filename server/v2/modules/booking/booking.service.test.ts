@@ -1,4 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+vi.mock("../../config/database", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../config/database")>()),
+  // The booking save runs in one transaction; these unit tests have no database, so it just runs the work.
+  withDbTransaction: async <T,>(fn: () => Promise<T>): Promise<T> => fn(),
+  afterCommit: (fn: () => void) => fn(),
+}));
 vi.mock("../booking-checklist/booking-checklist-sync.service", () => ({
   bookingChecklistSync: { syncBooking: vi.fn().mockResolvedValue(0), syncClient: vi.fn().mockResolvedValue(0), syncMany: vi.fn().mockResolvedValue(0) },
   staffActor: vi.fn().mockResolvedValue({ type: "staff", id: "u1", name: "Staff" }),

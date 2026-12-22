@@ -1,5 +1,11 @@
 import { Router } from 'express';
 import { platformAdminController } from './platform-admin.controller';
+import { isellSettingsController } from '../isell-settings/isell-settings.controller';
+import { isellCredentialsController } from '../isell-settings/isell-credentials.controller';
+import { isellTestLoginLimiter } from '../isell-settings/isell-credentials.limiter';
+import { noResponseLog } from '../../middlewares/no-response-log';
+import { isellCredentialsValidator, isellModeValidator, isellOrgParamsValidator, isellPauseValidator, isellUpdateValidator } from '../isell-settings/isell-settings.validator';
+import isellPlatformRoutes from '../isell-platform/isell-platform.routes';
 import { isAuthenticated, requirePlatformAdmin } from '../../middlewares/auth';
 import { validate } from '../../middlewares/validation.middleware';
 import {
@@ -32,7 +38,14 @@ import {
   orgKnowledgeCreateSchema,
   orgKnowledgeUpdateSchema,
   orgKnowledgeEntryParamsSchema,
+  createPlanSchema,
+  updatePlanSchema,
+  planCodeParamSchema,
+  orgBillingModeSchema,
+  orgBillingCreditSchema,
 } from './platform-admin.validator';
+import { platformAdminPlansController } from './platform-admin-plans.controller';
+import { platformAdminBillingController } from './platform-admin-billing.controller';
 
 import { dealFinderAdminController } from '../deal-finder/deal-finder-admin.controller';
 import {
@@ -57,6 +70,39 @@ router.get(   '/organizations/:id',            requirePlatformAdmin, validate(or
 router.patch( '/organizations/:id/suspend',    requirePlatformAdmin, validate(suspendOrgSchema),              platformAdminController.suspend);
 router.patch( '/organizations/:id/activate',   requirePlatformAdmin, validate(activateOrgSchema),             platformAdminController.activate);
 router.patch( '/organizations/:id/plan',       requirePlatformAdmin, validate(changePlanSchema),              platformAdminController.changePlan);
+
+// Org billing panel: read, billing mode, resync from Stripe, grant account credit (each action is audited)
+router.get(   '/organizations/:id/billing',          requirePlatformAdmin, validate(orgIdParamSchema),        platformAdminBillingController.get);
+router.post(  '/organizations/:id/billing/mode',     requirePlatformAdmin, validate(orgBillingModeSchema),    platformAdminBillingController.setMode);
+router.post(  '/organizations/:id/billing/resync',   requirePlatformAdmin, validate(orgIdParamSchema),        platformAdminBillingController.resync);
+router.post(  '/organizations/:id/billing/credit',   requirePlatformAdmin, validate(orgBillingCreditSchema),  platformAdminBillingController.credit);
+
+// iSell booking check per agency: who reads iSell (off / own Grok Bot / Travana platform Grok Bot), the vault entry NAME
+// (never a password), connection state, pause / resume, daily cap. Each change is audited.
+router.get(   '/organizations/:id/isell',            requirePlatformAdmin, validate(isellOrgParamsValidator),   isellSettingsController.adminGet);
+router.put(   '/organizations/:id/isell/mode',       requirePlatformAdmin, validate(isellModeValidator),        isellSettingsController.adminSetMode);
+router.patch( '/organizations/:id/isell',            requirePlatformAdmin, validate(isellUpdateValidator),      isellSettingsController.adminUpdate);
+router.post(  '/organizations/:id/isell/connect',    requirePlatformAdmin, validate(isellOrgParamsValidator),   isellSettingsController.adminConnect);
+router.post(  '/organizations/:id/isell/pause',      requirePlatformAdmin, validate(isellPauseValidator),       isellSettingsController.adminPause);
+router.post(  '/organizations/:id/isell/resume',     requirePlatformAdmin, validate(isellOrgParamsValidator),   isellSettingsController.adminResume);
+// The agency's own iSell login (reader mode): write-only, replies carry no username or password and are never logged.
+router.get(   '/organizations/:id/isell/credentials',               requirePlatformAdmin, noResponseLog, validate(isellOrgParamsValidator),   isellCredentialsController.get);
+router.put(   '/organizations/:id/isell/credentials',               requirePlatformAdmin, noResponseLog, validate(isellCredentialsValidator), isellCredentialsController.save);
+router.delete('/organizations/:id/isell/credentials',               requirePlatformAdmin, noResponseLog, validate(isellOrgParamsValidator),   isellCredentialsController.remove);
+router.post(  '/organizations/:id/isell/test-login',                requirePlatformAdmin, noResponseLog, validate(isellOrgParamsValidator),   isellTestLoginLimiter, isellCredentialsController.testLogin);
+router.post(  '/organizations/:id/isell/confirm-trading-name',      requirePlatformAdmin, noResponseLog, validate(isellOrgParamsValidator),   isellCredentialsController.confirmTradingName);
+router.post(  '/organizations/:id/isell/reset-trading-name',        requirePlatformAdmin, noResponseLog, validate(isellOrgParamsValidator),   isellCredentialsController.resetTradingName);
+
+// The ONE platform Grok Bot: its token and its routine webhook
+router.use(   '/isell-platform', isellPlatformRoutes);
+
+// Plan catalogue: every plan (archived too); agencies read the public list from GET /plans
+router.get(   '/plans',                        requirePlatformAdmin,                                          platformAdminPlansController.list);
+router.post(  '/plans',                        requirePlatformAdmin, validate(createPlanSchema),              platformAdminPlansController.create);
+router.patch( '/plans/:code',                  requirePlatformAdmin, validate(updatePlanSchema),              platformAdminPlansController.update);
+router.post(  '/plans/:code/archive',          requirePlatformAdmin, validate(planCodeParamSchema),           platformAdminPlansController.archive);
+router.get(   '/plans-stripe-status',          requirePlatformAdmin,                                          platformAdminPlansController.stripeStatus);
+router.post(  '/plans/:code/sync-stripe',      requirePlatformAdmin, validate(planCodeParamSchema),           platformAdminPlansController.syncStripe);
 
 // Community posts (platform-wide scraper feed): list every status, hide / unhide
 router.get(   '/community-posts',              requirePlatformAdmin, validate(adminListCommunityPostsSchema),       communityPostController.adminList);

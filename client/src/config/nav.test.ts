@@ -154,6 +154,12 @@ describe("pages moved to the Super Admin", () => {
     expect(allPaths("org_admin")).toContain("/agency/audit");
   });
 
+  it("puts Travel data in the agency owner Settings group (read only) and the Super Admin menu (editable)", () => {
+    expect(allPaths("org_admin")).toContain("/agency/travel-data");
+    expect(allPaths("platform_admin")).toContain("/settings/travel-data");
+    expect(allPaths("agent")).not.toContain("/agency/travel-data");
+  });
+
   it("the Super Admin menu has the new order, then the Data Management group", () => {
     const platform = getNavForRole("platform_admin");
     expect(platform[0]?.items.filter(isNavItem).map((i) => i.path)).toEqual([
@@ -164,8 +170,11 @@ describe("pages moved to the Super Admin", () => {
       "/settings/client-duplicates",
       "/platform-admin/audit-log",
       "/platform-admin/supplier-scrapers",
+      "/settings/travel-data",
       "/platform-admin/catalogue-changes",
       "/platform-admin/community-posts",
+      "/platform-admin/plans",
+      "/platform-admin/grok-bot",
     ]);
     expect(platform[1]?.id).toBe("data-management");
     const all = allPaths("platform_admin");

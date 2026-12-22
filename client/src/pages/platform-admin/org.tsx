@@ -4,6 +4,7 @@ import {
   ArrowLeft,
   Bot,
   Building2,
+  CreditCard,
   Eye,
   Loader2,
   Pencil,
@@ -33,6 +34,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
 import { SuspendOrgDialog } from "@/features/platform-admin/components/platform-admin/suspend-org-dialog";
 import { ChangePlanDialog } from "@/features/platform-admin/components/platform-admin/change-plan-dialog";
+import { OrgBillingTab } from "@/features/platform-admin/components/platform-admin/org-billing-tab";
+import { OrgIsellTab } from "@/features/platform-admin/components/platform-admin/org-isell-tab";
 import { CreditsTab } from "@/features/platform-admin/components/platform-admin/credits-tab";
 import { UsageTab } from "@/features/platform-admin/components/platform-admin/usage-tab";
 import { RoleChipEditor } from "@/features/platform-admin/components/platform-admin/role-chip-editor";
@@ -171,6 +174,9 @@ export default function PlatformAdminOrgPage() {
           <TabsTrigger value="credits" data-testid="tab-credits">
             <MessageSquare className="mr-1 h-3.5 w-3.5" /> Credits
           </TabsTrigger>
+          <TabsTrigger value="billing" data-testid="tab-billing">
+            <CreditCard className="mr-1 h-3.5 w-3.5" /> Billing
+          </TabsTrigger>
           <TabsTrigger value="usage" data-testid="tab-usage">
             <Gauge className="mr-1 h-3.5 w-3.5" /> Usage
           </TabsTrigger>
@@ -179,6 +185,9 @@ export default function PlatformAdminOrgPage() {
           </TabsTrigger>
           <TabsTrigger value="integrations" data-testid="tab-integrations">
             <Plug className="mr-1 h-3.5 w-3.5" /> Integrations
+          </TabsTrigger>
+          <TabsTrigger value="isell" data-testid="tab-isell">
+            <Plug className="mr-1 h-3.5 w-3.5" /> iSell
           </TabsTrigger>
           <TabsTrigger value="ai-assistant" data-testid="tab-org-ai-assistant">
             <Bot className="mr-1 h-3.5 w-3.5" /> AI Assistant
@@ -193,6 +202,9 @@ export default function PlatformAdminOrgPage() {
         <TabsContent value="credits" className="mt-4">
           <CreditsTab orgId={org.id} orgName={org.name} />
         </TabsContent>
+        <TabsContent value="billing" className="mt-4">
+          <OrgBillingTab orgId={org.id} orgName={org.name} />
+        </TabsContent>
         <TabsContent value="usage" className="mt-4">
           <UsageTab orgId={org.id} orgName={org.name} />
         </TabsContent>
@@ -202,6 +214,9 @@ export default function PlatformAdminOrgPage() {
         <TabsContent value="integrations" className="mt-4">
           <SendSevenIntegrationCard orgId={org.id} />
           <OrgSocialAccountsCard orgId={org.id} />
+        </TabsContent>
+        <TabsContent value="isell" className="mt-4">
+          <OrgIsellTab orgId={org.id} orgName={org.name} />
         </TabsContent>
         <TabsContent value="ai-assistant" className="mt-4 space-y-8" data-testid="panel-org-ai-assistant">
           <section className="space-y-3">

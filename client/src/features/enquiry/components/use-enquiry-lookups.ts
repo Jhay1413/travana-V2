@@ -3,10 +3,10 @@ import {
   useAccommodationSearch,
   useAccommodationTypes,
   useAllDestinations,
-  useBoardBasis,
-  useCountries,
+  useBoardBasisWithSelected,
+  useCountriesWithSelected,
   useDestinations,
-  usePackageTypes,
+  usePackageTypesWithSelected,
   useResortSearch,
 } from "@/hooks/queries";
 import {
@@ -47,10 +47,11 @@ export function useEnquiryLookups(form: EnquiryForm) {
   const primaryDestination = form.destinations[0];
   const primaryResort = form.resorts[0];
 
-  const { data: packageTypes = [] } = usePackageTypes();
+  // Hidden package types, countries and boards already on this enquiry still show (the ids are passed along).
+  const { data: packageTypes = [] } = usePackageTypesWithSelected([form.holidayType]);
   const { data: accommodationTypes = [] } = useAccommodationTypes();
-  const { data: countries = [] } = useCountries();
-  const { data: boardBasisRows = [] } = useBoardBasis();
+  const { data: countries = [] } = useCountriesWithSelected(form.countries);
+  const { data: boardBasisRows = [] } = useBoardBasisWithSelected(form.boardBasis);
 
   const { data: singleCountryDestinations, isFetching: isSingleCountryDestFetching } = useDestinations(
     form.countries.length === 1 ? primaryCountry : undefined,

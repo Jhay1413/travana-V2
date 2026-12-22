@@ -59,7 +59,8 @@ test.describe("Departures lists: paging and server search", () => {
     // The counts describe all 30, not the 25 on screen.
     await expect(page.getByTestId("text-tickets-status")).toContainText("30 departures · 0 completed");
     await expect(page.getByTestId("segment-tickets-todo")).toContainText("To do 30");
-    await expect(page.getByTestId("tab-departures-tickets")).toContainText("30");
+    // (The tab strip is gone: Departures is the Tickets list only, so there is no tab to carry a count.)
+    await expect(page.getByTestId("tab-departures-tickets")).toHaveCount(0);
 
     await page.getByTestId("button-tickets-next").click();
     await expect(page.getByTestId("text-tickets-page")).toHaveText("Showing 26 to 30 of 30");
@@ -117,7 +118,6 @@ test.describe("Departures lists: paging and server search", () => {
     await expect(page.getByTestId("segment-tickets-todo")).toContainText("To do 29");
     await expect(page.getByTestId("segment-tickets-done")).toContainText("Completed 1");
     await expect(page.getByTestId("text-tickets-status")).toContainText("30 departures · 1 completed");
-    await expect(page.getByTestId("tab-departures-tickets")).toContainText("29");
 
     // Completed shows it.
     await page.getByTestId("segment-tickets-done").click();

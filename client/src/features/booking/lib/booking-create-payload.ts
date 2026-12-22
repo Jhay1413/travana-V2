@@ -3,6 +3,7 @@
 import { holidayKindFromName } from "@/features/quote/lib/quote-form-sections";
 import { scopePayloadForKind } from "@/features/quote/lib/holiday-kind-rules";
 import type { BookingFormValues } from "@/features/booking/types";
+import type { PendingCatalogueEntry } from "@shared/isell-import/isell-pending-catalogue.contract";
 import type { CreateTransactionData } from "@/features/quote/types";
 
 function buildDateTime(date: string, time: string): string | null {
@@ -97,7 +98,9 @@ export function buildBookingCreatePayload(
   values: BookingFormValues,
   clientId: string,
   userId: string,
-  packageTypesData: { id: string; name: string }[] | undefined
+  packageTypesData: { id: string; name: string }[] | undefined,
+  /** Hotels, resorts and room types added to the catalogue in the same save (the rows hold "new:..." ids). */
+  pendingCatalogue: PendingCatalogueEntry[] = [],
 ): CreateTransactionData {
   const packageTypeName =
     packageTypesData?.find((p) => p.id === values.packageType)?.name || values.packageType;
@@ -206,6 +209,6 @@ export function buildBookingCreatePayload(
     lead_source: values.leadSource || undefined,
     is_test: values.is_test === true,
     // Hotel Only / Flight Only drop what they do not show; every other type is returned as built.
-    booking: scopePayloadForKind(booking, values, holidayKindFromName(packageTypeName), { mode: "create", connectingLegs: false }),
+    booking: { ...scopePayloadForKind(booking, values, holidayKindFromName(packageTypeName), { mode: "create", connectingLegs: false }), ...(pendingCatalogue.length > 0 ? { pendingCatalogue } : {}) },
   };
 }

@@ -1,7 +1,9 @@
 import { and, desc, eq, gte, inArray, lt, sql, getTableColumns } from 'drizzle-orm';
 import { alias, type PgColumn, type PgTable, type PgUpdateSetSource } from 'drizzle-orm/pg-core';
 import { db } from '../../../config/database';
-import { catalogueChanges, organization, user } from '@shared/schema';
+import {
+  accommodation_board_basis, accommodation_room_type, catalogueChanges, destination_airport, organization, user,
+} from '@shared/schema';
 import { escapeLike } from '../../utils/escape-like';
 import type {
   CatalogueAction, CatalogueActor, CatalogueChangeFilters, CatalogueChangeListItem, CatalogueChangePage,
@@ -26,10 +28,30 @@ export interface NewCatalogueChange {
 }
 
 export const catalogueHistoryRepository = {
-  /** The whole row as the database holds it, or null when it does not exist. */
+  /**
+   * The whole row as the database holds it, or null when it does not exist. Destinations and hotels also carry
+   * their link id lists (airport_ids / board_basis_ids / room_type_ids, sorted) so that changing only the links
+   * still shows up as an edit in the change log.
+   */
   async findRow(entry: CatalogueEntry, id: string): Promise<CatalogueRow | null> {
     const rows = await db.select().from(entry.table).where(eq(column(entry, 'id'), id)).limit(1);
-    return (rows[0] as CatalogueRow | undefined) ?? null;
+    const row = (rows[0] as CatalogueRow | undefined) ?? null;
+    if (!row) return null;
+    const ids = async (table: PgTable, ownerCol: PgColumn, valueCol: PgColumn): Promise<string[]> => {
+      const links = await db.select({ v: valueCol }).from(table).where(eq(ownerCol, id));
+      return links.map((l) => String(l.v)).sort();
+    };
+    if (entry.slug === 'destinations') {
+      return { ...row, airport_ids: await ids(destination_airport, destination_airport.destination_id, destination_airport.airport_id) };
+    }
+    if (entry.slug === 'accommodation-list') {
+      const [board_basis_ids, room_type_ids] = await Promise.all([
+        ids(accommodation_board_basis, accommodation_board_basis.accommodation_id, accommodation_board_basis.board_basis_id),
+        ids(accommodation_room_type, accommodation_room_type.accommodation_id, accommodation_room_type.room_type_id),
+      ]);
+      return { ...row, board_basis_ids, room_type_ids };
+    }
+    return row;
   },
 
   async stampCreated(entry: CatalogueEntry, id: string, actor: CatalogueActor, now: Date): Promise<void> {

@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { planCodeSchema, createPlanBodySchema, updatePlanBodySchema } from '@shared/billing/plan.contract';
+import { platformBillingModeBodySchema, platformCreditBodySchema } from '@shared/billing/platform-admin-billing.contract';
 import { updateBotConfigValidator, enableBotValidator, setModeValidator } from '../bot-config/bot-config.validator';
 import { createKnowledgeValidator, updateKnowledgeValidator } from '../knowledge-base/knowledge-base.validator';
 
@@ -19,7 +21,8 @@ export const activateOrgSchema = z.object({
 export const changePlanSchema = z.object({
   params: z.object({ id: z.string().uuid() }),
   body:   z.object({
-    plan:      z.enum(['starter', 'growth', 'pro', 'enterprise']),
+    // Format only: the service checks the code exists in the plans table.
+    plan:      planCodeSchema,
     seatLimit: z.number().int().positive().optional(),
   }),
 });
@@ -223,6 +226,15 @@ export const orgKnowledgeUpdateSchema = z.object({
   params: z.object({ id: z.string().uuid(), entryId: z.string().uuid() }),
   body: updateKnowledgeValidator.shape.body,
 });
+
+// Plan catalogue (Super Admin)
+export const createPlanSchema = z.object({ body: createPlanBodySchema });
+export const updatePlanSchema = z.object({ params: z.object({ code: planCodeSchema }), body: updatePlanBodySchema });
+export const planCodeParamSchema = z.object({ params: z.object({ code: planCodeSchema }) });
+
+// Org billing panel (Super Admin): mode switch, resync, account credit
+export const orgBillingModeSchema = z.object({ params: z.object({ id: z.string().uuid() }), body: platformBillingModeBodySchema });
+export const orgBillingCreditSchema = z.object({ params: z.object({ id: z.string().uuid() }), body: platformCreditBodySchema });
 
 export const setSocialAccountsSchema = z.object({
   params: z.object({ id: z.string().uuid() }),

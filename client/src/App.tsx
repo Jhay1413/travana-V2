@@ -14,6 +14,8 @@ import { LOGIN_PATH, staffRouteFor } from "@/lib/staff-route";
 import { useAuthSync } from "@/hooks/use-auth-sync";
 import { useRole } from "@/hooks/use-role";
 import { BrandingApplier } from "@/components/branding-applier";
+// Deep import, not the billing barrel: the barrel re-exports the whole Billing page, which has its own lazy chunk.
+import { BillingLockGate } from "@/features/billing/components/billing-lock-gate";
 import { AppLayout } from "@/components/layout/app-layout";
 import { RoleRoute } from "@/components/role-route";
 import { ADMIN_MENU_ROLES, MenuModeProvider, useMenuMode } from "@/components/layout/menu-mode-context";
@@ -47,6 +49,8 @@ const PlatformAdminAuditPage = lazy(() => import("@/pages/platform-admin/audit")
 const PlatformAdminUsagePage = lazy(() => import("@/pages/platform-admin/usage"));
 const PlatformAdminSupplierScrapersPage = lazy(() => import("@/pages/platform-admin/supplier-scrapers"));
 const PlatformAdminCatalogueChangesPage = lazy(() => import("@/pages/platform-admin/catalogue-changes"));
+const PlatformAdminPlansPage = lazy(() => import("@/pages/platform-admin/plans"));
+const PlatformAdminGrokBotPage = lazy(() => import("@/pages/platform-admin/grok-bot"));
 const ReferralAgentDashboard = lazy(() => import("@/pages/referral-agent"));
 const PublicQuotePage = lazy(() => import("@/pages/public-quote"));
 const AgentOverviewPage = lazy(() => import("@/pages/agent-overview"));
@@ -54,6 +58,7 @@ const AgentStatsPage = lazy(() => import("@/pages/agent-stats"));
 const BranchOverviewPage = lazy(() => import("@/pages/branch-overview"));
 const OrganizationOverviewPage = lazy(() => import("@/pages/organization-overview"));
 const DailyBriefPage = lazy(() => import("@/pages/daily-brief"));
+const AgentBriefPage = lazy(() => import("@/pages/agent-brief"));
 const ClientsPage = lazy(() => import("@/pages/clients"));
 const ClientsListPage = lazy(() => import("@/pages/clients-list"));
 const ClientDuplicatesPage = lazy(() => import("@/pages/client-duplicates"));
@@ -64,6 +69,7 @@ const TicketDetailPage = lazy(() => import("@/pages/tickets/ticket"));
 const AdminImportPage = lazy(() => import("@/pages/admin-import"));
 const AdminLookupPage = lazy(() => import("@/pages/admin-lookup"));
 const SettingsLookupPage = lazy(() => import("@/pages/settings-lookup"));
+const SettingsTravelDataPage = lazy(() => import("@/pages/settings-travel-data"));
 const ToolsPage = lazy(() => import("@/pages/tools"));
 const ImageUpscalePage = lazy(() => import("@/pages/image-upscale"));
 const BookingsPage = lazy(() => import("@/pages/bookings"));
@@ -223,6 +229,7 @@ function AuthenticatedRouter() {
         <RoleRoute path="/branch-overview" allow={MANAGER_ROLES} component={BranchOverviewPage} />
         <RoleRoute path="/agency/overview" allow={ADMIN_ROLES} component={OrganizationOverviewPage} />
         <RoleRoute path="/agency/daily-brief" allow={ADMIN_ROLES} component={DailyBriefPage} />
+        <RoleRoute path="/agency/daily-brief/agents/:agentId" allow={ADMIN_ROLES} component={AgentBriefPage} />
         <RoleRoute path="/agents/:agentId" allow={MANAGER_ROLES} component={AgentStatsPage} />
         <RoleRoute path="/agents/:agentId/:tab" allow={MANAGER_ROLES} component={AgentStatsPage} />
 
@@ -230,6 +237,8 @@ function AuthenticatedRouter() {
         <RoleRoute path="/platform-admin/supplier-scrapers" allow={PLATFORM_ROLES} component={PlatformAdminSupplierScrapersPage} />
         <RoleRoute path="/platform-admin/catalogue-changes" allow={PLATFORM_ROLES} component={PlatformAdminCatalogueChangesPage} />
         <RoleRoute path="/platform-admin/community-posts" allow={PLATFORM_ROLES} component={PlatformAdminCommunityPostsPage} />
+        <RoleRoute path="/platform-admin/plans" allow={PLATFORM_ROLES} component={PlatformAdminPlansPage} />
+        <RoleRoute path="/platform-admin/grok-bot" allow={PLATFORM_ROLES} component={PlatformAdminGrokBotPage} />
         <RoleRoute path="/platform-admin/usage" allow={PLATFORM_ROLES} component={PlatformAdminUsagePage} />
         <RoleRoute path="/platform-admin/users" allow={PLATFORM_ROLES} component={PlatformAdminUsersPage} />
         <RoleRoute path="/platform-admin/organizations/:id" allow={PLATFORM_ROLES} component={PlatformAdminOrgPage} />
@@ -262,6 +271,8 @@ function AuthenticatedRouter() {
             with an old bookmark go to their own list. Social media managers and referral
             agents are still denied by the route guard. */}
         <RoleRoute path="/settings/tour-operators" allow={STAFF_ROLES} component={TourOperatorsCatalogueRoute} />
+        {/* The editable Travel data page (Super Admin). Agency owners read it at /agency/travel-data. Above the catch-all. */}
+        <RoleRoute path="/settings/travel-data" allow={PLATFORM_ROLES} component={SettingsTravelDataPage} />
         {/* Data Management is Super Admin only; agencies add entries from the forms. */}
         <RoleRoute path="/settings/:tableSlug" allow={PLATFORM_ROLES} component={SettingsLookupPage} />
         <RoleRoute path="/hr" allow={MANAGER_ROLES} component={HrPage} />
@@ -425,10 +436,10 @@ function StaffHostRouter() {
   if (route === "login") return <LoginPage />;
 
   return (
-    <>
+    <BillingLockGate>
       <BrandingApplier />
       <AuthenticatedRouter />
-    </>
+    </BillingLockGate>
   );
 }
 

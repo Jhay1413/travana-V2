@@ -24,6 +24,7 @@ import { SearchableSelect } from "@/components/ui/searchable-select";
 import { useCountries, useDestinations, useResorts } from "@/hooks/queries";
 import { useToast } from "@/hooks/use-toast";
 import axios from "@/api/client/axios-client";
+import { hiddenItemMessage } from "@/features/lookups/lib/hidden-item";
 import { AddDestinationModal } from "@/features/lookups/components/lookups/add-destination-modal";
 import { AddResortModal } from "@/features/lookups/components/lookups/add-resort-modal";
 
@@ -191,7 +192,14 @@ export function AddAccommodationModal({
       onSuccess(enriched);
       onOpenChange(false);
       form.reset({ country_id: initialCountryId, destination_id: initialDestinationId, resorts_id: initialResortId, name: "" });
-    } catch {
+    } catch (err) {
+      const hidden = hiddenItemMessage(err);
+      if (hidden) {
+        // Nothing was created: leave the field blank.
+        toast({ title: "Can't use this accommodation", description: hidden, variant: "destructive" });
+        onOpenChange(false);
+        return;
+      }
       toast({ title: "Failed to create accommodation", variant: "destructive" });
     } finally {
       setIsSubmitting(false);

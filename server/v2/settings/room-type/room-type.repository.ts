@@ -1,8 +1,8 @@
-import { db } from '../../../config/database';
-import { room_type } from '@shared/schema';
+import { db } from '../../config/database';
+import { room_type, type InsertRoomType } from '@shared/schema';
 import { sql, ilike, eq, asc } from 'drizzle-orm';
 
-function parsePagination(query: Record<string, any>) {
+function parsePagination(query: Record<string, unknown>) {
   const page = Math.max(1, parseInt(query.page as string) || 1);
   const limit = Math.min(100, Math.max(1, parseInt(query.limit as string) || 25));
   const search = ((query.search as string) || '').trim();
@@ -11,7 +11,7 @@ function parsePagination(query: Record<string, any>) {
 }
 
 export const roomTypeSettingsRepository = {
-  async findAll(query: Record<string, any>) {
+  async findAll(query: Record<string, unknown>) {
     const { page, limit, search, offset } = parsePagination(query);
     const where = search ? ilike(room_type.name, `%${search}%`) : undefined;
     const [{ count }] = await db.select({ count: sql<number>`count(*)` }).from(room_type).where(where);
@@ -24,15 +24,14 @@ export const roomTypeSettingsRepository = {
     return row || null;
   },
 
-  async create(data: any) {
-    const { id: _id, ...rest } = data;
-    const [row] = await db.insert(room_type).values(rest).returning();
+  async create(data: InsertRoomType) {
+    const [row] = await db.insert(room_type).values(data).returning();
     return row;
   },
 
-  async update(id: string, data: any) {
-    const { id: _id, ...rest } = data;
-    const [row] = await db.update(room_type).set(rest).where(eq(room_type.id, id)).returning();
+  async update(id: string, data: Partial<InsertRoomType>) {
+    if (Object.keys(data).length === 0) return roomTypeSettingsRepository.findById(id);
+    const [row] = await db.update(room_type).set(data).where(eq(room_type.id, id)).returning();
     return row || null;
   },
 

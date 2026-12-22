@@ -19,8 +19,7 @@ import {
 } from "@/components/ui/select";
 import { useChangeOrgPlan } from "@/hooks/mutations";
 import type { ChangePlanPayload } from "@/features/platform-admin/api/platform-admin.api";
-
-const PLAN_OPTIONS: ChangePlanPayload["plan"][] = ["starter", "growth", "pro", "enterprise"];
+import { useAdminPlans } from "@/features/platform-admin/api/use-platform-admin-plans";
 
 interface Props {
   orgId:           string | null;
@@ -32,23 +31,27 @@ interface Props {
 }
 
 export function ChangePlanDialog({ orgId, orgName, currentPlan, currentSeatLimit, open, onOpenChange }: Props) {
-  const [plan, setPlan]           = useState<ChangePlanPayload["plan"]>("starter");
+  const [plan, setPlan]           = useState<string>("");
   const [seatLimit, setSeatLimit] = useState<string>("");
   const [error, setError]         = useState<string | null>(null);
   const changePlan = useChangeOrgPlan();
+  const { data: catalogue } = useAdminPlans();
+  // Active plans can be assigned; the org's current plan stays listed even when archived so it can be shown.
+  const options = (catalogue ?? []).filter((p) => p.isActive || p.code === currentPlan);
 
   useEffect(() => {
     if (!open) return;
-    const initial = PLAN_OPTIONS.includes(currentPlan as ChangePlanPayload["plan"])
-      ? (currentPlan as ChangePlanPayload["plan"])
-      : "starter";
-    setPlan(initial);
+    setPlan(currentPlan ?? "");
     setSeatLimit(currentSeatLimit != null ? String(currentSeatLimit) : "");
     setError(null);
   }, [open, currentPlan, currentSeatLimit]);
 
   const handleSave = async () => {
     if (!orgId) return;
+    if (!plan) {
+      setError("Choose a plan.");
+      return;
+    }
     const payload: ChangePlanPayload = { plan };
     if (seatLimit.trim() !== "") {
       const n = Number(seatLimit);
@@ -80,13 +83,13 @@ export function ChangePlanDialog({ orgId, orgName, currentPlan, currentSeatLimit
         <div className="space-y-4">
           <div className="space-y-2">
             <label className="text-sm font-medium">Plan</label>
-            <Select value={plan} onValueChange={(v) => setPlan(v as ChangePlanPayload["plan"])}>
+            <Select value={plan} onValueChange={setPlan}>
               <SelectTrigger data-testid="select-plan">
-                <SelectValue />
+                <SelectValue placeholder="Choose a plan" />
               </SelectTrigger>
               <SelectContent>
-                {PLAN_OPTIONS.map((p) => (
-                  <SelectItem key={p} value={p}>{p}</SelectItem>
+                {options.map((p) => (
+                  <SelectItem key={p.code} value={p.code}>{p.code}</SelectItem>
                 ))}
               </SelectContent>
             </Select>

@@ -1,5 +1,5 @@
 import { Link } from "wouter";
-import { balanceDrawerHref, bookingPaymentsStatus, formatPence, paymentTitle, paymentWhen, useBookingPayments } from "@/features/balances";
+import { balanceDrawerHref, bookingPaymentsStatus, formatPence, isellBadge, paymentTitle, paymentWhen, useBookingPayments } from "@/features/balances";
 import { useRole } from "@/hooks/use-role";
 import { londonDayKey } from "@/lib/london-day";
 
@@ -38,7 +38,14 @@ export function BookingPaymentsCard({ bookingId }: { bookingId: string }) {
           {data.payments.map((p) => (
             <li key={p.id} className="flex items-center gap-2.5 border-t border-[#F1F4F8] py-2" data-testid={`row-booking-payment-${p.id}`}>
               <div className="flex-1">
-                <div className="font-semibold">{paymentTitle(p)}</div>
+                <div className="font-semibold">
+                  {paymentTitle(p)}
+                  {isellBadge(p) ? (
+                    <span className="ml-1.5 rounded-full bg-[#EEF2FF] px-2 py-0.5 text-[10px] font-semibold text-[#3730A3]" data-testid={`badge-from-isell-${p.id}`}>
+                      {isellBadge(p)}
+                    </span>
+                  ) : null}
+                </div>
                 <div className="text-[11px] text-social-muted">{paymentWhen(p, today)}</div>
               </div>
               <b className="text-[#047857]">{formatPence(p.amountPence)}</b>

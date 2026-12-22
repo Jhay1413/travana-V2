@@ -61,10 +61,63 @@ export const ORGANIZATION_OVERVIEW_ENDPOINTS = {
   teamActivity: `${API_V2}/organization-overview/team-activity`,
 } as const;
 
+/** iSell booking check (Grok Bot): the owner's tokens and Grok routine (Integrations page) and a booking's checks (booking page). */
+export const ISELL_CHECK_ENDPOINTS = {
+  tokens: `${API_V2}/integration-tokens`,
+  token: (id: string) => `${API_V2}/integration-tokens/${encodeURIComponent(id)}`,
+  routine: `${API_V2}/grok-routine`,
+  routineTest: `${API_V2}/grok-routine/test`,
+  /** How iSell is read for the agency (owner, read only). */
+  settings: `${API_V2}/isell-settings`,
+  /** The agency's own iSell login (owner, write-only): GET state, PUT save, DELETE remove. */
+  credentials: `${API_V2}/isell-settings/credentials`,
+  /** Test login (POST): logs in to iSell with the saved login and reads nothing else. */
+  testLogin: `${API_V2}/isell-settings/test-login`,
+  bookingChecks: (bookingId: string) => `${API_V2}/bookings/${encodeURIComponent(bookingId)}/isell-checks`,
+  /** "Check iSell now" (POST). */
+  bookingCheckRequest: (bookingId: string) => `${API_V2}/bookings/${encodeURIComponent(bookingId)}/isell-checks/request`,
+} as const;
+
+/** "Fill from iSell" in the booking form: read one HAY from iSell (POST, read only) and whether the button may be offered (GET). */
+export const ISELL_IMPORT_ENDPOINTS = {
+  preview: `${API_V2}/isell-imports/preview`,
+  availability: `${API_V2}/isell-imports/availability`,
+  /** Remembered iSell operators: GET list, POST remember. */
+  operatorAliases: `${API_V2}/isell-imports/operator-aliases`,
+  operatorAlias: (id: string) => `${API_V2}/isell-imports/operator-aliases/${encodeURIComponent(id)}`,
+} as const;
+
+/**
+ * Super Admin: how iSell is read for one agency (mode, vault label NAME, connect, pause, resume) and the platform Grok Bot's
+ * own token and routine. No endpoint anywhere accepts an iSell password.
+ */
+export const ADMIN_ISELL_ENDPOINTS = {
+  org: (orgId: string) => `${API_V2}/platform-admin/organizations/${encodeURIComponent(orgId)}/isell`,
+  mode: (orgId: string) => `${API_V2}/platform-admin/organizations/${encodeURIComponent(orgId)}/isell/mode`,
+  connect: (orgId: string) => `${API_V2}/platform-admin/organizations/${encodeURIComponent(orgId)}/isell/connect`,
+  pause: (orgId: string) => `${API_V2}/platform-admin/organizations/${encodeURIComponent(orgId)}/isell/pause`,
+  resume: (orgId: string) => `${API_V2}/platform-admin/organizations/${encodeURIComponent(orgId)}/isell/resume`,
+  /** The agency's iSell login (write-only): GET state, PUT save, DELETE remove. */
+  credentials: (orgId: string) => `${API_V2}/platform-admin/organizations/${encodeURIComponent(orgId)}/isell/credentials`,
+  testLogin: (orgId: string) => `${API_V2}/platform-admin/organizations/${encodeURIComponent(orgId)}/isell/test-login`,
+  confirmTradingName: (orgId: string) => `${API_V2}/platform-admin/organizations/${encodeURIComponent(orgId)}/isell/confirm-trading-name`,
+  resetTradingName: (orgId: string) => `${API_V2}/platform-admin/organizations/${encodeURIComponent(orgId)}/isell/reset-trading-name`,
+  tokens: `${API_V2}/platform-admin/isell-platform/tokens`,
+  token: (id: string) => `${API_V2}/platform-admin/isell-platform/tokens/${encodeURIComponent(id)}`,
+  routine: `${API_V2}/platform-admin/isell-platform/routine`,
+  routineTest: `${API_V2}/platform-admin/isell-platform/routine/test`,
+} as const;
+
 /** Daily Brief: one payload per day and scope, plus the shared morning-meeting ticks. */
 export const DAILY_BRIEF_ENDPOINTS = {
   brief: `${API_V2}/daily-brief`,
   meetingTick: (pointKey: string) => `${API_V2}/daily-brief/meeting/${encodeURIComponent(pointKey)}`,
+} as const;
+
+/** Agent brief: one agent's day in depth, plus the running 1-to-1 note (admins only). */
+export const AGENT_BRIEF_ENDPOINTS = {
+  brief: (userId: string) => `${API_V2}/agent-brief/${encodeURIComponent(userId)}`,
+  notes: (userId: string) => `${API_V2}/agent-brief/${encodeURIComponent(userId)}/notes`,
 } as const;
 
 /** Teams & Roles: who was active, who is off today, shop cover and the change log. */
@@ -122,6 +175,22 @@ export const BALANCES_ENDPOINTS = {
   legacyPaid: (bookingId: string) => `${BALANCES_BASE}/${encodeURIComponent(bookingId)}/legacy-paid`,
   /** Read-only payments for the booking page (any staff who can read the booking). */
   bookingPayments: (bookingId: string) => `${BALANCES_BASE}/bookings/${encodeURIComponent(bookingId)}/payments`,
+} as const;
+
+/** Travel data page: reads under /travel-data, edits on the existing settings modules (Super Admin). */
+const TRAVEL_DATA_BASE = `${API_V2}/travel-data`;
+export const TRAVEL_DATA_ENDPOINTS = {
+  overview: `${TRAVEL_DATA_BASE}/overview`,
+  places: `${TRAVEL_DATA_BASE}/places`,
+  resortHotels: (resortId: string) => `${TRAVEL_DATA_BASE}/resorts/${encodeURIComponent(resortId)}/hotels`,
+  hotels: `${TRAVEL_DATA_BASE}/hotels`,
+  search: `${TRAVEL_DATA_BASE}/search`,
+  types: (kind: string) => `${TRAVEL_DATA_BASE}/types/${encodeURIComponent(kind)}`,
+  usage: (level: string, id: string) => `${TRAVEL_DATA_BASE}/usage/${encodeURIComponent(level)}/${encodeURIComponent(id)}`,
+  exportCsv: `${TRAVEL_DATA_BASE}/export.csv`,
+  importCsv: `${TRAVEL_DATA_BASE}/import`,
+  /** Writes: /api/v2/settings/<entity> (POST), /<entity>/:id (PATCH, DELETE). */
+  entity: (entity: string, id?: string) => `${API_V2}/settings/${entity}${id ? `/${encodeURIComponent(id)}` : ""}`,
 } as const;
 
 export const TOUR_OPERATOR_ENDPOINTS = {
@@ -316,8 +385,54 @@ export const CATALOGUE_CHANGES_ENDPOINTS = {
   stamps: `${API_V2}/settings/changes/stamps`,
 } as const;
 
+/** Plans: agencies read the public list; the Super Admin manages the whole catalogue (archived plans included). */
+export const PLAN_ENDPOINTS = {
+  publicList: `${API_V2}/plans`,
+  adminList: `${API_V2}/platform-admin/plans`,
+  adminDetail: (code: string) => `${API_V2}/platform-admin/plans/${encodeURIComponent(code)}`,
+  adminArchive: (code: string) => `${API_V2}/platform-admin/plans/${encodeURIComponent(code)}/archive`,
+  adminStripeStatus: `${API_V2}/platform-admin/plans-stripe-status`,
+  adminSyncStripe: (code: string) => `${API_V2}/platform-admin/plans/${encodeURIComponent(code)}/sync-stripe`,
+} as const;
+
+/** The Super Admin's billing panel for one agency: status and ids, billing mode, resync from Stripe, account credit. */
+export const ADMIN_ORG_BILLING_ENDPOINTS = {
+  detail: (orgId: string) => `${API_V2}/platform-admin/organizations/${encodeURIComponent(orgId)}/billing`,
+  mode: (orgId: string) => `${API_V2}/platform-admin/organizations/${encodeURIComponent(orgId)}/billing/mode`,
+  resync: (orgId: string) => `${API_V2}/platform-admin/organizations/${encodeURIComponent(orgId)}/billing/resync`,
+  credit: (orgId: string) => `${API_V2}/platform-admin/organizations/${encodeURIComponent(orgId)}/billing/credit`,
+} as const;
+
 /** Audit log: what people did in an agency (agency owner: own agency; Super Admin: every agency, optional orgId filter). */
 export const ACTIVITY_LOG_ENDPOINTS = {
   list: `${API_V2}/activity-log`,
   options: `${API_V2}/activity-log/options`,
+} as const;
+
+/** Agency Billing page (owner only): plan, usage, invoices, and the self-serve changes (POST/PATCH/DELETE). */
+export const BILLING_ENDPOINTS = {
+  overview: `${API_V2}/billing/overview`,
+  /** Database-only status line (no Stripe call): the app-wide past-due banner and the lock screen's recovery check. */
+  status: `${API_V2}/billing/status`,
+  usage: `${API_V2}/billing/usage`,
+  plans: `${API_V2}/billing/plans`,
+  invoices: `${API_V2}/billing/invoices`,
+  upcomingInvoice: `${API_V2}/billing/invoices/upcoming`,
+  invoiceArchive: `${API_V2}/billing/invoices/archive`,
+  invoice: (id: string) => `${API_V2}/billing/invoices/${encodeURIComponent(id)}`,
+  invoicePdf: (id: string) => `${API_V2}/billing/invoices/${encodeURIComponent(id)}/pdf`,
+  invoiceEmail: (id: string) => `${API_V2}/billing/invoices/${encodeURIComponent(id)}/email`,
+  paymentMethods: `${API_V2}/billing/payment-methods`,
+  paymentMethodSetup: `${API_V2}/billing/payment-methods/setup`,
+  paymentMethodDefault: (id: string) => `${API_V2}/billing/payment-methods/${encodeURIComponent(id)}/default`,
+  checkout: `${API_V2}/billing/checkout`,
+  planPreview: `${API_V2}/billing/plan/preview`,
+  plan: `${API_V2}/billing/plan`,
+  planPending: `${API_V2}/billing/plan/pending`,
+  details: `${API_V2}/billing/details`,
+  promo: `${API_V2}/billing/promo`,
+  pause: `${API_V2}/billing/pause`,
+  resume: `${API_V2}/billing/resume`,
+  cancel: `${API_V2}/billing/cancel`,
+  cancelUndo: `${API_V2}/billing/cancel/undo`,
 } as const;

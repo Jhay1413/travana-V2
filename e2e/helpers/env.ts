@@ -35,6 +35,11 @@ export const PORTAL_ORIGIN = `http://${PORTAL_HOSTNAME}:${E2E_PORT}`;
 export const FAKE_PROVIDERS_PORT = 5056;
 export const FAKE_PROVIDERS_URL = `http://127.0.0.1:${FAKE_PROVIDERS_PORT}`;
 
+/** Stripe in the test server: a made-up key and secrets, with the SDK pointed at the loopback fake (helpers/fake-providers.ts). */
+export const E2E_STRIPE_SECRET_KEY = "sk_test_e2e_not_a_real_key";
+export const E2E_STRIPE_WEBHOOK_SECRET = "whsec_e2e_not_a_real_secret";
+export const E2E_STRIPE_VAT_TAX_RATE_ID = "txr_e2e_vat20";
+
 /**
  * Only these variables are copied from the parent environment into the server
  * (compared case-insensitively; Windows spells it "Path"). Nothing else leaks in.
@@ -93,6 +98,13 @@ export function buildServerEnv(parent: Record<string, string | undefined> = proc
     EMAIL_PROVIDER: "console",
     // Community Posts ingest: the scraper's signing secret (a made-up value; helpers/community.ts signs with the same one).
     COMMUNITY_INGEST_SECRET: E2E_COMMUNITY_INGEST_SECRET,
+    // Stripe: fake key, and every SDK call goes to the loopback fake (the safety guard refuses anything else).
+    STRIPE_SECRET_KEY: E2E_STRIPE_SECRET_KEY,
+    STRIPE_WEBHOOK_SECRET: E2E_STRIPE_WEBHOOK_SECRET,
+    STRIPE_VAT_TAX_RATE_ID: E2E_STRIPE_VAT_TAX_RATE_ID,
+    STRIPE_API_HOST: "127.0.0.1",
+    STRIPE_API_PORT: String(FAKE_PROVIDERS_PORT),
+    STRIPE_API_PROTOCOL: "http",
     E2E_OUTBOUND_LOG: OUTBOUND_LOG,
     E2E_OUTBOUND_CANARY: CANARY_FILE,
     // The two-host run only: the portal and public quote page live on their own host name (same server, same port).

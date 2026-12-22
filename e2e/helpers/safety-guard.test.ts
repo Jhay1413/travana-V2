@@ -5,7 +5,7 @@ import {
   FAKE_CONNEXA_PASSWORD,
   FORBIDDEN_ENV_NAMES,
   SafetyGuardError,
-  assertNoForbiddenEnv,
+  assertNoForbiddenEnv, assertSafeIsellEnv,
   assertSafeDatabaseUrl,
   assertSafeServerEnv,
   assertTestDatabaseName,
@@ -79,6 +79,26 @@ describe("assertNoForbiddenEnv", () => {
 
   it("lists every offender", () => {
     expect(() => assertNoForbiddenEnv({ FAL_KEY: "1", CONNEXA_EMAIL: "2" })).toThrow(/CONNEXA_EMAIL, FAL_KEY/);
+  });
+});
+
+describe("assertSafeIsellEnv", () => {
+  it("allows no ISELL_BASE_URL and loopback ones", () => {
+    expect(() => assertSafeIsellEnv({})).not.toThrow();
+    expect(() => assertSafeIsellEnv({ ISELL_BASE_URL: "http://127.0.0.1:5057" })).not.toThrow();
+    expect(() => assertSafeIsellEnv({ ISELL_BASE_URL: "http://localhost:5057" })).not.toThrow();
+  });
+
+  it("refuses the real iSell, any other host, and junk", () => {
+    expect(() => assertSafeIsellEnv({ ISELL_BASE_URL: "https://hay.isell.traveltek.net" })).toThrow(SafetyGuardError);
+    expect(() => assertSafeIsellEnv({ isell_base_url: "https://evil.example" })).toThrow(SafetyGuardError);
+    expect(() => assertSafeIsellEnv({ ISELL_BASE_URL: "not a url" })).toThrow(SafetyGuardError);
+  });
+
+  it("is part of the full server check, and ISELL_READER_ENABLED is forbidden", () => {
+    const good = { DATABASE_URL: TEST_DATABASE_URL, NEON_DATABASE_URL: TEST_DATABASE_URL, EMAIL_PROVIDER: "console" };
+    expect(() => assertSafeServerEnv({ ...good, ISELL_BASE_URL: "https://hay.isell.traveltek.net" })).toThrow(/ISELL_BASE_URL/);
+    expect(() => assertSafeServerEnv({ ...good, ISELL_READER_ENABLED: "true" })).toThrow(/ISELL_READER_ENABLED/);
   });
 });
 
@@ -179,6 +199,7 @@ describe("the fake SMS login (loopback provider only)", () => {
   it("does not loosen any other credential", () => {
     expect(() => assertNoForbiddenEnv({ ...fake, CONVERSATIONS_API_TOKEN: "t" })).toThrow(/CONVERSATIONS_API_TOKEN/);
     expect(() => assertNoForbiddenEnv({ ...fake, SMS_DEPARTURE_SWEEP_ENABLED: "true" })).toThrow(/SMS_DEPARTURE_SWEEP_ENABLED/);
+    expect(() => assertNoForbiddenEnv({ ...fake, BILLING_RECONCILE_CRON_ENABLED: "true" })).toThrow(/BILLING_RECONCILE_CRON_ENABLED/);
   });
 
   it("is exactly what the test server gets, and the server env still passes the guard", () => {
@@ -189,6 +210,7 @@ describe("the fake SMS login (loopback provider only)", () => {
     expect(() => assertSafeServerEnv(env)).not.toThrow();
     // The sweep flag and the SendSeven tokens stay out.
     expect(env.SMS_DEPARTURE_SWEEP_ENABLED).toBeUndefined();
+    expect(env.BILLING_RECONCILE_CRON_ENABLED).toBeUndefined();
     expect(env.CONVERSATIONS_API_TOKEN).toBeUndefined();
   });
 });

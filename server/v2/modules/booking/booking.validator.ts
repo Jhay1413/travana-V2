@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { flightBody, accommodationBody, starRatingSchema } from "../quote/quote-child.validator";
 import { HAYS_REF_MESSAGE, isValidHaysRef } from "@shared/booking-refs";
+import { pendingCatalogueSchema } from "../isell-catalogue/isell-catalogue.validator";
 
 export const addImagesValidator = z.object({
   body: z.object({
@@ -39,6 +40,8 @@ export const updateBookingValidator = z.object({
       outboundFlight: sectionRow,
       inboundFlight: sectionRow,
       primaryAccommodation: z.object({ star_rating: starRatingSchema }).passthrough().nullable().optional(),
+      // Hotels and resorts added from iSell when the booking is saved (checked again by the service).
+      pendingCatalogue: pendingCatalogueSchema.optional(),
     })
     .passthrough(),
 });

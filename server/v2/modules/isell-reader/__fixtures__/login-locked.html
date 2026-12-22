@@ -1,0 +1,33 @@
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN" "http://www.w3.org/TR/html4/loose.dtd"><html><head>
+<title>Travelshop Extranet Login</title>
+<meta name="robots" content="noindex">
+</head>
+<body>
+<form method="POST" action="https://hay.isell.traveltek.net/extranet/login.pl">
+<div class="loginform">
+<div align="center" class="margins">
+    <table border="0" width="240" cellspacing="0" cellpadding="2">
+<tbody><tr>
+	<td align="center"><a href="/connect/sso/login?provider=TEST1" class="awesomeformbutton">Log in with Primary Account</a></td>
+</tr>
+<tr id="isellusername" style="display:none;">
+        <td align="left">Username<br><input type="text" name="username" size="20" maxlength="200"></td>
+      </tr>
+      <tr id="isellpassword" style="display:none;">
+        <td align="left">Password<br><input type="password" name="password" size="20" maxlength="50"></td>
+      </tr>
+      <tr id="iselllogin" style="display:none;">
+        <td align="center"><input type="submit" value="Login" name="submit" class="awesomeformbutton"></td>
+      </tr>
+
+    </tbody></table>
+<p align="center" style="font-size: 11px; font-family: verdana, helvetica, arial, sans-serif; color: red">Your account has been locked after too many failed attempts. Please contact your administrator.</p>
+</div>
+  <input type="hidden" name="action" value="login">
+  <input type="hidden" name="clientcode" value="TESTCODE">
+  <input type="hidden" name="timezone" value="">
+  <input type="hidden" name="dateformat" value="">
+</div>
+</form>
+<div class="loginform" style="margin-top:10px"><div style="padding: 10px; text-align:center; color: red;">If you are having login problems, remember that <b>all usernames and passwords are  case-sensitive</b>.<a style="font-size: 12px;" id="enable-isell-auth" href="#">iSell Username/Password Login</a></div></div>
+</body></html>

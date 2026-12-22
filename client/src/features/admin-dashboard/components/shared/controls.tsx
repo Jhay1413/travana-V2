@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { Link } from "wouter";
 import { cn } from "@/lib/utils";
 import type { MemberTag } from "../../lib/team-sales-model";
 
@@ -101,10 +102,16 @@ export function ChipGroup<T extends string>({
 }
 
 /** Member name with the shop / Homeworker tag pill. */
-export function MemberName({ name, tag }: { name: string; tag: MemberTag | null }) {
+export function MemberName({ name, tag, href }: { name: string; tag: MemberTag | null; href?: string }) {
   return (
     <>
-      <b className="font-semibold">{name}</b>
+      {href ? (
+        <Link href={href} className="font-semibold text-inherit hover:underline">
+          {name}
+        </Link>
+      ) : (
+        <b className="font-semibold">{name}</b>
+      )}
       {tag && (
         <span
           className={cn(

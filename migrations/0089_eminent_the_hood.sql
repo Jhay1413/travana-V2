@@ -1,0 +1,1 @@
+ALTER TABLE "booking_isell_checks" ALTER COLUMN "payment_due_date" DROP NOT NULL;

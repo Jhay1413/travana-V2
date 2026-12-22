@@ -30,7 +30,7 @@ import {
 } from "./daily-brief.types";
 
 /** A `timestamp without time zone` column read as text ("2026-12-10 09:00:00"): the instant it holds, as UTC. */
-function parseUtcTimestamp(value: string): Date {
+export function parseUtcTimestamp(value: string): Date {
   const iso = value.includes("T") ? value : value.replace(" ", "T");
   return new Date(/[zZ]|[+-]\d{2}(:?\d{2})?$/.test(iso) ? iso : `${iso}Z`);
 }

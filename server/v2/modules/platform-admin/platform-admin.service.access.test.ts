@@ -16,6 +16,7 @@ vi.mock("../branch-member/branch-member.repository", () => ({ branchMemberReposi
 vi.mock("../user/user-access.service", () => ({ userAccessService: { revokeAccess: vi.fn() } }));
 vi.mock("../organization/organization-seat.service", () => ({ organizationSeatService: { assertSeatAvailable: vi.fn() } }));
 vi.mock("../plan/plan.repository", () => ({ planRepository: { findByCode: vi.fn() } }));
+vi.mock("./platform-admin-billing.service", () => ({ platformAdminBillingService: { assertPlanChangeAllowed: vi.fn() } }));
 
 import { platformAdminService } from "./platform-admin.service";
 import { platformAdminRepository } from "./platform-admin.repository";
@@ -25,6 +26,7 @@ import { userOrgRolesRepository } from "../user-org-roles/user-org-roles.reposit
 import { userAccessService } from "../user/user-access.service";
 import { organizationSeatService } from "../organization/organization-seat.service";
 import { planRepository } from "../plan/plan.repository";
+import { platformAdminBillingService } from "./platform-admin-billing.service";
 
 const ACTOR = { userId: "pa1", ipAddress: null, userAgent: null };
 
@@ -61,21 +63,42 @@ describe("platformAdminService.changePlan", () => {
   });
 
   it("sets seatLimit from the plan when none is given", async () => {
-    vi.mocked(planRepository.findByCode).mockResolvedValue({ code: "growth", seatLimit: 30 } as never);
+    vi.mocked(planRepository.findByCode).mockResolvedValue({ code: "growth", seatLimit: 30, isActive: true } as never);
     await platformAdminService.changePlan("o1", "growth", undefined, ACTOR);
     expect(platformAdminRepository.updatePlan).toHaveBeenCalledWith("o1", "growth", 30);
   });
 
   it("uses null (unlimited) when the plan has no cap", async () => {
-    vi.mocked(planRepository.findByCode).mockResolvedValue({ code: "enterprise", seatLimit: null } as never);
+    vi.mocked(planRepository.findByCode).mockResolvedValue({ code: "enterprise", seatLimit: null, isActive: true } as never);
     await platformAdminService.changePlan("o1", "enterprise", undefined, ACTOR);
     expect(platformAdminRepository.updatePlan).toHaveBeenCalledWith("o1", "enterprise", null);
   });
 
   it("keeps an explicit seatLimit", async () => {
+    vi.mocked(planRepository.findByCode).mockResolvedValue({ code: "growth", seatLimit: 30, isActive: true } as never);
     await platformAdminService.changePlan("o1", "growth", 99, ACTOR);
-    expect(planRepository.findByCode).not.toHaveBeenCalled();
     expect(platformAdminRepository.updatePlan).toHaveBeenCalledWith("o1", "growth", 99);
+  });
+
+  it("rejects a plan code that is not in the plans table (400) without changing the org", async () => {
+    vi.mocked(planRepository.findByCode).mockResolvedValue(null as never);
+    await expect(platformAdminService.changePlan("o1", "ultra", undefined, ACTOR)).rejects.toMatchObject({ statusCode: 400 });
+    expect(platformAdminRepository.updatePlan).not.toHaveBeenCalled();
+  });
+
+  it("is refused, before anything is written, when the plan is managed in Stripe", async () => {
+    vi.mocked(platformAdminBillingService.assertPlanChangeAllowed).mockRejectedValueOnce(Object.assign(new Error("managed in Stripe"), { statusCode: 409 }));
+    vi.mocked(planRepository.findByCode).mockResolvedValue({ code: "growth", seatLimit: 30, isActive: true } as never);
+    await expect(platformAdminService.changePlan("o1", "growth", undefined, ACTOR)).rejects.toMatchObject({ statusCode: 409 });
+    expect(platformAdminBillingService.assertPlanChangeAllowed).toHaveBeenCalledWith("o1");
+    expect(platformAdminRepository.updatePlan).not.toHaveBeenCalled();
+    expect(platformAdminAuditRepository.create).not.toHaveBeenCalled();
+  });
+
+  it("rejects an archived plan (422)", async () => {
+    vi.mocked(planRepository.findByCode).mockResolvedValue({ code: "old", seatLimit: 5, isActive: false } as never);
+    await expect(platformAdminService.changePlan("o1", "old", undefined, ACTOR)).rejects.toMatchObject({ statusCode: 422 });
+    expect(platformAdminRepository.updatePlan).not.toHaveBeenCalled();
   });
 });
 

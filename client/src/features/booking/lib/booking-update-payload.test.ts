@@ -153,3 +153,11 @@ describe("buildBookingUpdatePayload", () => {
     expect(p.transfer_type).toBe("Private Transfer");
   });
 });
+
+describe("pending catalogue on update", () => {
+  const entries = [{ token: "t1", kind: "roomType" as const, name: "Double" }];
+  it("carries the proposals, and none when nothing is proposed", () => {
+    expect(buildBookingUpdatePayload(fixture(), types, undefined, entries)).toMatchObject({ pendingCatalogue: entries });
+    expect("pendingCatalogue" in buildBookingUpdatePayload(fixture(), types)).toBe(false);
+  });
+});

@@ -3,6 +3,7 @@ import { StatusPill } from "@/components/shared/status-pill";
 import { cn } from "@/lib/utils";
 import type { EnrichedBooking, EnrichedQuote } from "@/features/quote/types";
 import { computeQuoteMoney, moneyBarSegments, type MoneyBarSegment } from "@/features/quote/lib/quote-money";
+import { IsellCostingsRows } from "@/features/booking";
 import { useBookingUpsells } from "@/features/booking/api/use-booking-upsell-queries";
 import { sumUpsells } from "@/features/booking/types";
 import { gbp2, minusGbp2, plusGbp2 } from "@/features/client/lib/money-format";
@@ -89,6 +90,7 @@ export function MoneyBody({ raw, mode }: { raw: EnrichedQuote | EnrichedBooking;
           <span className="text-qp-muted">Total package cost</span>
           <b className="font-semibold tabular-nums">{gbp2(money.total)}</b>
         </div>
+        {mode === "booking" && <IsellCostingsRows bookingId={raw.id} haysRef={"hays_ref" in raw ? raw.hays_ref : null} />}
         <div className="-mx-2.5 flex justify-between gap-2.5 rounded-[10px] bg-qp-profit-bg px-2.5 py-1.5 text-sm text-qp-profit-fg">
           <b className="font-bold">Your profit</b>
           <b className="font-bold tabular-nums">{gbp2(money.profit)}</b>

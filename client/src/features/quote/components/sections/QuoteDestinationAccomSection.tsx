@@ -8,17 +8,17 @@ import { DatePicker } from "@/components/ui/date-picker";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
-  useCountries,
+  useCountriesWithSelected,
   useDestinationSearch,
   useResortSearch,
   useAccommodationSearch,
   useDestinationsByIds,
   useResortsByIds,
   useAccommodationsByIds,
-  useBoardBasis,
-  useRoomTypes,
+  useBoardBasisWithSelected,
+  useRoomTypesWithSelected,
 } from "@/hooks/queries";
-import { countryToSetForDestination, orderBoardBasisRows } from "@/features/lookups";
+import { countryToSetForDestination, orderBoardBasisRows, pendingOptionsFor, usePendingCatalogue, withSavedOption } from "@/features/lookups";
 import { AddAccommodationModal } from "@/features/lookups/components/lookups/add-accommodation-modal";
 import { AddDestinationModal } from "@/features/lookups/components/lookups/add-destination-modal";
 import { AddResortModal } from "@/features/lookups/components/lookups/add-resort-modal";
@@ -39,6 +39,10 @@ export function QuoteDestinationAccomSection({ showStarRating = false }: QuoteDe
   const destination = useWatch({ control, name: "destination" });
   const resort = useWatch({ control, name: "resort" });
   const accommodationId = useWatch({ control, name: "accommodationId" });
+  const boardBasisId = useWatch({ control, name: "boardBasisId" });
+  const roomType = useWatch({ control, name: "roomType" });
+  // Proposals Fill from iSell made (booking form only): shown as "<name> · New — added when you save" until a real option is picked.
+  const pendingEntries = usePendingCatalogue();
 
   const [destSearch, setDestSearch] = useState("");
   const [destLabel, setDestLabel] = useState("");
@@ -54,7 +58,8 @@ export function QuoteDestinationAccomSection({ showStarRating = false }: QuoteDe
   const [showAddBoardBasisModal, setShowAddBoardBasisModal] = useState(false);
   const [showAddRoomTypeModal, setShowAddRoomTypeModal] = useState(false);
 
-  const { data: countriesData } = useCountries();
+  // Hidden items still show when they are already on this record (the ids are passed so the pickers can keep them).
+  const { data: countriesData } = useCountriesWithSelected([country]);
   const { data: destinationsData, isFetching: isDestFetching } = useDestinationSearch(destSearch, country || undefined);
   const { data: resortsData, isFetching: isResortFetching } = useResortSearch(
     resortSearch,
@@ -84,8 +89,8 @@ export function QuoteDestinationAccomSection({ showStarRating = false }: QuoteDe
     return merged.map((i) => ({ value: i.id, label: i.name }));
   };
 
-  const { data: boardBasisData } = useBoardBasis();
-  const { data: roomTypeData } = useRoomTypes();
+  const { data: boardBasisData } = useBoardBasisWithSelected([boardBasisId]);
+  const { data: roomTypeData } = useRoomTypesWithSelected([roomType]);
 
   const labelCls = fmLabelClass;
   const inputCls = fmInputClass;
@@ -179,7 +184,7 @@ export function QuoteDestinationAccomSection({ showStarRating = false }: QuoteDe
               <FormControl>
                 <SearchableSelect
                   className={controlCls}
-                  options={withSelected(resortsData, selectedResorts)}
+                  options={[...withSelected(resortsData, selectedResorts), ...pendingOptionsFor(pendingEntries, "resort", field.value)]}
                   value={field.value ?? ""}
                   selectedLabel={resortLabel}
                   onSearch={setResortSearch}
@@ -221,7 +226,7 @@ export function QuoteDestinationAccomSection({ showStarRating = false }: QuoteDe
               <FormControl>
                 <SearchableSelect
                   className={controlCls}
-                  options={withSelected(accommodationsData, selectedAccommodations)}
+                  options={[...withSelected(accommodationsData, selectedAccommodations), ...pendingOptionsFor(pendingEntries, "hotel", field.value)]}
                   value={field.value ?? ""}
                   selectedLabel={accomLabel}
                   onSearch={setAccomSearch}
@@ -387,10 +392,16 @@ export function QuoteDestinationAccomSection({ showStarRating = false }: QuoteDe
               <FormControl>
                 <SearchableSelect
                   className={controlCls}
-                  options={(roomTypeData || []).map((r: { id: string; name: string | null }) => ({
-                    value: r.id,
-                    label: r.name || r.id,
-                  }))}
+                  options={withSavedOption(
+                    [
+                      ...(roomTypeData || []).map((r: { id: string; name: string | null }) => ({
+                        value: r.id,
+                        label: r.name || r.id,
+                      })),
+                      ...pendingOptionsFor(pendingEntries, "roomType", field.value),
+                    ],
+                    field.value,
+                  )}
                   value={field.value ?? ""}
                   onValueChange={field.onChange}
                   onSearchCapture={setRoomTypeSearch}

@@ -366,6 +366,21 @@ export const neonClientRepository = {
     return db.select().from(clientTable).where(and(...conds)).orderBy(desc(clientTable.createdAt)).limit(5);
   },
 
+  // Candidates for a lead imported from another system: the email must match EXACTLY (case-insensitive, no wildcards, so a "%"
+  // or "_" in it matches nothing else) and the phone by its last 8 digits. Same scope and active-only rules as findMatches.
+  async findLeadMatches(opts: { phone?: string | null; email?: string | null }, scope: Scope): Promise<NeonClient[]> {
+    const matchers: SQL[] = [];
+    const email = opts.email?.trim().toLowerCase();
+    if (email) matchers.push(sql`lower(${clientTable.email}) = ${email}`);
+    const phoneDigits = (opts.phone ?? "").replace(/\D/g, "");
+    if (phoneDigits.length >= 7) {
+      matchers.push(sql`right(regexp_replace(${clientTable.phoneNumber}, '[^0-9]', '', 'g'), 8) = ${phoneDigits.slice(-8)}`);
+    }
+    if (matchers.length === 0) return [];
+    const conds: SQL[] = [...buildClientScopeConds(scope), activeOnly, or(...matchers) as SQL];
+    return db.select().from(clientTable).where(and(...conds)).orderBy(desc(clientTable.createdAt)).limit(5);
+  },
+
   // Weaker fallback used only when phone/email found nothing: clients whose first
   // and last name both equal the inbox contact's, case-insensitively.
   //

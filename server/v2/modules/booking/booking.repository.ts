@@ -145,6 +145,11 @@ export const bookingRepository = {
     return withDbTransaction(fn);
   },
 
+  /** Sets the booking's date (date_created is not settable on create): used when a booking is built from an iSell booking. */
+  async setCreatedAt(bookingId: string, at: Date): Promise<void> {
+    await db.update(booking).set({ date_created: at }).where(eq(booking.id, bookingId));
+  },
+
   async countByClientId(clientId: string): Promise<number> {
     const result = await db
       .select({ count: sql<number>`cast(count(*) as int)` })

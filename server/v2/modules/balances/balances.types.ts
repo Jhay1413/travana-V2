@@ -85,6 +85,10 @@ export interface PaymentRecord {
   note: string | null;
   createdByName: string | null;
   createdAt: Date;
+  /** 'isell' when it was topped up from an iSell check (shown as "From iSell"); staff-typed ones are 'staff'. */
+  source: "staff" | "isell";
+  /** When the iSell check it came from was taken (read from the check; null when it has since been purged). */
+  isellCheckedAt: Date | null;
 }
 
 export interface DueChangeRecord {
@@ -121,6 +125,11 @@ export interface NewPayment {
   note: string | null;
   userId: string | null;
   userName: string | null;
+  /** Default 'staff'. 'isell' payments carry the id of the check they were topped up from. */
+  source?: "staff" | "isell";
+  isellCheckId?: string | null;
+  /** The iSell receipt this payment mirrors (reader payments, or a staff payment linked to a receipt). */
+  isellReceiptId?: string | null;
 }
 
 export interface PaymentPatch {
@@ -128,4 +137,16 @@ export interface PaymentPatch {
   method?: PaymentMethod;
   paidAt?: string;
   note?: string | null;
+}
+
+/** A payment as the iSell receipts reconciliation reads it (deleted rows included). */
+export interface ReceiptPaymentRecord {
+  id: string;
+  amountPence: number;
+  paidAt: string;
+  source: "staff" | "isell";
+  isellReceiptId: string | null;
+  deleted: boolean;
+  edited: boolean;
+  createdAt: Date;
 }

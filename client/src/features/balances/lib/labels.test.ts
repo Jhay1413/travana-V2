@@ -14,6 +14,7 @@ import {
   overpaidNote,
   paidOfText,
   paidText,
+  isellBadge,
   paymentTitle,
   paymentWhen,
   reminderOutcomeView,
@@ -25,7 +26,7 @@ import {
 import { TODAY, detail, row } from "./test-data";
 
 function payment(patch: Partial<BalancePayment> = {}): BalancePayment {
-  return { id: "p1", amountPence: 180000, method: "card", paidAt: "2026-09-14", note: null, label: "Deposit", editable: true, createdByName: "Sam", createdAt: "2026-09-14T10:00:00.000Z", ...patch };
+  return { id: "p1", amountPence: 180000, method: "card", paidAt: "2026-09-14", note: null, label: "Deposit", editable: true, createdByName: "Sam", createdAt: "2026-09-14T10:00:00.000Z", fromIsell: false, isellCheckedOn: null, ...patch };
 }
 
 describe("row text", () => {
@@ -139,6 +140,14 @@ describe("payments", () => {
     expect(paymentTitle(payment())).toBe("Deposit · Card");
     expect(paymentTitle(payment({ label: "Balance", method: "bank_transfer" }))).toBe("Balance · Bank transfer");
     expect(paymentTitle(payment({ method: "wallet_credit", label: "Part payment" }))).toBe("Wallet credit");
+  });
+
+  it("badges a payment topped up from an iSell check, with the check's day when known, and nothing on a staff payment", () => {
+    expect(isellBadge(payment())).toBeNull();
+    expect(isellBadge(payment({ fromIsell: true, isellCheckedOn: null }))).toBe("From iSell");
+    expect(isellBadge(payment({ fromIsell: true, isellCheckedOn: "2026-12-18" }))).toBe("From iSell · checked 18 Dec");
+    // iSell payments are still editable like any payment.
+    expect(isEditablePayment(payment({ fromIsell: true }))).toBe(true);
   });
 
   it("shows the date, and the note when there is one", () => {

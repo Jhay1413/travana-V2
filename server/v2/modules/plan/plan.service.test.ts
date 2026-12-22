@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
-vi.mock("./plan.repository", () => ({ planRepository: { findByOrg: vi.fn(), findByCode: vi.fn() } }));
+vi.mock("./plan.repository", () => ({ planRepository: { findByOrg: vi.fn(), findByCode: vi.fn(), findActivePublic: vi.fn() } }));
 vi.mock("../branch/branch.repository", () => ({ branchRepository: { countByOrg: vi.fn() } }));
 
 import { planService } from "./plan.service";
@@ -34,5 +34,36 @@ describe("planService.assertCanAddBranch", () => {
     const tx = { tx: true } as never;
     await planService.assertCanAddBranch("o1", tx);
     expect(branchRepository.countByOrg).toHaveBeenCalledWith("o1", tx);
+  });
+});
+
+describe("planService.list", () => {
+  const plan = (code: string, sortOrder: number, extra: Record<string, unknown> = {}) => ({
+    id: code, code, name: code, tagline: null, priceCents: 100, priceCentsYearly: null, currency: "gbp", seatLimit: null,
+    branchLimit: null, allowances: {}, features: {}, isPublic: true, isActive: true, sortOrder,
+    stripeProductId: "prod_secret", stripePriceMonthlyId: "price_m", stripePriceYearlyId: "price_y",
+    createdAt: new Date("2026-12-01T00:00:00Z"), updatedAt: null, ...extra,
+  });
+
+  it("returns the active public plans from the repository, without Stripe ids", async () => {
+    vi.mocked(planRepository.findActivePublic).mockResolvedValue([plan("starter", 1), plan("growth", 2)] as never);
+    const out = await planService.list();
+    expect(out.map((p) => p.code)).toEqual(["starter", "growth"]);
+    expect(out[0]).not.toHaveProperty("stripeProductId");
+    expect(out[0]).not.toHaveProperty("stripePriceMonthlyId");
+    expect(planRepository.findByOrg).not.toHaveBeenCalled();
+  });
+
+  it("adds the caller's own plan when it is archived or private, in sort order", async () => {
+    vi.mocked(planRepository.findActivePublic).mockResolvedValue([plan("starter", 1), plan("growth", 3)] as never);
+    vi.mocked(planRepository.findByOrg).mockResolvedValue(plan("legacy", 2, { isActive: false }) as never);
+    const out = await planService.list("o1");
+    expect(out.map((p) => p.code)).toEqual(["starter", "legacy", "growth"]);
+  });
+
+  it("does not duplicate the caller's plan when it is already listed", async () => {
+    vi.mocked(planRepository.findActivePublic).mockResolvedValue([plan("starter", 1)] as never);
+    vi.mocked(planRepository.findByOrg).mockResolvedValue(plan("starter", 1) as never);
+    expect((await planService.list("o1")).map((p) => p.code)).toEqual(["starter"]);
   });
 });

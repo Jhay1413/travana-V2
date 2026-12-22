@@ -68,7 +68,7 @@ import {
   QuoteDrawerCostingsSection,
 } from "@/features/quote/components/drawer-sections";
 import { countExtras } from "@/features/quote/lib/form-extras";
-import { usePackageTypes, lookupKeys } from "@/hooks/queries";
+import { usePackageTypesWithSelected, lookupKeys } from "@/hooks/queries";
 import { useQuoteFormSources } from "@/features/quote/lib/form-sources";
 import { useToast } from "@/hooks/use-toast";
 import { collectFormErrorFields, summarizeFormErrors, scrollToFirstFormError } from "@/lib/form-errors";
@@ -179,7 +179,7 @@ export function QuoteRHFForm({
   });
 
   // ── Lookup data ──────────────────────────────────────────────────────────
-  const { data: packageTypesData } = usePackageTypes();
+  const { data: packageTypesData } = usePackageTypesWithSelected([packageType]);
   const { useAirports, useTourOperators, mapToIds } = useQuoteFormSources();
   const { data: airportsData } = useAirports();
   const { data: tourOperatorsData } = useTourOperators();

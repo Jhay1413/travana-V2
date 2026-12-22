@@ -28,9 +28,12 @@ describe("createOrganizationSchema", () => {
     expect(createOrganizationSchema.safeParse({ body: { name: "Acme", slug: "ab" } }).success).toBe(false);
   });
 
-  it("rejects an unknown plan", () => {
+  it("accepts any well-formed plan code (existence is checked by the service) and rejects a malformed one", () => {
     expect(
       createOrganizationSchema.safeParse({ body: { name: "Acme", slug: "acme-co", plan: "ultra" } }).success,
+    ).toBe(true);
+    expect(
+      createOrganizationSchema.safeParse({ body: { name: "Acme", slug: "acme-co", plan: "Ultra Plan" } }).success,
     ).toBe(false);
   });
 });

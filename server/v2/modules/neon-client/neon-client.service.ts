@@ -87,6 +87,11 @@ export const neonClientService = {
     return neonClientRepository.findMatches(opts, scope);
   },
 
+  /** Candidates for a lead imported from iSell: exact email, phone tail, the caller's own scope. */
+  async findLeadMatches(opts: { phone?: string | null; email?: string | null }, scope: Scope): Promise<NeonClient[]> {
+    return neonClientRepository.findLeadMatches(opts, scope);
+  },
+
   async findNameMatches(name: string | null | undefined, scope: Scope): Promise<NeonClient[]> {
     return neonClientRepository.findNameMatches(name, scope);
   },

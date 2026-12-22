@@ -19,6 +19,8 @@ import { tourOperatorLinkService } from "../tour-operator/tour-operator-link.ser
 import { AppError } from "../../utils/error-handler";
 import { assertValidStarRating } from "../quote/quote-child.validator";
 import type { Scope } from "../../utils/scope";
+import { withDbTransaction } from "../../config/database";
+import { isellCatalogueService } from "../isell-catalogue/isell-catalogue.service";
 import { normaliseNewHaysRef, requireHaysRef } from "../../utils/hays-ref";
 import { activityLogService } from "../activity-log/activity-log.service";
 import { recordCatalogueCreates } from "../../settings/catalogue-history/catalogue-history.record";
@@ -116,6 +118,8 @@ interface BookingRelationData extends CruisePayloadData {
   airportParkings?: Record<string, unknown>[];
   extraAccommodations?: Record<string, unknown>[];
   childAges?: any[];
+  /** Hotels and resorts to add to the catalogue when this booking is saved (see isell-catalogue). */
+  pendingCatalogue?: unknown;
 }
 
 type UpdateBookingPayload = Partial<InsertBooking> & BookingRelationData;
@@ -612,7 +616,7 @@ export const bookingService = {
     const {
       outboundFlight, inboundFlight, primaryAccommodation,
       transfers, carHires, attractionTickets, loungePasses, airportParkings, extraAccommodations,
-      childAges,
+      childAges, pendingCatalogue,
       cruiseTitle, cruiseLine, shipName, cruiseDate, cabinType, cabinNumber, embarkation, debarkation, cruiseExtras, cruiseOnly, preCruiseStay, postCruiseStay, cruiseItinerary,
       ...bookingFields
     } = data;
@@ -652,51 +656,56 @@ export const bookingService = {
 
     // Only a move INTO lost is logged as deal.lost (the repository stamps lost_at the same way).
     const wasLost = bookingData.booking_status === 'LOST' ? (await bookingRepository.findById(id))?.booking_status === 'LOST' : true;
-    const b = Object.keys(bookingData).length > 0
-      ? await bookingRepository.update(id, bookingData)
-      : await bookingRepository.findById(id);
-    if (!b) throw new AppError("Booking not found", 404);
-    if (bookingData.booking_status === 'LOST' && !wasLost) {
-      activityLogService.recordEntity(scope, "deal.lost", { type: "deal", id: b.transaction_id }, { summary: "Marked a deal as lost" });
-    }
+    // The booking rows and any hotel or resort added from iSell are ONE transaction: if anything fails nothing is kept.
+    const b = await withDbTransaction(async () => {
+      const resolved = await isellCatalogueService.resolve(scope as Scope, { pendingCatalogue, primaryAccommodation: primaryAccommodation as Record<string, unknown> | null | undefined, extraAccommodations });
+      const b = Object.keys(bookingData).length > 0
+        ? await bookingRepository.update(id, bookingData)
+        : await bookingRepository.findById(id);
+      if (!b) throw new AppError("Booking not found", 404);
+      if (bookingData.booking_status === 'LOST' && !wasLost) {
+        activityLogService.recordEntity(scope, "deal.lost", { type: "deal", id: b.transaction_id }, { summary: "Marked a deal as lost" });
+      }
 
-    // Contract: absent = untouched; explicit null = delete that flight / the primary accommodation.
-    if (outboundFlight === null) {
-      await bookingRepository.deleteFlightsByType(id, "outbound");
-    } else if (outboundFlight) {
-      await bookingRepository.upsertFlightByType(id, "outbound", outboundFlight);
-    }
-    if (inboundFlight === null) {
-      await bookingRepository.deleteFlightsByType(id, "inbound");
-    } else if (inboundFlight) {
-      await bookingRepository.upsertFlightByType(id, "inbound", inboundFlight);
-    }
-    if (primaryAccommodation === null) {
-      await bookingRepository.deletePrimaryAccommodation(id);
-    } else if (primaryAccommodation) {
-      await bookingRepository.upsertPrimaryAccommodation(id, primaryAccommodation);
-    }
-    if (transfers !== undefined) {
-      await bookingRepository.replaceTransfers(id, transfers);
-    }
-    if (carHires !== undefined) {
-      await bookingRepository.replaceCarHires(id, carHires);
-    }
-    if (attractionTickets !== undefined) {
-      await bookingRepository.replaceAttractionTickets(id, attractionTickets);
-    }
-    if (loungePasses !== undefined) {
-      await bookingRepository.replaceLoungePasses(id, loungePasses);
-    }
-    if (airportParkings !== undefined) {
-      await bookingRepository.replaceAirportParkings(id, airportParkings);
-    }
-    if (extraAccommodations !== undefined) {
-      await bookingRepository.replaceExtraAccommodations(id, extraAccommodations);
-    }
-    if ([transfers, carHires, attractionTickets, loungePasses, airportParkings, extraAccommodations].some((x) => x !== undefined)) {
-      await refreshBookingPricePerPerson(id);
-    }
+      // Contract: absent = untouched; explicit null = delete that flight / the primary accommodation.
+      if (outboundFlight === null) {
+        await bookingRepository.deleteFlightsByType(id, "outbound");
+      } else if (outboundFlight) {
+        await bookingRepository.upsertFlightByType(id, "outbound", outboundFlight);
+      }
+      if (inboundFlight === null) {
+        await bookingRepository.deleteFlightsByType(id, "inbound");
+      } else if (inboundFlight) {
+        await bookingRepository.upsertFlightByType(id, "inbound", inboundFlight);
+      }
+      if (primaryAccommodation === null) {
+        await bookingRepository.deletePrimaryAccommodation(id);
+      } else if (primaryAccommodation) {
+        await bookingRepository.upsertPrimaryAccommodation(id, resolved.primaryAccommodation as typeof primaryAccommodation);
+      }
+      if (transfers !== undefined) {
+        await bookingRepository.replaceTransfers(id, transfers);
+      }
+      if (carHires !== undefined) {
+        await bookingRepository.replaceCarHires(id, carHires);
+      }
+      if (attractionTickets !== undefined) {
+        await bookingRepository.replaceAttractionTickets(id, attractionTickets);
+      }
+      if (loungePasses !== undefined) {
+        await bookingRepository.replaceLoungePasses(id, loungePasses);
+      }
+      if (airportParkings !== undefined) {
+        await bookingRepository.replaceAirportParkings(id, airportParkings);
+      }
+      if (resolved.extraAccommodations !== undefined) {
+        await bookingRepository.replaceExtraAccommodations(id, resolved.extraAccommodations);
+      }
+      if ([transfers, carHires, attractionTickets, loungePasses, airportParkings, resolved.extraAccommodations].some((x) => x !== undefined)) {
+        await refreshBookingPricePerPerson(id);
+      }
+      return b;
+    });
     if (cruiseData) {
       recordCatalogueCreates("cruise-extras", (await bookingRepository.upsertCruise(id, cruiseData)) ?? []);
     }

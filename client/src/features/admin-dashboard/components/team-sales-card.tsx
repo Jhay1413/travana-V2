@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link } from "wouter";
 import { Skeleton } from "@/components/ui/skeleton";
+import { agentBriefPath } from "@/lib/agent-brief-links";
 import { useTeamSales } from "../api/use-money-first";
 import {
   TEAM_METRICS,
@@ -112,7 +113,7 @@ export function TeamSalesCard({ branchId }: { branchId?: string }) {
                 return (
                   <tr key={r.id} data-testid={`row-team-sales-${r.id}`}>
                     <td className={TD}>
-                      <MemberName name={r.name} tag={memberTag(r, activeView === "shop" ? shopName : null)} />
+                      <MemberName name={r.name} tag={memberTag(r, activeView === "shop" ? shopName : null)} href={agentBriefPath(r.id)} />
                     </td>
                     <td className={NUM}>{metricText(r.today, metric)}</td>
                     <td className={NUM}>{metricText(r.week, metric)}</td>

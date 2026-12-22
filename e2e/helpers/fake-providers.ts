@@ -15,6 +15,8 @@
  *      POST /sendseven/whatsapp-templates/:name/send        (a template send)
  *      POST /sendseven/conversations/check-existing         (is there an open chat / is the 24h window open)
  *      POST /sendseven/messages                             (a plain text message)
+ *  - Stripe (billing): every /v1/* call of the server's Stripe SDK (see helpers/fake-stripe.ts); arranged and read
+ *    through the `fakeStripe` client at the bottom of this file. The server reaches it via STRIPE_API_HOST/PORT.
  *
  * Every call is recorded. The suite starts it once (global-setup.ts) and the test server is pointed at it through
  * CONNEXA_BASE_URL (env.ts). SendSeven is reached through a per-agency integration row whose base_url is
@@ -27,7 +29,17 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from "node:net";
 
 import { FAKE_PROVIDERS_PORT, FAKE_PROVIDERS_URL } from "./env";
-import { FAKE_CONNEXA_EMAIL, FAKE_CONNEXA_PASSWORD } from "./safety-guard";
+import { E2E_STRIPE_KEY_PREFIX, FAKE_CONNEXA_EMAIL, FAKE_CONNEXA_PASSWORD } from "./safety-guard";
+import {
+  answerStripe,
+  completeCheckout,
+  createFakeStripeState,
+  parseStripeForm,
+  putObject,
+  type PutKind,
+  type StripeObj,
+  type StripeReply,
+} from "./fake-stripe";
 
 export { FAKE_CONNEXA_EMAIL, FAKE_CONNEXA_PASSWORD, FAKE_PROVIDERS_PORT, FAKE_PROVIDERS_URL };
 /** The SendSeven token written (encrypted) into a spec's integration row. */
@@ -42,7 +54,7 @@ export const FAKE_OPEN_WINDOW_CONTACT_PREFIX = "e2e-open-";
 
 export interface RecordedCall {
   seq: number;
-  provider: "connexa" | "sendseven";
+  provider: "connexa" | "sendseven" | "stripe";
   method: string;
   /** Path below the provider prefix, e.g. "/api/schedule-message" or "/whatsapp-templates/booking_ok/send". */
   path: string;
@@ -52,6 +64,8 @@ export interface RecordedCall {
   token: string | null;
   /** The HTTP status the fake answered with (set once it has answered). */
   status?: number;
+  /** Stripe only: the Idempotency-Key header of a write. */
+  idempotencyKey?: string | null;
 }
 
 export interface FakeChannel {
@@ -161,13 +175,19 @@ export function createFakeProvidersState() {
   let config = defaultConfig();
   let calls: RecordedCall[] = [];
   let seq = 0;
+  let stripe = createFakeStripeState();
+  let stripeReplays = new Map<string, StripeReply>();
   return {
     config: () => config,
     calls: () => calls,
+    /** The in-memory Stripe (customers, subscriptions, prices ...) and its idempotent-write replay cache. */
+    stripe: () => ({ state: stripe, replays: stripeReplays }),
     reset(): void {
       config = defaultConfig();
       calls = [];
       seq = 0;
+      stripe = createFakeStripeState();
+      stripeReplays = new Map();
     },
     configure(patch: Partial<FakeConfig>): void {
       config = { ...config, ...patch };
@@ -198,6 +218,18 @@ export function answer(state: FakeProvidersState, call: Omit<RecordedCall, "seq"
 
 function route(state: FakeProvidersState, call: Omit<RecordedCall, "seq">, n: number): Reply {
   const cfg = state.config();
+  if (call.provider === "stripe") {
+    // Only the fake test key is accepted, like the safety guard demands of the server.
+    if (!call.token?.startsWith(E2E_STRIPE_KEY_PREFIX)) return { status: 401, body: { error: { type: "invalid_request_error", message: "Invalid API Key provided" } } };
+    const { state: stripeState, replays } = state.stripe();
+    return answerStripe(stripeState, replays, {
+      method: call.method,
+      path: call.path,
+      query: call.query,
+      body: (call.body ?? {}) as StripeObj,
+      idempotencyKey: call.idempotencyKey ?? null,
+    });
+  }
   // A SendSeven workspace whose WhatsApp login was invalidated refuses every send, like the real one does.
   if (call.provider === "sendseven" && call.token === FAKE_RECONNECT_TOKEN && call.method === "POST") {
     return { status: 401, body: { detail: "token_invalidated" } };
@@ -395,9 +427,37 @@ export async function startFakeProviders(port: number = FAKE_PROVIDERS_PORT): Pr
       return send(res, ok(state.config()));
     }
 
+    if (url.pathname === "/__control/stripe/put" && req.method === "POST") {
+      const b = (body ?? {}) as { kind?: PutKind; object?: StripeObj };
+      if (!b.kind || !b.object) return send(res, { status: 400, body: { error: "kind and object are required" } });
+      const reply = putObject(state.stripe().state, b.kind, b.object);
+      return send(res, reply);
+    }
+    if (url.pathname === "/__control/stripe/complete-checkout" && req.method === "POST") {
+      const b = (body ?? {}) as { sessionId?: string };
+      return send(res, completeCheckout(state.stripe().state, String(b.sessionId ?? "")));
+    }
+
+    const auth = req.headers.authorization;
+    // Stripe: the SDK is told to use this host and port, so its paths are the plain /v1/* ones, form-encoded.
+    if (url.pathname.startsWith("/v1/")) {
+      const idem = req.headers["idempotency-key"];
+      return send(
+        res,
+        answer(state, {
+          provider: "stripe",
+          method: req.method ?? "GET",
+          path: url.pathname,
+          query: Object.fromEntries(url.searchParams.entries()),
+          body: typeof body === "string" ? parseStripeForm(body) : body,
+          token: typeof auth === "string" ? auth.replace(/^Bearer\s+/i, "") : null,
+          idempotencyKey: typeof idem === "string" ? idem : null,
+        }),
+      );
+    }
+
     const m = /^\/(connexa|sendseven)(\/.*)$/.exec(url.pathname);
     if (!m) return send(res, { status: 404, body: { error: "unknown path" } });
-    const auth = req.headers.authorization;
     send(
       res,
       answer(state, {
@@ -480,4 +540,59 @@ export const fakeProviders = {
   async textMessages(): Promise<unknown[]> {
     return (await fakeProviders.calls()).filter((c) => c.provider === "sendseven" && c.method === "POST" && c.path === "/messages").map((c) => c.body);
   },
+};
+
+/** What a spec sees of the fake Stripe: every `/v1/*` call the server made, and ways to arrange Stripe's state. */
+async function stripePut(kind: PutKind, object: StripeObj): Promise<void> {
+  await control<{ ok: true }>("/stripe/put", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind, object }) });
+}
+
+export const fakeStripe = {
+  /** Every call the server made to the fake Stripe, in order (reset with fakeProviders.reset()). */
+  async calls(): Promise<RecordedCall[]> {
+    return (await fakeProviders.calls()).filter((c) => c.provider === "stripe");
+  },
+  /** Writes (non-GET) only, e.g. to assert "exactly one subscription update". */
+  async writes(): Promise<RecordedCall[]> {
+    return (await fakeStripe.calls()).filter((c) => c.method !== "GET");
+  },
+  /** Stores a Stripe customer exactly as given. */
+  putCustomer: (id: string, extra: StripeObj = {}) => stripePut("customer", { id, ...extra }),
+  /** A price of a plan, so a subscription (or the server's sync) can refer to it. */
+  putPrice: (id: string, amountCents: number, interval: "month" | "year", extra: StripeObj = {}) =>
+    stripePut("price", { id, unit_amount: amountCents, recurring: { interval }, product: "prod_fake_e2e", ...extra }),
+  /**
+   * A subscription. Fields: customer, priceId, status, cancel_at_period_end, pause_collection ({ behavior, resumes_at }),
+   * period_start / period_end (seconds), schedule, latest_invoice. Defaults: active, a period starting now.
+   */
+  putSubscription: (id: string, fields: { customer: string; priceId: string } & StripeObj) => stripePut("subscription", { id, ...fields }),
+  /** An invoice in Stripe's own shape; the helper fills the fields the gateway reads. */
+  putInvoice: (id: string, fields: { customer: string; subscription?: string | null } & StripeObj) => {
+    const { subscription, ...rest } = fields;
+    const now = Math.floor(Date.now() / 1000);
+    return stripePut("invoice", {
+      id,
+      number: `FAKE-${id}`,
+      status: "paid",
+      currency: "gbp",
+      subtotal: 10000,
+      total: 12000,
+      amount_paid: 12000,
+      total_taxes: [{ amount: 2000 }],
+      period_start: now,
+      period_end: now + 30 * 86_400,
+      attempt_count: 1,
+      hosted_invoice_url: `http://127.0.0.1/fake-invoice/${id}`,
+      invoice_pdf: `http://127.0.0.1/fake-invoice/${id}.pdf`,
+      status_transitions: { finalized_at: now, paid_at: now },
+      parent: subscription ? { type: "subscription_details", subscription_details: { subscription } } : null,
+      ...rest,
+    });
+  },
+  putPaymentMethod: (id: string, customer: string | null, extra: StripeObj = { type: "card", card: { brand: "visa", last4: "4242" } }) => stripePut("payment_method", { id, customer, ...extra }),
+  putPromotionCode: (id: string, code: string, extra: StripeObj = { promotion: { type: "coupon", coupon: { id: "co_fake", percent_off: 10, amount_off: null, name: "10% off" } } }) =>
+    stripePut("promotion_code", { id, code, ...extra }),
+  /** The customer "finishes" a Checkout session the server created: a subscription (or a saved card) appears. */
+  completeCheckout: (sessionId: string) =>
+    control<{ id: string; subscription: string | null; customer: string }>("/stripe/complete-checkout", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sessionId }) }),
 };

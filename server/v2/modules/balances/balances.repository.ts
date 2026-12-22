@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lt, sql, type SQL, type SQLWrapper } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lt, ne, sql, type SQL, type SQLWrapper } from "drizzle-orm";
 import { db, withDbTransaction } from "../../config/database";
 import {
   booking,
@@ -6,6 +6,7 @@ import {
   bookingBalanceReminders,
   bookingBalanceState,
   bookingDepartureChecks,
+  bookingIsellChecks,
   bookingPayments,
   branches,
   clientTable,
@@ -41,6 +42,7 @@ import type {
   NewPayment,
   PaymentPatch,
   PaymentRecord,
+  ReceiptPaymentRecord,
   SummaryRaw,
 } from "./balances.types";
 
@@ -335,11 +337,12 @@ export const balancesRepository = {
   /** Live payments of a booking, newest first. */
   async listPayments(orgId: string, bookingId: string): Promise<PaymentRecord[]> {
     const rows = await db
-      .select()
+      .select({ p: bookingPayments, checkedAt: bookingIsellChecks.checkedAt })
       .from(bookingPayments)
+      .leftJoin(bookingIsellChecks, eq(bookingIsellChecks.id, bookingPayments.isellCheckId))
       .where(and(eq(bookingPayments.bookingId, bookingId), eq(bookingPayments.orgId, orgId), isNull(bookingPayments.deletedAt)))
       .orderBy(desc(bookingPayments.paidAt), desc(bookingPayments.createdAt), desc(bookingPayments.id));
-    return rows.map((r) => ({
+    return rows.map(({ p: r, checkedAt }) => ({
       id: r.id,
       amountPence: toPence(r.amount),
       method: r.method,
@@ -347,6 +350,8 @@ export const balancesRepository = {
       note: r.note,
       createdByName: r.createdByName,
       createdAt: r.createdAt,
+      source: r.source,
+      isellCheckedAt: checkedAt ?? null,
     }));
   },
 
@@ -378,7 +383,7 @@ export const balancesRepository = {
       )
       .limit(1);
     return r
-      ? { id: r.id, amountPence: toPence(r.amount), method: r.method, paidAt: r.paidAt, note: r.note, createdByName: r.createdByName, createdAt: r.createdAt }
+      ? { id: r.id, amountPence: toPence(r.amount), method: r.method, paidAt: r.paidAt, note: r.note, createdByName: r.createdByName, createdAt: r.createdAt, source: r.source, isellCheckedAt: null }
       : null;
   },
 
@@ -394,9 +399,112 @@ export const balancesRepository = {
         note: p.note,
         createdBy: p.userId,
         createdByName: p.userName,
+        source: p.source ?? "staff",
+        isellCheckId: p.isellCheckId ?? null,
+        isellReceiptId: p.isellReceiptId ?? null,
       })
       .returning({ id: bookingPayments.id });
     return (row as { id: string }).id;
+  },
+
+  // ── iSell receipts (reader) ──
+
+  /** Every payment of the booking, deleted ones included (a receipt staff removed must never be added back). */
+  async listPaymentsWithDeleted(orgId: string, bookingId: string): Promise<ReceiptPaymentRecord[]> {
+    const rows = await db
+      .select()
+      .from(bookingPayments)
+      .where(and(eq(bookingPayments.bookingId, bookingId), eq(bookingPayments.orgId, orgId)))
+      .orderBy(asc(bookingPayments.createdAt), asc(bookingPayments.id));
+    return rows.map((r) => ({
+      id: r.id,
+      amountPence: toPence(r.amount),
+      paidAt: r.paidAt,
+      source: r.source,
+      isellReceiptId: r.isellReceiptId,
+      deleted: r.deletedAt !== null,
+      edited: r.updatedAt !== null,
+      createdAt: r.createdAt,
+    }));
+  },
+
+  /** Which of these receipt ids this agency already has on ANOTHER booking (the id is unique per agency). */
+  async findReceiptIdsOnOtherBookings(orgId: string, bookingId: string, receiptIds: string[]): Promise<Set<string>> {
+    if (receiptIds.length === 0) return new Set();
+    const rows = await db
+      .select({ id: bookingPayments.isellReceiptId })
+      .from(bookingPayments)
+      .where(and(eq(bookingPayments.orgId, orgId), ne(bookingPayments.bookingId, bookingId), inArray(bookingPayments.isellReceiptId, receiptIds)));
+    return new Set(rows.flatMap((r) => (r.id ? [r.id] : [])));
+  },
+
+  /** Inserts a receipt payment unless the receipt already has one (any state). Returns the id, or null when it already existed. */
+  async insertReceiptPayment(p: NewPayment & { isellReceiptId: string }): Promise<string | null> {
+    const [row] = await db
+      .insert(bookingPayments)
+      .values({
+        orgId: p.orgId,
+        bookingId: p.bookingId,
+        amount: penceToDecimal(p.amountPence),
+        method: p.method,
+        paidAt: p.paidAt,
+        note: p.note,
+        createdBy: p.userId,
+        createdByName: p.userName,
+        source: p.source ?? "isell",
+        isellCheckId: p.isellCheckId ?? null,
+        isellReceiptId: p.isellReceiptId,
+      })
+      .onConflictDoNothing()
+      .returning({ id: bookingPayments.id });
+    return row?.id ?? null;
+  },
+
+  /** Marks a live, unlinked payment as mirroring this receipt (source, method, date and amount are kept). Returns whether it linked. */
+  async linkPaymentToReceipt(orgId: string, bookingId: string, paymentId: string, receiptId: string): Promise<boolean> {
+    const rows = await db
+      .update(bookingPayments)
+      .set({ isellReceiptId: receiptId })
+      .where(
+        and(
+          eq(bookingPayments.id, paymentId),
+          eq(bookingPayments.bookingId, bookingId),
+          eq(bookingPayments.orgId, orgId),
+          isNull(bookingPayments.deletedAt),
+          isNull(bookingPayments.isellReceiptId),
+        ),
+      )
+      .returning({ id: bookingPayments.id });
+    return rows.length > 0;
+  },
+
+  /** Soft-deletes an old lump "From iSell" top-up (source isell, no receipt id), leaving the reason in its note. */
+  async replaceLumpPayment(orgId: string, bookingId: string, paymentId: string, reason: string): Promise<boolean> {
+    const rows = await db
+      .update(bookingPayments)
+      .set({ deletedAt: sql`now()`, deletedBy: null, note: reason.slice(0, 200) })
+      .where(
+        and(
+          eq(bookingPayments.id, paymentId),
+          eq(bookingPayments.bookingId, bookingId),
+          eq(bookingPayments.orgId, orgId),
+          eq(bookingPayments.source, "isell"),
+          isNull(bookingPayments.isellReceiptId),
+          isNull(bookingPayments.deletedAt),
+        ),
+      )
+      .returning({ id: bookingPayments.id });
+    return rows.length > 0;
+  },
+
+  /** Bookings that still carry an old lump top-up and have not departed (travel date on or after the London day): what the receipts backfill asks the reader to read. */
+  async listBookingsWithLumpPayments(todayYmd: string): Promise<{ orgId: string; bookingId: string; haysRef: string }[]> {
+    const rows = await db
+      .selectDistinct({ orgId: bookingPayments.orgId, bookingId: bookingPayments.bookingId, haysRef: booking.hays_ref })
+      .from(bookingPayments)
+      .innerJoin(booking, eq(booking.id, bookingPayments.bookingId))
+      .where(and(eq(bookingPayments.source, "isell"), isNull(bookingPayments.isellReceiptId), isNull(bookingPayments.deletedAt), gte(booking.travel_date, todayYmd)));
+    return rows;
   },
 
   async updatePayment(orgId: string, bookingId: string, paymentId: string, patch: PaymentPatch, userId: string | null): Promise<void> {

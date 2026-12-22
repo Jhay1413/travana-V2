@@ -5,6 +5,8 @@ import { AppHeader } from "./app-header";
 import { AppSidenav } from "./app-sidenav";
 import { ImpersonationBanner } from "@/features/platform-admin/components/platform-admin/impersonation-banner";
 import { ChatWidget } from "@/features/ai-chat";
+// Deep import for the same reason as the inbox below: the billing barrel re-exports the whole Billing page.
+import { PastDueAppBanner } from "@/features/billing/components/past-due-app-banner";
 // Deep import, not the feature barrel: the barrel re-exports ConversationsInbox
 // and the layout is in the main bundle, so a barrel import would pull the whole
 // inbox into the entry chunk (same reason as app-sidenav's badge import).
@@ -35,6 +37,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
         <div className="flex min-w-0 flex-1 flex-col" data-testid="app-content">
           <AppHeader />
           <ImpersonationBanner />
+          <PastDueAppBanner />
           <main className="min-h-[calc(100vh-3.5rem)] min-w-0 flex-1 rounded-tl-lg bg-[#F4F6F8] p-4 dark:bg-background md:p-6">
             <Suspense fallback={<PageLoader />}>{children}</Suspense>
           </main>

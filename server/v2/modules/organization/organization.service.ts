@@ -2,7 +2,7 @@ import { AppError } from '../../utils/error-handler';
 import { organizationRepository } from './organization.repository';
 import { orgTourOperatorRepository } from '../tour-operator/org-tour-operator.repository';
 import { tourOperatorCommissionSeed } from '@shared/tour-operator-seed';
-import { planRepository } from '../plan/plan.repository';
+import { requireAssignablePlan } from '../plan/plan-assignment.service';
 import type { InsertOrganization } from '@shared/schema';
 import { activityLogService } from '../activity-log/activity-log.service';
 
@@ -20,6 +20,7 @@ export const organizationService = {
   },
 
   async create(data: InsertOrganization) {
+    if (data.plan) await requireAssignablePlan(data.plan);
     // A new org is linked to the seed tour operators at their seed commission, atomically.
     return orgTourOperatorRepository.transaction(async (tx) => {
       const org = await organizationRepository.create(data, tx);
@@ -47,9 +48,10 @@ export const organizationService = {
 
     // The plan decides the seat allowance: a plan change copies plans.seatLimit onto the org
     // (null = unlimited). An explicit seatLimit (platform admin) is kept as given.
-    if (data.plan && data.seatLimit === undefined) {
-      const plan = await planRepository.findByCode(data.plan);
-      if (plan) data = { ...data, seatLimit: plan.seatLimit };
+    // The code must exist in the plans table (and be active) whoever sets it.
+    if (data.plan) {
+      const plan = await requireAssignablePlan(data.plan);
+      if (data.seatLimit === undefined) data = { ...data, seatLimit: plan.seatLimit };
     }
 
     const org = await organizationRepository.update(id, data);

@@ -149,6 +149,12 @@ export const jsonMapperService = {
       return p;
     };
 
+    // The Super Admin can hide a catalogue item from the agents. A name that matches a HIDDEN item must neither be
+    // picked nor re-created (that would duplicate it), so the field is left blank for the agent to choose.
+    const isHidden = (row?: { is_active?: boolean } | null) => row?.is_active === false;
+    const leftBlankHidden = (kind: string, name: string) =>
+      warnings.push(`The ${kind} "${name.trim()}" is hidden in the shared catalogue, so it was left blank.`);
+
     const boardCache = new Map<string, Promise<string>>();
     const resolveBoardBasis = (name?: string | null): Promise<string> => {
       const key = norm(name);
@@ -157,6 +163,7 @@ export const jsonMapperService = {
       if (!p) {
         p = (async () => {
           let b = await jsonMapperRepository.findBoardBasisByType(name!);
+          if (isHidden(b)) { leftBlankHidden('board basis', name!); return ''; }
           if (!b) { b = await jsonMapperRepository.createBoardBasis(name!.trim()); recordCreate('board-basis', b.id); warnings.push(`Created new board basis: "${name}"`); }
           return b.id;
         })();
@@ -173,6 +180,7 @@ export const jsonMapperService = {
       if (!p) {
         p = (async () => {
           let r = await jsonMapperRepository.findRoomTypeByName(name!);
+          if (isHidden(r)) { leftBlankHidden('room type', name!); return ''; }
           if (!r) { r = await jsonMapperRepository.createRoomType(name!.trim()); recordCreate('room-types', r.id); warnings.push(`Created new room type: "${name}"`); }
           return r.id;
         })();
@@ -229,8 +237,8 @@ export const jsonMapperService = {
 
     // One find-or-create per canonical country per import (concurrent line items
     // share the Promise, so two new hotels in the same new country create it once).
-    const countryCache = new Map<string, Promise<{ id: string }>>();
-    const resolveCountryRow = (resolved: ResolvedCountry, isInferred: boolean): Promise<{ id: string }> => {
+    const countryCache = new Map<string, Promise<{ id: string; is_active?: boolean }>>();
+    const resolveCountryRow = (resolved: ResolvedCountry, isInferred: boolean): Promise<{ id: string; is_active?: boolean }> => {
       const key = resolved.canonical;
       let p = countryCache.get(key);
       if (!p) {
@@ -264,6 +272,11 @@ export const jsonMapperService = {
           const existing = await jsonMapperRepository.findAccommodationByName(accName);
           if (existing) {
             const h = await jsonMapperRepository.getHierarchyFromAccommodation(existing.id);
+            // A hotel that is hidden, or sits under a hidden resort, destination or country, is not offered to agents.
+            if (isHidden(existing) || isHidden(h?.resort) || isHidden(h?.destination) || isHidden(h?.country)) {
+              leftBlankHidden('accommodation', accName);
+              return { accommodationId: '', countryId: '', destinationId: '', resortId: '' };
+            }
             return {
               accommodationId: existing.id,
               resortId: h?.resort?.id || '',
@@ -317,11 +330,19 @@ export const jsonMapperService = {
           // when the catalog already has the place.
           if (resolvedCountry) {
             const c = await resolveCountryRow(resolvedCountry, countryInferred);
+            if (isHidden(c)) {
+              leftBlankHidden('country', resolvedCountry.canonical);
+              return { accommodationId: '', countryId: '', destinationId: '', resortId: '' };
+            }
             cId = c.id;
           } else { warnings.push('Cannot create accommodation without country'); }
 
           if (destination && cId) {
             let d = await jsonMapperRepository.findDestinationByName(destination, cId);
+            if (isHidden(d)) {
+              leftBlankHidden('destination', destination);
+              return { accommodationId: '', countryId: cId, destinationId: '', resortId: '' };
+            }
             if (d) { if (destinationInferred) warnings.push(`Matched existing destination: "${destination}"${tag(true)}`); }
             else { d = await jsonMapperRepository.createDestination(destination, cId); recordCreate('destinations', d.id); warnings.push(`Created new destination: "${destination}"${tag(destinationInferred)}`); }
             dId = d.id;
@@ -329,6 +350,10 @@ export const jsonMapperService = {
 
           if (resort && dId) {
             let r = await jsonMapperRepository.findResortByName(resort, dId);
+            if (isHidden(r)) {
+              leftBlankHidden('resort', resort);
+              return { accommodationId: '', countryId: cId, destinationId: dId, resortId: '' };
+            }
             if (r) { if (resortInferred) warnings.push(`Matched existing resort: "${resort}"${tag(true)}`); }
             else { r = await jsonMapperRepository.createResort(resort, dId); recordCreate('resorts', r.id); warnings.push(`Created new resort: "${resort}"${tag(resortInferred)}`); }
             rId = r.id;
@@ -341,7 +366,9 @@ export const jsonMapperService = {
             // Apartments" for "Cala Nova") without adopting a look-alike hotel
             // from another resort, before falling back to creating the row.
             const inResort = await jsonMapperRepository.findAccommodationByName(accName, rId);
-            if (inResort) {
+            if (isHidden(inResort)) {
+              leftBlankHidden('accommodation', accName);
+            } else if (inResort) {
               aId = inResort.id;
             } else {
               const na = await jsonMapperRepository.createAccommodation(accName, rId);
@@ -383,23 +410,40 @@ export const jsonMapperService = {
       destinationId = h.destinationId;
       countryId = h.countryId;
     } else {
+      let lodgeHidden = false;
       const lodgeCountry = recogniseCountry(input.country);
       if (lodgeCountry) {
         const countryRecord = await jsonMapperRepository.findCountryByNames(lodgeCountry.lookupNames);
-        if (countryRecord) countryId = countryRecord.id;
+        if (isHidden(countryRecord)) { leftBlankHidden('country', lodgeCountry.canonical); lodgeHidden = true; }
+        else if (countryRecord) countryId = countryRecord.id;
         else warnings.push(`Country "${lodgeCountry.canonical}" not found`);
       }
-      if (input.destination) {
+      // Everything under a hidden country is hidden too, so the destination and resort stay blank as well.
+      if (input.destination && !lodgeHidden) {
         let dest = await jsonMapperRepository.findDestinationByName(input.destination, countryId || undefined);
         // A resolved country that does not own the destination must not hide a
         // destination that exists elsewhere (the old unscoped behaviour).
         if (!dest && countryId) dest = await jsonMapperRepository.findDestinationByName(input.destination);
-        if (dest) { destinationId = dest.id; if (!countryId && dest.country_id) countryId = dest.country_id; }
+        if (isHidden(dest)) { leftBlankHidden('destination', input.destination); lodgeHidden = true; }
+        else if (dest) {
+          // The destination may sit under a country other than the one resolved above (the unscoped fallback), and
+          // that country may be hidden: then the destination is hidden too.
+          const destCountry = dest.country_id ? await jsonMapperRepository.findCountryById(dest.country_id) : null;
+          if (isHidden(destCountry)) {
+            leftBlankHidden('country', destCountry ? (destCountry as { country_name?: string }).country_name ?? 'country' : 'country');
+            countryId = '';
+            lodgeHidden = true;
+          } else {
+            destinationId = dest.id;
+            if (!countryId && dest.country_id) countryId = dest.country_id;
+          }
+        }
         else warnings.push(`Destination "${input.destination}" not found`);
       }
-      if (input.resort) {
+      if (input.resort && !lodgeHidden) {
         const resortRecord = await jsonMapperRepository.findResortByName(input.resort, destinationId || undefined);
-        if (resortRecord) resortId = resortRecord.id;
+        if (isHidden(resortRecord)) leftBlankHidden('resort', input.resort);
+        else if (resortRecord) resortId = resortRecord.id;
         else warnings.push(`Resort "${input.resort}" not found`);
       }
     }

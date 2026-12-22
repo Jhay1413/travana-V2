@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Skeleton } from "@/components/ui/skeleton";
+import { agentBriefPath } from "@/lib/agent-brief-links";
 import { cn } from "@/lib/utils";
 import { useTeamActivity, useTeamSales } from "../api/use-money-first";
 import {
@@ -98,7 +99,7 @@ export function TeamActivityCard({ branchId }: { branchId?: string }) {
                 {rows.map((r) => (
                   <tr key={r.id} data-testid={`row-team-activity-${r.id}`}>
                     <td className={TD}>
-                      <MemberName name={r.name} tag={r.isHomeworker ? { kind: "home", label: "Homeworker" } : (tags.get(r.id) ?? null)} />
+                      <MemberName name={r.name} tag={r.isHomeworker ? { kind: "home", label: "Homeworker" } : (tags.get(r.id) ?? null)} href={agentBriefPath(r.id)} />
                     </td>
                     {ACTIVITY_COLUMNS.map((c) => {
                       const value = r[c.key];

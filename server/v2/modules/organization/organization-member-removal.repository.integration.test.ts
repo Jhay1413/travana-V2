@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach } from "vitest";
 import { randomUUID } from "crypto";
 import { eq } from "drizzle-orm";
 import { db } from "../../config/database";
-import { branchMembers, clientTable, enquiry_table, tasks, tickets, transaction, user } from "@shared/schema";
+import { branchMembers, clientTable, enquiry_table, orgBillingAccount, plans, tasks, tickets, transaction, user } from "@shared/schema";
 import { organizationMemberRemovalRepository as repo } from "./organization-member-removal.repository";
 import { organizationSeatRepository } from "./organization-seat.repository";
 import {
@@ -121,6 +121,23 @@ describe("countWorkload / reassignAndDeactivate", () => {
 
     const [unchanged] = await db.select().from(transaction).where(eq(transaction.id, deal.id));
     expect(unchanged.user_id).toBe(leaver.id);
+  });
+});
+
+describe("organizationSeatRepository.findPendingSeatLimit", () => {
+  it("is the seat limit of the plan a scheduled downgrade moves to; null with none pending or an unlimited coming plan", async () => {
+    const code = `it-seat-${Date.now().toString(36)}`;
+    await db.insert(plans).values({ code, name: "Small", priceCents: 1000, seatLimit: 4 });
+    try {
+      expect(await organizationSeatRepository.findPendingSeatLimit(org.id)).toBeNull();
+      await db.insert(orgBillingAccount).values({ orgId: org.id, pendingPlanCode: code });
+      expect(await organizationSeatRepository.findPendingSeatLimit(org.id)).toBe(4);
+      await db.update(plans).set({ seatLimit: null }).where(eq(plans.code, code));
+      expect(await organizationSeatRepository.findPendingSeatLimit(org.id)).toBeNull();
+    } finally {
+      await db.delete(orgBillingAccount).where(eq(orgBillingAccount.orgId, org.id));
+      await db.delete(plans).where(eq(plans.code, code));
+    }
   });
 });
 

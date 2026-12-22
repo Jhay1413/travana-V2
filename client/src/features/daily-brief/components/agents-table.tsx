@@ -2,8 +2,9 @@ import { Fragment, useMemo, useState } from "react";
 import { Link } from "wouter";
 import { ChevronDown } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { agentBriefPath } from "@/lib/agent-brief-links";
 import { bestPerColumn, nextSort, sortAgents, type BestColumn } from "../lib/agents-table";
-import type { AgentSortKey, BriefAgentRow, BriefAgents, BriefLateItem, SortDirection } from "../types";
+import type { AgentSortKey, BriefDay, BriefAgentRow, BriefAgents, BriefLateItem, SortDirection } from "../types";
 
 function initials(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
@@ -56,7 +57,7 @@ function Figure({ value, best, lost, testId }: { value: number; best?: boolean; 
   );
 }
 
-export function AgentsTable({ agents }: { agents: BriefAgents }) {
+export function AgentsTable({ agents, day }: { agents: BriefAgents; day: BriefDay }) {
   const [sort, setSort] = useState<{ key: AgentSortKey; direction: SortDirection }>({ key: "bookings", direction: "desc" });
   const [open, setOpen] = useState<string | null>(null);
   const rows = useMemo(() => sortAgents(agents.rows, sort.key, sort.direction), [agents.rows, sort]);
@@ -110,7 +111,7 @@ export function AgentsTable({ agents }: { agents: BriefAgents }) {
                             {initials(r.name)}
                           </span>
                           <div className="min-w-0">
-                            <Link href={`/agents/${r.id}`} className="block truncate text-[13px] font-semibold text-[#1F2937] hover:underline" data-testid={`brief-agent-link-${r.id}`}>
+                            <Link href={agentBriefPath(r.id, day)} className="block truncate text-[13px] font-semibold text-[#1F2937] hover:underline" data-testid={`brief-agent-link-${r.id}`}>
                               {r.name}
                             </Link>
                             <div className="truncate text-[12px] text-[#4B5563]">{r.base}</div>

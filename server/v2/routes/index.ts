@@ -26,6 +26,7 @@ import dashboardRoutes from '../modules/dashboard/dashboard.routes';
 import branchOverviewRoutes from '../modules/branch-overview/branch-overview.routes';
 import organizationOverviewRoutes from '../modules/organization-overview/organization-overview.routes';
 import dailyBriefRoutes from '../modules/daily-brief/daily-brief.routes';
+import agentBriefRoutes from '../modules/agent-brief/agent-brief.routes';
 import reportsRoutes from '../modules/reports/reports.routes';
 import favoriteRoutes from '../modules/favorite/favorite.routes';
 import taskRoutes from '../modules/task/task.routes';
@@ -49,6 +50,8 @@ import customerMessagingStaffRoutes from '../modules/customer-messaging/customer
 import commentsRoutes from '../modules/comments/comments.routes';
 import contactLinkRoutes from '../modules/contact-link/contact-link.routes';
 import sendsevenWebhookRoutes from '../modules/sendseven-webhook/sendseven-webhook.routes';
+import billingWebhookRoutes from '../modules/billing/billing-webhook.routes';
+import billingRoutes from '../modules/billing/billing.routes';
 import botConfigRoutes from '../modules/bot-config/bot-config.routes';
 import knowledgeBaseRoutes from '../modules/knowledge-base/knowledge-base.routes';
 import inboxesRoutes from '../modules/inboxes/inboxes.routes';
@@ -56,6 +59,12 @@ import socialPostRoutes from '../modules/social-post/social-post.routes';
 import communityPostRoutes from '../modules/community-post/community-post.routes';
 import dealFinderRoutes from '../modules/deal-finder/deal-finder.routes';
 import communityPostIngestRoutes from '../modules/community-post-ingest/community-post-ingest.routes';
+import integrationTokenRoutes from '../modules/integration-token/integration-token.routes';
+import grokRoutineRoutes from '../modules/grok-routine/grok-routine.routes';
+import isellSettingsRoutes from '../modules/isell-settings/isell-settings.routes';
+import isellImportRoutes from '../modules/isell-import/isell-import.routes';
+import isellCheckRoutes from '../modules/isell-check/isell-check.routes';
+import isellCheckStaffRoutes from '../modules/isell-check/isell-check-staff.routes';
 import socialSettingsRoutes from '../modules/social-settings/social-settings.routes';
 import imageUpscaleRoutes from '../modules/image-upscale/image-upscale.routes';
 import emailRoutes from '../modules/email/email.routes';
@@ -100,6 +109,7 @@ import platformAdminRoutes from '../modules/platform-admin/platform-admin.routes
 import userOrgRolesRoutes from '../modules/user-org-roles/user-org-roles.routes';
 import lookupRoutes from '../lookup/lookup.routes';
 import settingsRoutes from '../settings';
+import travelDataRoutes from '../modules/travel-data/travel-data.routes';
 import fileRoutes from '../modules/files/file.routes';
 import trainingRoutes from '../modules/training/training.routes';
 import internalChatRoutes from '../modules/internal-chat/internal-chat.routes';
@@ -121,8 +131,12 @@ router.use('/files',              fileRoutes);
 router.use('/onboarding',         onboardingRoutes);
 // Public: SendSeven webhook receiver — signature-verified, no session auth.
 router.use('/sendseven-webhook',  sendsevenWebhookRoutes);
+// Public: Stripe webhook receiver (POST /billing/stripe-webhook) — signature-verified on the raw body, no session auth.
+router.use('/billing',            billingWebhookRoutes);
 // Public: community-post ingest from the AI scraper — HMAC-signature-verified (COMMUNITY_INGEST_SECRET), no session auth.
 router.use('/ingest/community-posts', communityPostIngestRoutes);
+// Public: iSell booking checks pushed by an agency's Grok Bot — Bearer integration token (one per agency), per-IP and per-token rate limits, no session auth.
+router.use('/isell',              isellCheckRoutes);
 router.use('/users',              ...auth, userRoutes);
 router.use('/branches',           ...auth, branchRoutes);
 router.use('/homeworkers',        ...auth, homeworkerRoutes);
@@ -133,7 +147,16 @@ router.use('/clients',            ...auth, clientRoutes);
 router.use('/client-files',       ...auth, clientFileRoutes);
 router.use('/transactions',       ...auth, transactionRoutes);
 router.use('/quotes',             ...auth, quoteRoutes);
+// The iSell panel of a booking: declared before /bookings so the booking router never sees this path.
+router.use('/bookings/:bookingId/isell-checks', ...auth, isellCheckStaffRoutes);
 router.use('/bookings',           ...auth, bookingRoutes);
+// Agency owner: create / list / revoke the Bearer tokens integrations (Grok Bot) use.
+router.use('/integration-tokens', ...auth, integrationTokenRoutes);
+// Agency owner: the Grok routine webhook (URL, signing secret, on/off) and a signed test send.
+router.use('/grok-routine',       ...auth, grokRoutineRoutes);
+router.use('/isell-settings',     ...auth, isellSettingsRoutes);
+// "New booking from HAY": reads an iSell booking with Travana's own reader and creates it (shop staff only; see the router).
+router.use('/isell-imports',      ...auth, isellImportRoutes);
 router.use('/upsells',            ...auth, bookingUpsellRoutes);
 router.use('/enquiries',          ...auth, enquiryRoutes);
 router.use('/notes',              ...auth, noteRoutes);
@@ -148,6 +171,7 @@ router.use('/dashboard',          ...auth, dashboardRoutes);
 router.use('/branch-overview',    ...auth, branchOverviewRoutes);
 router.use('/organization-overview', ...auth, organizationOverviewRoutes);
 router.use('/daily-brief',        ...auth, dailyBriefRoutes);
+router.use('/agent-brief',        ...auth, agentBriefRoutes);
 router.use('/reports',            ...auth, reportsRoutes);
 router.use('/favorites',          ...auth, favoriteRoutes);
 router.use('/tasks',              ...auth, taskRoutes);
@@ -224,10 +248,14 @@ router.use('/platform-admin',     isAuthenticated, platformAdminRoutes);
 router.use('/user-org-roles',     ...auth, userOrgRolesRoutes);
 router.use('/lookup',             lookupRoutes);
 router.use('/settings',           ...auth, settingsRoutes);
+// Travel data page reads (agency owners + Super Admin); edits go through /settings above.
+router.use('/travel-data',        ...auth, travelDataRoutes);
 router.use('/training',           ...auth, trainingRoutes);
 router.use('/internal-chat',      ...auth, internalChatRoutes);
 router.use('/realtime',           ...auth, realtimeRoutes);
 router.use('/usage',              ...auth, usageRoutes);
+// Agency Billing page reads (owner only). The public Stripe webhook above shares the /billing prefix; it only answers POST /stripe-webhook.
+router.use('/billing',            ...auth, billingRoutes);
 // Per-agency audit log: agency owners (own agency) and platform admins (all); the router itself refuses everyone else.
 router.use('/activity-log',       ...auth, activityLogRoutes);
 

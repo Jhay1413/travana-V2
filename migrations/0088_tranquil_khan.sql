@@ -1,0 +1,1 @@
+ALTER TABLE "org_isell_settings" ADD COLUMN "mode_explicit" boolean DEFAULT false NOT NULL;

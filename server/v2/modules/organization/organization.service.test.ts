@@ -82,7 +82,7 @@ describe("organizationService.update", () => {
   });
 
   it("copies the new plan's seat limit onto the organisation", async () => {
-    vi.mocked(planRepository.findByCode).mockResolvedValue({ code: "growth", seatLimit: 25 } as never);
+    vi.mocked(planRepository.findByCode).mockResolvedValue({ code: "growth", seatLimit: 25, isActive: true } as never);
     vi.mocked(organizationRepository.update).mockResolvedValue({ id: "o1" } as never);
 
     await organizationService.update("o1", { plan: "growth" });
@@ -92,7 +92,7 @@ describe("organizationService.update", () => {
   });
 
   it("sets seatLimit to null (unlimited) when the plan has no seat cap", async () => {
-    vi.mocked(planRepository.findByCode).mockResolvedValue({ code: "enterprise", seatLimit: null } as never);
+    vi.mocked(planRepository.findByCode).mockResolvedValue({ code: "enterprise", seatLimit: null, isActive: true } as never);
     vi.mocked(organizationRepository.update).mockResolvedValue({ id: "o1" } as never);
 
     await organizationService.update("o1", { plan: "enterprise" });
@@ -100,22 +100,28 @@ describe("organizationService.update", () => {
     expect(vi.mocked(organizationRepository.update).mock.calls[0][1]).toMatchObject({ seatLimit: null });
   });
 
-  it("keeps an explicit seatLimit (platform admin) and skips the plan lookup", async () => {
+  it("keeps an explicit seatLimit (platform admin) but still checks the plan exists", async () => {
+    vi.mocked(planRepository.findByCode).mockResolvedValue({ code: "growth", seatLimit: 25, isActive: true } as never);
     vi.mocked(organizationRepository.update).mockResolvedValue({ id: "o1" } as never);
 
     await organizationService.update("o1", { plan: "growth", seatLimit: 40 });
 
-    expect(planRepository.findByCode).not.toHaveBeenCalled();
+    expect(planRepository.findByCode).toHaveBeenCalledWith("growth");
     expect(vi.mocked(organizationRepository.update).mock.calls[0][1]).toMatchObject({ seatLimit: 40 });
   });
 
-  it("leaves seatLimit alone when the plan row is missing", async () => {
+  it("rejects an unknown plan code with 400 and does not update", async () => {
     vi.mocked(planRepository.findByCode).mockResolvedValue(null as never);
-    vi.mocked(organizationRepository.update).mockResolvedValue({ id: "o1" } as never);
 
-    await organizationService.update("o1", { plan: "growth" });
+    await expect(organizationService.update("o1", { plan: "ultra" })).rejects.toMatchObject({ statusCode: 400 });
+    expect(organizationRepository.update).not.toHaveBeenCalled();
+  });
 
-    expect(vi.mocked(organizationRepository.update).mock.calls[0][1]).not.toHaveProperty("seatLimit");
+  it("rejects an archived plan with 422", async () => {
+    vi.mocked(planRepository.findByCode).mockResolvedValue({ code: "old", seatLimit: 5, isActive: false } as never);
+
+    await expect(organizationService.update("o1", { plan: "old" })).rejects.toMatchObject({ statusCode: 422 });
+    expect(organizationRepository.update).not.toHaveBeenCalled();
   });
 
   it("throws 404 when the org to update is missing", async () => {

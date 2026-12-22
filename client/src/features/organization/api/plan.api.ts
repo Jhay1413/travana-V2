@@ -1,21 +1,16 @@
 import axiosClient from "@/api/client/axios-client";
+import { PLAN_ENDPOINTS } from "@/api/endpoints";
+import type { PublicPlan } from "@shared/billing/plan.contract";
 
-export type PlanCode = "starter" | "growth" | "enterprise";
+/** Plan codes come from the plans table (Super Admin edits them), so a code is just a string. */
+export type PlanCode = string;
 
-export interface Plan {
-  id:          string;
-  code:        PlanCode;
-  name:        string;
-  branchLimit: number | null;
-  seatLimit:   number | null;
-  priceCents:  number;
-  features:    Record<string, unknown>;
-  createdAt:   string;
-}
+/** The plan as an agency sees it (no Stripe ids). */
+export type Plan = PublicPlan;
 
 export const planApi = {
   list: async (): Promise<Plan[]> => {
-    const { data } = await axiosClient.get<{ data: Plan[] }>("/api/v2/plans");
+    const { data } = await axiosClient.get<{ data: Plan[] }>(PLAN_ENDPOINTS.publicList);
     return data?.data ?? (data as unknown as Plan[]);
   },
 };

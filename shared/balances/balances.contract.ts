@@ -153,6 +153,10 @@ export interface BalancePaymentLine {
   createdByName: string | null;
   /** ISO instant. */
   createdAt: string | null;
+  /** Topped up from an iSell check (shown as "From iSell"); staff can still edit or delete it like any payment. */
+  fromIsell: boolean;
+  /** London day of the iSell check it came from; null for staff payments (or when that check was purged). */
+  isellCheckedOn: string | null;
 }
 
 export interface BalanceDueChange {

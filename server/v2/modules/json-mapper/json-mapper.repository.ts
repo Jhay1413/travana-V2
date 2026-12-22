@@ -41,6 +41,11 @@ export const jsonMapperRepository = {
     return null;
   },
 
+  async findCountryById(id: string) {
+    const [row] = await db.select().from(country).where(eq(country.id, id)).limit(1);
+    return row ?? null;
+  },
+
   async findDestinationByName(name: string, countryId?: string) {
     if (!name) return null;
     return exactThenContains((p) => {

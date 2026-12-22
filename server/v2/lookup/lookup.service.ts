@@ -1,8 +1,8 @@
 import { lookupRepository } from './lookup.repository';
 
 export const lookupService = {
-  async getCountries() {
-    return lookupRepository.getCountries();
+  async getCountries(opts: { ids?: string[] } = {}) {
+    return lookupRepository.getCountries(opts);
   },
 
   async getDestinations(opts: { countryId?: string; search?: string; limit?: number; ids?: string[] }) {
@@ -17,8 +17,8 @@ export const lookupService = {
     return lookupRepository.getAccommodations(opts);
   },
 
-  async getBoardBasis() {
-    return lookupRepository.getBoardBasis();
+  async getBoardBasis(opts: { ids?: string[] } = {}) {
+    return lookupRepository.getBoardBasis(opts);
   },
 
   async getParks(parkId?: string) {
@@ -29,8 +29,8 @@ export const lookupService = {
     return lookupRepository.getLodges(parkId);
   },
 
-  async getPackageTypes() {
-    return lookupRepository.getPackageTypes();
+  async getPackageTypes(opts: { ids?: string[] } = {}) {
+    return lookupRepository.getPackageTypes(opts);
   },
 
   async getAccommodationTypes() {
@@ -41,8 +41,8 @@ export const lookupService = {
     return lookupRepository.getCottages();
   },
 
-  async getRoomTypes() {
-    return lookupRepository.getRoomTypes();
+  async getRoomTypes(opts: { ids?: string[] } = {}) {
+    return lookupRepository.getRoomTypes(opts);
   },
 
   async getAccommodationImages(accommodationId: string) {
