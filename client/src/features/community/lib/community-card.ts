@@ -61,3 +61,19 @@ export function communityCardFields(post: Pick<CommunityPost, "departureAirport"
     { label: "Travel date", value: formatTravelDate(post.travelDate) },
   ];
 }
+
+/**
+ * Makes a URL safe inside a double-quoted CSS url("..."). Existing percent escapes are left alone
+ * (the image proxy URL is already encoded, so encodeURI would turn %2F into %252F).
+ */
+export function cssUrl(value: string): string {
+  return value
+    .replace(/[\u0000-\u001F\u007F]/g, "")
+    .replace(/%(?![0-9A-Fa-f]{2})/g, "%25")
+    .replace(/"/g, "%22")
+    .replace(/\\/g, "%5C")
+    .replace(/ /g, "%20")
+    .replace(/\(/g, "%28")
+    .replace(/\)/g, "%29")
+    .replace(/'/g, "%27");
+}

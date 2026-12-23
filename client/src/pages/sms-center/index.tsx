@@ -343,7 +343,7 @@ function ComposeTab({ canSend }: { canSend: boolean }) {
           <CardContent>
             <div className="rounded-3xl border bg-muted/30 p-4 text-sm">
               <div className="mb-2 text-xs text-muted-foreground">Sample with John Smith → Tenerife</div>
-              <div className="whitespace-pre-wrap" data-testid="text-preview-body">{previewBody || "—"}</div>
+              <div className="whitespace-pre-wrap [overflow-wrap:anywhere]" data-testid="text-preview-body">{previewBody || "—"}</div>
             </div>
           </CardContent>
         </Card>
@@ -395,7 +395,7 @@ function ComposeTab({ canSend }: { canSend: boolean }) {
               This action cannot be undone.
             </DialogDescription>
           </DialogHeader>
-          <div className="rounded-2xl border bg-muted/30 p-3 text-sm whitespace-pre-wrap" data-testid="text-bulk-confirm-preview">
+          <div className="rounded-2xl border bg-muted/30 p-3 text-sm whitespace-pre-wrap [overflow-wrap:anywhere]" data-testid="text-bulk-confirm-preview">
             {previewBody}
           </div>
           <DialogFooter>

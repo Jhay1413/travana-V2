@@ -344,7 +344,7 @@ export function AskAiDialog({ open, onOpenChange }: AskAiDialogProps) {
                       className="flex justify-end"
                       data-testid={`message-user-${msg.id}`}
                     >
-                      <div className="max-w-[80%] rounded-2xl rounded-br-sm bg-gradient-to-br from-blue-600 to-indigo-600 px-4 py-2.5 text-sm text-white shadow-sm">
+                      <div className="max-w-[80%] whitespace-pre-wrap rounded-2xl rounded-br-sm bg-gradient-to-br from-blue-600 to-indigo-600 px-4 py-2.5 text-sm text-white shadow-sm [overflow-wrap:anywhere]">
                         {msg.text}
                       </div>
                     </motion.div>

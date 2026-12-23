@@ -47,6 +47,8 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useToggleFavorite } from "@/features/favorite/api/use-favorite-mutations";
 import { AnimatePresence, motion } from "framer-motion";
 import { formatFullDateTime } from "@/lib/note-time";
+import { WRAP_RICH_TEXT } from "@/lib/text-wrap";
+import { cn } from "@/lib/utils";
 import { EnquiryFormDialog } from "@/features/enquiry";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import type { Enquiry } from "@/features/enquiry/types";
@@ -197,7 +199,7 @@ function EnquiryReplyCard({ reply, transactionId }: { reply: TransactionNote; tr
       {isEditing ? (
         <div className="mt-1.5"><NoteEditor initialContent={reply.content || ""} onSubmit={handleEdit} onCancel={() => setIsEditing(false)} submitLabel="Save" isLoading={updateMutation.isPending} compact /></div>
       ) : (
-        <div className="mt-1 prose prose-sm max-w-none text-[11px] text-black/60 [&_a]:text-[#3b82f6] [&_ul]:pl-3 [&_ol]:pl-3" dangerouslySetInnerHTML={{ __html: reply.content || "" }} />
+        <div className={cn("mt-1 prose prose-sm max-w-none text-[11px] text-black/60 [&_a]:text-[#3b82f6] [&_ul]:pl-3 [&_ol]:pl-3", WRAP_RICH_TEXT)} dangerouslySetInnerHTML={{ __html: reply.content || "" }} />
       )}
       <NoteAttachments transactionId={transactionId} noteId={reply.id} />
     </div>

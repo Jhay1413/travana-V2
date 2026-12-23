@@ -5,6 +5,7 @@ import Link from "@tiptap/extension-link";
 import { Bold, Italic, List, ListOrdered, Link as LinkIcon, Undo, Redo } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { WRAP_RICH_TEXT } from "@/lib/text-wrap";
 
 interface RichTextEditorProps {
   content: string;
@@ -149,7 +150,7 @@ export function RichTextDisplay({ content, className }: { content: string; class
   // single space.
   return (
     <div
-      className={cn("prose prose-sm max-w-none whitespace-pre-wrap [overflow-wrap:anywhere]", className)}
+      className={cn("prose prose-sm max-w-none whitespace-pre-wrap", WRAP_RICH_TEXT, className)}
       dangerouslySetInnerHTML={{ __html: content }}
     />
   );

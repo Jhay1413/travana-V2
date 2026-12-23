@@ -262,7 +262,7 @@ export function NotificationsPanel({ userId }: NotificationsPanelProps) {
                         <span className="h-2 w-2 rounded-full bg-blue-500 flex-shrink-0" />
                       )}
                     </div>
-                    <p className="text-xs text-black/60 dark:text-white/60 line-clamp-2 mt-0.5">
+                    <p className="text-xs text-black/60 dark:text-white/60 line-clamp-2 mt-0.5 [overflow-wrap:anywhere]">
                       {notification.message}
                     </p>
                     <p className="text-xs text-black/40 dark:text-white/40 mt-1">

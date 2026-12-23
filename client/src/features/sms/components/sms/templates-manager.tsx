@@ -210,7 +210,7 @@ export function SmsTemplatesManager({ showStats = true }: { showStats?: boolean 
                   </button>
                 </div>
               </div>
-              <div className="mt-3 whitespace-pre-wrap rounded-2xl bg-black/[0.03] px-4 py-3 text-xs leading-relaxed text-black/70 dark:bg-white/[0.04] dark:text-white/70">
+              <div className="mt-3 whitespace-pre-wrap [overflow-wrap:anywhere] rounded-2xl bg-black/[0.03] px-4 py-3 text-xs leading-relaxed text-black/70 dark:bg-white/[0.04] dark:text-white/70">
                 {t.body}
               </div>
             </div>

@@ -52,7 +52,7 @@ export function PostPreviewFacebook({
         </div>
       </div>
 
-      <div className="px-3 pb-2.5 text-[13px] leading-snug text-slate-900">
+      <div className="px-3 pb-2.5 text-[13px] leading-snug text-slate-900 [overflow-wrap:anywhere]">
         <span dangerouslySetInnerHTML={{ __html: bodyHtml }} />
         {truncated && <span className="text-slate-500"> … See more</span>}
       </div>

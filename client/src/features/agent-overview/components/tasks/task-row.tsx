@@ -81,7 +81,7 @@ export function TaskRow({
             </>
           )}
           <span className="mx-1.5 text-social-muted">·</span>
-          <span className={cn(isDone && "line-through")} data-testid={`text-dashboard-task-title-${task.id}`}>
+          <span className={cn("[overflow-wrap:anywhere]", isDone && "line-through")} data-testid={`text-dashboard-task-title-${task.id}`}>
             {task.title}
           </span>
         </div>

@@ -142,7 +142,7 @@ export default function FeedbackPage() {
 
                   {isExpanded && (
                     <div className="border-t border-black/5 px-4 pb-4 pt-3">
-                      <p className="whitespace-pre-wrap text-sm text-black/70 mb-4" data-testid={`text-feedback-message-${item.id}`}>
+                      <p className="whitespace-pre-wrap text-sm text-black/70 mb-4 [overflow-wrap:anywhere]" data-testid={`text-feedback-message-${item.id}`}>
                         {item.message}
                       </p>
                       <div className="flex items-center justify-between gap-3">

@@ -521,7 +521,7 @@ function NotesTab({ employee }: { employee: Employee }) {
               <div className="text-sm font-semibold text-slate-800">{n.author}</div>
               <div className="text-xs text-slate-400">{n.date}</div>
             </div>
-            <p className="text-sm text-slate-600 leading-relaxed">{n.body}</p>
+            <p className="text-sm text-slate-600 leading-relaxed [overflow-wrap:anywhere]">{n.body}</p>
           </li>
         ))}
         {employee.notes.length === 0 && (

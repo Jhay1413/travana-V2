@@ -54,7 +54,7 @@ export function PostPreviewInstagram({ previewHtml, accountName = "your_account"
         <Bookmark className="ml-auto h-5 w-5" aria-hidden="true" />
       </div>
 
-      <div className="px-3 pb-2.5 pt-2 text-[13px] leading-snug text-slate-900">
+      <div className="px-3 pb-2.5 pt-2 text-[13px] leading-snug text-slate-900 [overflow-wrap:anywhere]">
         <span className="font-semibold">{accountName}</span>{" "}
         <span dangerouslySetInnerHTML={{ __html: captionHtml }} />
         {truncated && <span className="text-slate-500"> … more</span>}

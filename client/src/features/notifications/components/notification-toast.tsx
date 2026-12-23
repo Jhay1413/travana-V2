@@ -289,10 +289,10 @@ export function NotificationToast() {
                   <X className="h-3.5 w-3.5" />
                 </button>
               </div>
-              <div className={`mt-1 text-sm font-semibold ${style.titleColor}`} data-testid="text-notif-toast-title">
+              <div className={`mt-1 text-sm font-semibold [overflow-wrap:anywhere] ${style.titleColor}`} data-testid="text-notif-toast-title">
                 {currentNotif.title}
               </div>
-              <p className={`mt-1 text-xs leading-relaxed ${style.bodyColor} line-clamp-2`} data-testid="text-notif-toast-body">
+              <p className={`mt-1 text-xs leading-relaxed [overflow-wrap:anywhere] ${style.bodyColor} line-clamp-2`} data-testid="text-notif-toast-body">
                 {currentNotif.message}
               </p>
               <button
