@@ -66,7 +66,7 @@ function BubblePreview({ template, mappings, testId }: { template: WaTemplate; m
   const segments = previewSegments(template.body_text, mappings);
   return (
     <div className="rounded-xl bg-[#EFEAE2] p-3 dark:bg-[#0B141A]" data-testid={testId} title="Preview with example values">
-      <div className="ml-auto w-fit max-w-[92%] whitespace-pre-wrap rounded-xl rounded-tr-[4px] bg-[#D9FDD3] px-3 py-2 text-[13px] leading-snug text-[#111B21] shadow-sm dark:bg-[#005C4B] dark:text-[#E9EDEF]">
+      <div className="ml-auto w-fit max-w-[92%] whitespace-pre-wrap [overflow-wrap:anywhere] rounded-xl rounded-tr-[4px] bg-[#D9FDD3] px-3 py-2 text-[13px] leading-snug text-[#111B21] shadow-sm dark:bg-[#005C4B] dark:text-[#E9EDEF]">
         {template.header_text && <div className="mb-1 font-semibold">{template.header_text}</div>}
         {segments.map((s, i) =>
           s.kind === "value" ? (

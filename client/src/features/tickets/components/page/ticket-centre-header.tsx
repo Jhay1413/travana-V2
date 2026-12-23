@@ -19,7 +19,7 @@ export function TicketCentreHeader({ ticket, users }: { ticket: Ticket; users: A
           {ticket.resolvedAt ? ` · Resolved ${formatFullDateTime(ticket.resolvedAt)}` : ""}
         </span>
       </div>
-      <h1 className="mb-3.5 mt-2 text-[20px] font-semibold leading-[1.3] xl:text-[22px]" data-testid="ticket-thread-subject">
+      <h1 className="mb-3.5 mt-2 text-[20px] font-semibold leading-[1.3] [overflow-wrap:anywhere] xl:text-[22px]" data-testid="ticket-thread-subject">
         {ticket.subject}
       </h1>
       <TicketFieldSelects ticket={ticket} users={users} />

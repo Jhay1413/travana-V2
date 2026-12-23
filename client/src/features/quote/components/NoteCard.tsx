@@ -10,6 +10,8 @@ import type { Favorite } from "@/features/favorite/api/favorite.api";
 import type { TransactionNote } from "@/features/quote/types";
 import { formatRelativeTime } from "./quote-types";
 import { formatFullDateTime } from "@/lib/note-time";
+import { WRAP_RICH_TEXT } from "@/lib/text-wrap";
+import { cn } from "@/lib/utils";
 import { NoteEditor } from "@/components/shared/note-editor";
 import { ReplyCard } from "./ReplyCard";
 
@@ -168,7 +170,7 @@ export function NoteCard({
             // sourced from the plain-text `notes` summary in
             // server/v2/modules/ai-enquiry/ai-enquiry.types.ts:24), so the
             // line breaks need pre-wrap to render instead of collapsing.
-            className="mt-1 prose prose-sm max-w-none whitespace-pre-wrap [overflow-wrap:anywhere] text-[11px] leading-relaxed text-black/70 [&_a]:text-[#3b82f6] [&_ul]:pl-3 [&_ol]:pl-3"
+            className={cn("mt-1 prose prose-sm max-w-none whitespace-pre-wrap text-[11px] leading-relaxed text-black/70 [&_a]:text-[#3b82f6] [&_ul]:pl-3 [&_ol]:pl-3", WRAP_RICH_TEXT)}
             dangerouslySetInnerHTML={{ __html: note.content || "" }}
             data-testid={`note-content-${note.id}`}
           />

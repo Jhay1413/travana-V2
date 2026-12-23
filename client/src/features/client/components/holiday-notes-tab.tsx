@@ -8,6 +8,8 @@ import { useToast } from "@/hooks/use-toast";
 import { NoteEditor } from "@/components/shared/note-editor";
 import { useCreateNoteWithAttachments, NoteAttachments } from "@/features/note";
 import type { TransactionNote } from "@/features/quote/types";
+import { cn } from "@/lib/utils";
+import { WRAP_RICH_TEXT } from "@/lib/text-wrap";
 
 // ─── Notes tab ──────────────────────────────────────────────────────────────
 // Mock-styled note cards: light grey card, round avatar, blue author name with
@@ -150,7 +152,7 @@ export function HolidayNoteCard({
           </div>
         ) : (
           <div
-            className="prose prose-sm mt-1 max-w-none text-[13px] leading-relaxed text-black/70 3xl:text-[15px] [&_a]:text-avatar-blue-fg [&_ol]:pl-4 [&_ul]:pl-4"
+            className={cn("prose prose-sm mt-1 max-w-none text-[13px] leading-relaxed text-black/70 3xl:text-[15px] [&_a]:text-avatar-blue-fg [&_ol]:pl-4 [&_ul]:pl-4", WRAP_RICH_TEXT)}
             dangerouslySetInnerHTML={{ __html: note.content || "" }}
             data-testid={`holiday-note-content-${note.id}`}
           />
@@ -163,7 +165,7 @@ export function HolidayNoteCard({
                 <span className="font-semibold text-avatar-blue-fg">{reply.author_name || "Agent"}</span>
                 <span className="text-black/45"> – {formatNoteDateTime(reply.createdAt)}</span>
                 <div
-                  className="prose prose-sm mt-0.5 max-w-none leading-relaxed text-black/70"
+                  className={cn("prose prose-sm mt-0.5 max-w-none leading-relaxed text-black/70", WRAP_RICH_TEXT)}
                   dangerouslySetInnerHTML={{ __html: reply.content || "" }}
                 />
                 <NoteAttachments transactionId={transactionId} noteId={reply.id} />

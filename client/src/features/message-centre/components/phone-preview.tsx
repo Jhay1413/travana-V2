@@ -28,7 +28,7 @@ export function PhonePreview({ header, body, footer, button, time, variant = "wh
     <div className={variant === "whatsapp" ? PHONE_WHATSAPP : PHONE_PLAIN} data-testid="phone-preview">
       <div className={BUBBLE}>
         {header ? <b className="mb-1 block font-bold">{header}</b> : null}
-        <div className="whitespace-pre-wrap">{body || " "}</div>
+        <div className="whitespace-pre-wrap [overflow-wrap:anywhere]">{body || " "}</div>
         {footer ? <div className="mt-1.5 text-[11px] text-[#6B7280]">{footer}</div> : null}
         <div className="mt-0.5 text-right text-[10px] text-[#6B7280]">{time ?? nowLabel()}</div>
       </div>

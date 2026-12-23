@@ -157,9 +157,9 @@ function InboxMessageBubble({ message, dealHref }: { message: ConversationMessag
   if (message.isNote) {
     return (
       <div className="flex justify-end">
-        <div className="max-w-[78%]">
+        <div className="min-w-0 max-w-[78%]">
           <div className="rounded-2xl rounded-br-[4px] border border-[#FCD34D] bg-[#FFFBEB] px-3.5 py-2.5 text-[14px] leading-[1.55] text-slate-900 dark:border-amber-700/50 dark:bg-amber-950/30 dark:text-amber-100">
-            <p className="whitespace-pre-wrap">{message.body}</p>
+            <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{message.body}</p>
           </div>
           <div className="mt-1 text-right text-[11px] text-amber-800 dark:text-amber-200">
             Internal note · {message.authorName ?? "Team"} · {clockTime(message.sentAt)}
@@ -190,7 +190,7 @@ function InboxMessageBubble({ message, dealHref }: { message: ConversationMessag
           <img src={lunaImg} alt="Luna" className="h-full w-full scale-[1.55] object-cover object-[50%_8%]" />
         </span>
       )}
-      <div className="max-w-[78%]">
+      <div className="min-w-0 max-w-[78%]">
         <div
           className={cn(
             "px-3.5 py-2.5 text-[14px] leading-[1.55]",
@@ -202,13 +202,13 @@ function InboxMessageBubble({ message, dealHref }: { message: ConversationMessag
           {message.body &&
             (dealHref ? (
               // A portal "I'm interested" message: the deal's name opens the deal, like the link in the agent's alert.
-              <p className="whitespace-pre-wrap">
+              <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">
                 <Link href={dealHref} className="underline underline-offset-2" data-testid="conversation-deal-link">
                   {message.body}
                 </Link>
               </p>
             ) : (
-              <p className="whitespace-pre-wrap">{message.body}</p>
+              <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{message.body}</p>
             ))}
           {message.attachments && message.attachments.length > 0 && (
             <div className={cn("flex flex-col gap-1.5", message.body && "mt-2")}>
@@ -256,11 +256,11 @@ export function MessageBubble({
   if (message.isNote) {
     return (
       <div className="flex justify-center">
-        <div className="max-w-[80%] rounded-2xl border border-amber-400/40 bg-amber-400/10 px-4 py-2 text-sm text-amber-800 dark:text-amber-200">
+        <div className="min-w-0 max-w-[80%] [overflow-wrap:anywhere] rounded-2xl border border-amber-400/40 bg-amber-400/10 px-4 py-2 text-sm text-amber-800 dark:text-amber-200">
           <div className="mb-0.5 flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wide text-amber-600/80 dark:text-amber-300/80">
             <StickyNote className="h-3 w-3" /> Internal note · {clockTime(message.sentAt)}
           </div>
-          <p className="whitespace-pre-wrap">{message.body}</p>
+          <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{message.body}</p>
         </div>
       </div>
     );
@@ -299,7 +299,7 @@ export function MessageBubble({
 
   return (
     <div className={cn("flex", outbound ? "justify-end pr-3" : "justify-start pl-3")}>
-      <div className="relative max-w-[64%] pt-3">
+      <div className="relative min-w-0 max-w-[64%] pt-3">
         <span className={cn("absolute top-0 z-10", outbound ? "-right-3" : "-left-3")}>{avatar}</span>
         <div
           className={cn(
@@ -309,7 +309,7 @@ export function MessageBubble({
               : "rounded-tl-none border border-social-border bg-white text-black/85 dark:bg-card dark:text-white/90",
           )}
         >
-          {message.body && <p className="whitespace-pre-wrap">{message.body}</p>}
+          {message.body && <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{message.body}</p>}
           {message.attachments && message.attachments.length > 0 && (
             <div className={cn("flex flex-col gap-1.5", message.body && "mt-2")}>
               {message.attachments.map((a) => (

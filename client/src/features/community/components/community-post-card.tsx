@@ -1,7 +1,7 @@
 import type { CSSProperties, ReactNode } from "react";
 import { EyeOff } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { communityCover } from "../lib/community-card";
+import { communityCover, cssUrl } from "../lib/community-card";
 import { avatarColour, cardFacts, cardTitle, gbpWhole, initials, posterLabel, postedAgo, regionColours } from "../lib/community-feed-view";
 import { HIDDEN_BY_TRAVANA_LABEL } from "../lib/deal-finder-card";
 import type { CommunityPost } from "../types";
@@ -22,7 +22,7 @@ export interface CommunityPostCardProps {
 /** The card's art: the deal's first photo under a dark gradient, else the holiday type's colour gradient. */
 export function cardArtStyle(region: string, cover: string | null): CSSProperties {
   if (cover) {
-    const url = encodeURI(cover).replace(/"/g, "%22");
+    const url = cssUrl(cover);
     return { backgroundImage: `linear-gradient(180deg, rgba(15,27,46,.25) 0%, rgba(15,27,46,.7) 100%), url("${url}")`, backgroundSize: "cover", backgroundPosition: "center" };
   }
   const [from, to] = regionColours(region);

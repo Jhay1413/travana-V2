@@ -90,7 +90,7 @@ export function QuoteTasksSection({ quoteId, entityType = "quote", assignedUserI
                     <button type="button" onClick={() => toggleMutation.mutate(task.id)} className="shrink-0" data-testid={`button-toggle-task-${task.id}`}>
                       <Circle className="h-3.5 w-3.5 text-black/30" />
                     </button>
-                    <span className="flex-1 text-xs font-medium text-black/75" data-testid={`text-task-label-${task.id}`}>
+                    <span className="min-w-0 flex-1 text-xs font-medium text-black/75 [overflow-wrap:anywhere]" data-testid={`text-task-label-${task.id}`}>
                       {task.title}
                     </span>
                     <TaskPriorityPill priority={task.priority} testId={`pill-task-priority-${task.id}`} />
@@ -125,7 +125,7 @@ export function QuoteTasksSection({ quoteId, entityType = "quote", assignedUserI
                   <button type="button" onClick={() => toggleMutation.mutate(task.id)} className="shrink-0" data-testid={`button-toggle-task-${task.id}`}>
                     <CheckSquare className="h-3.5 w-3.5 text-emerald-500" />
                   </button>
-                  <span className="flex-1 text-xs font-medium text-black/40 line-through" data-testid={`text-task-label-${task.id}`}>
+                  <span className="min-w-0 flex-1 text-xs font-medium text-black/40 line-through [overflow-wrap:anywhere]" data-testid={`text-task-label-${task.id}`}>
                     {task.title}
                   </span>
                   <button

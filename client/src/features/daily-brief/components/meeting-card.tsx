@@ -41,7 +41,7 @@ export function MeetingCard({ meeting, onTick }: MeetingCardProps) {
               />
               <div className="min-w-0 flex-1">
                 <span className={cn("mr-2 inline-flex rounded-full px-2 py-0.5 text-[11px] font-semibold", KIND_STYLES[p.kind])}>{p.kind}</span>
-                <span className={cn("text-[13px] text-[#1F2937]", p.ticked && "text-[#4B5563] line-through")}>{p.text}</span>
+                <span className={cn("text-[13px] text-[#1F2937] [overflow-wrap:anywhere]", p.ticked && "text-[#4B5563] line-through")}>{p.text}</span>
                 {p.ticked && p.tickedByName && <span className="ml-2 text-[11px] text-[#4B5563]">Covered by {p.tickedByName}</span>}
               </div>
             </li>

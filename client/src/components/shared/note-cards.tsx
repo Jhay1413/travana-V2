@@ -135,7 +135,7 @@ export function NoteCards({
         <div>
           {visible.map((n) => (
             <div key={n.id} className="mb-2 rounded-[10px] bg-ticket-amber-bg px-3 py-2.5 text-[13px] leading-[1.55]">
-              <p className="whitespace-pre-wrap">{n.text}</p>
+              <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{n.text}</p>
               <div className="text-[12px] text-social-muted">{[n.by || "Note", n.when].filter(Boolean).join(" · ")}</div>
             </div>
           ))}

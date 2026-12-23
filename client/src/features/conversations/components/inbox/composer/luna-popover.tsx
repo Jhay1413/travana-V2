@@ -146,7 +146,7 @@ export function LunaPopover({ conversationId, firstName, disabled, onInsert }: L
                   )}
                 >
                   <div className="text-[12px] font-semibold text-[#6D28D9] dark:text-violet-300">{s.label}</div>
-                  <div className="mt-0.5 whitespace-pre-wrap text-[13px] leading-snug">{s.text}</div>
+                  <div className="mt-0.5 whitespace-pre-wrap text-[13px] leading-snug [overflow-wrap:anywhere]">{s.text}</div>
                 </button>
               ))}
         </div>

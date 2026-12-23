@@ -653,7 +653,7 @@ function TimelinePostCard({ post, onLike, onComment, onShare, onSave, onHide, on
           </DropdownMenu>
         </div>
 
-        <div className="mt-3 text-sm text-slate-700 dark:text-slate-300 leading-relaxed whitespace-pre-line">
+        <div className="mt-3 text-sm text-slate-700 dark:text-slate-300 leading-relaxed whitespace-pre-line [overflow-wrap:anywhere]">
           {renderMentionContent(post.content)}
         </div>
 
