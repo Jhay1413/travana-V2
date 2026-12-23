@@ -282,7 +282,6 @@ const PLATFORM_ADMIN_NAV: NavConfig = [
       { path: "/platform-admin/catalogue-changes", label: "Catalogue Changes", icon: History },
       { path: "/platform-admin/community-posts", label: "Community Posts", icon: Users },
       { path: "/platform-admin/plans", label: "Plans", icon: CircleDollarSign },
-      { path: "/platform-admin/grok-bot", label: "Platform Grok Bot", icon: Plug },
     ],
   },
   PLATFORM_DATA_MANAGEMENT_SECTION,

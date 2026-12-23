@@ -6,6 +6,7 @@ import type {
   AdminCommunityListParams,
   AdminStatusResult,
   AdminCommunityPostPage,
+  CommunityImportResult,
   CommunityListParams,
   CommunityPostPage,
   CommunitySettableStatus,
@@ -65,6 +66,17 @@ export function useSetCommunityStatus() {
   const queryClient = useQueryClient();
   return useMutation<AdminStatusResult, unknown, SetStatusInput>({
     mutationFn: ({ id, status }) => communityApi.adminSetStatus(id, status),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: communityKeys.all });
+    },
+  });
+}
+
+/** Super Admin: import deals from JSON file(s); the list refreshes so new posts show. */
+export function useImportCommunityPosts() {
+  const queryClient = useQueryClient();
+  return useMutation<CommunityImportResult, unknown, unknown[]>({
+    mutationFn: (deals) => communityApi.adminImport(deals),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: communityKeys.all });
     },

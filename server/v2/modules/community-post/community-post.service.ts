@@ -90,6 +90,17 @@ async function resolveFormOperator(operatorId: string, scope: Scope, warnings: s
   return null;
 }
 
+/**
+ * A saved form with no tour operator id (a JSON import keeps only the operator's name): the name is resolved exactly as for a
+ * scraper deal, so writers (admins / branch managers) auto-link the operator and everyone else gets it blank plus a warning.
+ */
+async function resolveOperatorByName(name: string | null, scope: Scope, warnings: string[]): Promise<string | null> {
+  if (!name?.trim()) return null;
+  const ids = await jsonMapperService.mapJsonToIds({ tourOperator: name }, scope.orgId, scope.userId, canWriteOperators(scope));
+  warnings.push(...ids.warnings);
+  return ids.tourOperatorId || null;
+}
+
 /** The Package Holiday type, looked up only when it is needed (a scraper deal, or a form with no usable holiday type). */
 async function packageHolidayType(): Promise<{ id: string; name: string }> {
   const row = await packageTypeSettingsService.findByName(COMMUNITY_HOLIDAY_TYPE_NAME);
@@ -115,7 +126,8 @@ async function buildMapping(post: CommunityPost, scope: Scope, imageUrls: readon
   const saved = post.form_values;
   if (saved && Object.keys(saved).length > 0) {
     const warnings: string[] = [];
-    const operatorId = await resolveFormOperator(typeof saved.tourOperatorId === "string" ? saved.tourOperatorId : "", scope, warnings);
+    const formOperatorId = typeof saved.tourOperatorId === "string" ? saved.tourOperatorId : "";
+    const operatorId = formOperatorId ? await resolveFormOperator(formOperatorId, scope, warnings) : await resolveOperatorByName(post.tour_operator, scope, warnings);
     const holidayType = await formHolidayType(saved);
     const mapping = buildQuoteFromFormValues(post, saved, holidayType, imageUrls, operatorId);
     return { payload: mapping.payload, warnings: [...warnings, ...mapping.warnings] };

@@ -11,6 +11,22 @@ import { expect, test } from "../helpers/fixtures";
 import { bookingImageRows, quoteImageRows, shopsWorld, type ShopsWorld } from "../helpers/shops";
 import { queryRows } from "../helpers/seed";
 
+/**
+ * A hotel-gallery "master" photo on a hotel of its own. The reference hotel (Hotel Playa Azul) is one global row shared by every
+ * spec, so a photo on it would show up on other specs' pages and the browser guard would refuse the fake host.
+ */
+async function insertMasterImageOnOwnHotel(tag: string): Promise<string> {
+  const [{ id: hotelId }] = await queryRows<{ id: string }>(
+    `insert into accomodation_list_table (name) values ($1) returning id`,
+    [`E2E Own Hotel ${tag} ${Date.now()}-${Math.random().toString(36).slice(2)}`],
+  );
+  const [{ id }] = await queryRows<{ id: string }>(
+    `insert into accommodation_images (accommodation_id, image_url) values ($1, $2) returning id`,
+    [hotelId, `https://images.e2e.test/hotel-master-${tag}-${Date.now()}-${Math.random().toString(36).slice(2)}.jpg`],
+  );
+  return id;
+}
+
 const IMG_A = "https://images.e2e.test/a.jpg";
 const IMG_B = "https://images.e2e.test/b.jpg";
 const OTHER_SHOP = "This deal belongs to another shop";
@@ -83,10 +99,7 @@ test.describe("quote images", () => {
 
   test("a shared hotel-gallery image is refused with 400 and the master row survives", async ({ page }) => {
     const o = await shopsWorld(page);
-    const [{ id: masterId }] = await queryRows<{ id: string }>(
-      `insert into accommodation_images (accommodation_id, image_url) values ($1, $2) returning id`,
-      [o.agency.ref.accommodation, `https://images.e2e.test/hotel-master-${Date.now()}-${Math.random().toString(36).slice(2)}.jpg`],
-    );
+    const masterId = await insertMasterImageOnOwnHotel("a");
     await signIn(page, o.agent2.email);
     const res = await page.request.delete(`/api/v2/quotes/${o.deal2.entityId}/images/${masterId}`);
     expect(res.status(), await res.text()).toBe(400);
@@ -129,10 +142,7 @@ test.describe("booking images", () => {
 
   test("a shared hotel-gallery image is refused with 400 through a booking too", async ({ page }) => {
     const o = await shopsWorld(page);
-    const [{ id: masterId }] = await queryRows<{ id: string }>(
-      `insert into accommodation_images (accommodation_id, image_url) values ($1, $2) returning id`,
-      [o.agency.ref.accommodation, `https://images.e2e.test/hotel-master-b-${Date.now()}-${Math.random().toString(36).slice(2)}.jpg`],
-    );
+    const masterId = await insertMasterImageOnOwnHotel("b");
     await signIn(page, o.agent2.email);
     const res = await page.request.delete(`/api/v2/bookings/${o.booked2.bookingId}/images/${masterId}`);
     expect(res.status(), await res.text()).toBe(400);

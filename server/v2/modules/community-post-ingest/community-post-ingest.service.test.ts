@@ -21,6 +21,7 @@ function row(over: Partial<CommunityPost> = {}): CommunityPost {
     created_at: new Date(), updated_at: new Date(), hook: null, caption: null, who_for: null, region: "other", ...over,
   } as CommunityPost;
 }
+const columnsOf = (r: CommunityPost) => ({ ...r, source_updated_at: null, raw_payload: null }) as Parameters<typeof hasContentChanged>[1];
 const input = (over: Record<string, unknown> = {}) => parseCommunityPostBody({ title: "T", destination: "Spain", nights: 7, travelDate: "2027-06-01", price: 499, priceBasis: "pp", ...over });
 
 beforeEach(() => {
@@ -84,6 +85,41 @@ describe("upsert", () => {
     mocks.repo.applyDelivery.mockClear();
     await communityPostIngestService.upsert("e1", input({ holidayType: "Cruise Package" }), {});
     expect(mocks.repo.applyDelivery.mock.calls[0][2].contentChanged).toBe(false);
+  });
+
+  it("without options the scraper source is used and no form is written (behaviour unchanged)", async () => {
+    mocks.repo.findBySourceExternalId.mockResolvedValue(null);
+    await communityPostIngestService.upsert("e1", input(), {});
+    expect(mocks.repo.findBySourceExternalId).toHaveBeenCalledWith("ai-scraper", "e1");
+    expect(mocks.repo.insert.mock.calls[0][0]).toMatchObject({ source: "ai-scraper" });
+    expect(mocks.repo.insert.mock.calls[0][0]).not.toHaveProperty("form_values");
+    mocks.repo.findBySourceExternalId.mockResolvedValue(row());
+    await communityPostIngestService.upsert("e1", input(), {});
+    expect(mocks.repo.applyDelivery.mock.calls[0][1]).not.toHaveProperty("form_values");
+  });
+
+  it("takes a source and a form: looked up and stored under that source", async () => {
+    mocks.repo.findBySourceExternalId.mockResolvedValue(null);
+    await communityPostIngestService.upsert("e1", input(), {}, { source: "json-import", formValues: { price: 1828 } });
+    expect(mocks.repo.findBySourceExternalId).toHaveBeenCalledWith("json-import", "e1");
+    expect(mocks.repo.insert.mock.calls[0][0]).toMatchObject({ source: "json-import", form_values: { price: 1828 } });
+    mocks.repo.findBySourceExternalId.mockResolvedValue(row({ source: "json-import" }));
+    await communityPostIngestService.upsert("e1", input(), {}, { source: "json-import", formValues: { price: 1828 } });
+    expect(mocks.repo.applyDelivery.mock.calls[0][1]).toMatchObject({ form_values: { price: 1828 } });
+  });
+
+  it("counts a changed form as content for a json-import post only (key order does not matter)", async () => {
+    const same = { a: 1, b: { c: 2, d: [1, 2] } };
+    const existing = row({ source: "json-import", form_values: { b: { d: [1, 2], c: 2 }, a: 1 } } as Partial<CommunityPost>);
+    mocks.repo.findBySourceExternalId.mockResolvedValue(existing);
+    await communityPostIngestService.upsert("e1", input(), {}, { source: "json-import", formValues: same });
+    expect(mocks.repo.applyDelivery.mock.calls[0][2].contentChanged).toBe(false);
+    mocks.repo.applyDelivery.mockClear();
+    await communityPostIngestService.upsert("e1", input(), {}, { source: "json-import", formValues: { ...same, a: 2 } });
+    expect(mocks.repo.applyDelivery.mock.calls[0][2].contentChanged).toBe(true);
+    // the same change on a scraper or Deal finder post is not a content change
+    expect(hasContentChanged(row({ form_values: { a: 1 } } as Partial<CommunityPost>), { ...columnsOf(row()), form_values: { a: 2 } })).toBe(false);
+    expect(hasContentChanged(row({ source: "deal-finder", form_values: { a: 1 } } as Partial<CommunityPost>), { ...columnsOf(row()), form_values: { a: 2 } })).toBe(false);
   });
 
   it("stamps the tile on a first delivery too", async () => {

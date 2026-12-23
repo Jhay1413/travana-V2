@@ -50,7 +50,6 @@ const PlatformAdminUsagePage = lazy(() => import("@/pages/platform-admin/usage")
 const PlatformAdminSupplierScrapersPage = lazy(() => import("@/pages/platform-admin/supplier-scrapers"));
 const PlatformAdminCatalogueChangesPage = lazy(() => import("@/pages/platform-admin/catalogue-changes"));
 const PlatformAdminPlansPage = lazy(() => import("@/pages/platform-admin/plans"));
-const PlatformAdminGrokBotPage = lazy(() => import("@/pages/platform-admin/grok-bot"));
 const ReferralAgentDashboard = lazy(() => import("@/pages/referral-agent"));
 const PublicQuotePage = lazy(() => import("@/pages/public-quote"));
 const AgentOverviewPage = lazy(() => import("@/pages/agent-overview"));
@@ -238,7 +237,7 @@ function AuthenticatedRouter() {
         <RoleRoute path="/platform-admin/catalogue-changes" allow={PLATFORM_ROLES} component={PlatformAdminCatalogueChangesPage} />
         <RoleRoute path="/platform-admin/community-posts" allow={PLATFORM_ROLES} component={PlatformAdminCommunityPostsPage} />
         <RoleRoute path="/platform-admin/plans" allow={PLATFORM_ROLES} component={PlatformAdminPlansPage} />
-        <RoleRoute path="/platform-admin/grok-bot" allow={PLATFORM_ROLES} component={PlatformAdminGrokBotPage} />
+        <Route path="/platform-admin/grok-bot">{() => <Redirect to="/platform-admin" />}</Route>
         <RoleRoute path="/platform-admin/usage" allow={PLATFORM_ROLES} component={PlatformAdminUsagePage} />
         <RoleRoute path="/platform-admin/users" allow={PLATFORM_ROLES} component={PlatformAdminUsersPage} />
         <RoleRoute path="/platform-admin/organizations/:id" allow={PLATFORM_ROLES} component={PlatformAdminOrgPage} />

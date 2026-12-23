@@ -99,7 +99,8 @@ const REPLACE = { NEXT_YEAR_JUN: (year: number) => `${year + 1}-06-14` } as cons
 function planTravel(plan: DealPlan, today: string): string | null {
   if (plan.travel === "NEXT_YEAR_JUN") return REPLACE.NEXT_YEAR_JUN(Number(today.slice(0, 4)));
   if (plan.travel) return plan.travel;
-  if (plan.pastTravel) return addDays(today, -20);
+  // Always before the first of the current month (the calendar starts there), whatever day it is today.
+  if (plan.pastTravel) return addDays(`${today.slice(0, 8)}01`, -10);
   if (plan.travelIn !== undefined) return addDays(today, plan.travelIn);
   return null;
 }

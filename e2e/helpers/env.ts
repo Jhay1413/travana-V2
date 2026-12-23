@@ -35,6 +35,10 @@ export const PORTAL_ORIGIN = `http://${PORTAL_HOSTNAME}:${E2E_PORT}`;
 export const FAKE_PROVIDERS_PORT = 5056;
 export const FAKE_PROVIDERS_URL = `http://127.0.0.1:${FAKE_PROVIDERS_PORT}`;
 
+/** Where the loopback fake of iSell listens (helpers/fake-isell.ts). The test server's iSell reader is pointed at it. */
+export const FAKE_ISELL_PORT = 5058;
+export const FAKE_ISELL_URL = `http://127.0.0.1:${FAKE_ISELL_PORT}`;
+
 /** Stripe in the test server: a made-up key and secrets, with the SDK pointed at the loopback fake (helpers/fake-providers.ts). */
 export const E2E_STRIPE_SECRET_KEY = "sk_test_e2e_not_a_real_key";
 export const E2E_STRIPE_WEBHOOK_SECRET = "whsec_e2e_not_a_real_secret";
@@ -92,6 +96,10 @@ export function buildServerEnv(parent: Record<string, string | undefined> = proc
     CONNEXA_BASE_URL: `${FAKE_PROVIDERS_URL}/connexa`,
     CONNEXA_EMAIL: FAKE_CONNEXA_EMAIL,
     CONNEXA_PASSWORD: FAKE_CONNEXA_PASSWORD,
+    // iSell: the reader talks to the loopback fake only (the safety guard refuses any other ISELL_BASE_URL). Loopback is allowed
+    // explicitly because this server runs with NODE_ENV=development. The background worker stays OFF (ISELL_READER_ENABLED is forbidden).
+    ISELL_BASE_URL: FAKE_ISELL_URL,
+    ISELL_ALLOW_LOOPBACK: "1",
     // Links in automatic messages need a site address (a message with no address in front of its link is not sent).
     PUBLIC_BASE_URL: BASE_URL,
     // Emails are only printed to the server log. RESEND_API_KEY is deliberately never set.

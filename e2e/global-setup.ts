@@ -19,6 +19,7 @@ import { BASE_URL, BROWSER_LOG, CANARY_FILE, E2E_STATE_DIR, OUTBOUND_LOG, TEST_D
 import { BROWSER_ARGS, installBrowserGuard } from "./helpers/browser-guard";
 import { formatRunViolations, readOutboundAttempts, readRunViolations } from "./helpers/outbound-report";
 import { startFakeProviders, type RunningFakeProviders } from "./helpers/fake-providers";
+import { startFakeIsell, type RunningFakeIsell } from "./helpers/fake-isell";
 import { assertSafeDatabaseUrl, assertSafeServerEnv } from "./helpers/safety-guard";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
@@ -126,6 +127,14 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
   if (alreadyUp) throw new Error(`Something already answers on ${BASE_URL}. Stop the leftover E2E server first.`);
   // The fake SMS / WhatsApp providers, on this machine only, before the server that points at them.
   const fakeProviders: RunningFakeProviders = await startFakeProviders();
+  // A fake iSell on this machine only: the reader logs in to it and reads synthetic pages (helpers/fake-isell.ts).
+  let fakeIsell: RunningFakeIsell;
+  try {
+    fakeIsell = await startFakeIsell();
+  } catch (err) {
+    await fakeProviders.close();
+    throw err;
+  }
   mkdirSync(path.join(root, "test-results"), { recursive: true });
   mkdirSync(E2E_STATE_DIR, { recursive: true });
   refuseIfLeftoverViolations();
@@ -151,12 +160,14 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
   } catch (err) {
     killTree(child);
     await fakeProviders.close();
+    await fakeIsell.close();
     throw err;
   }
 
   return async () => {
     killTree(child);
     await fakeProviders.close();
+    await fakeIsell.close();
     await new Promise<void>((resolve) => log.end(resolve));
     const problems: string[] = [];
     // 1. The outbound check comes first, so nothing below can skip it.

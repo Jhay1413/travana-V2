@@ -204,7 +204,7 @@ test.describe("Automatic messages on the Messages page", () => {
     expect((await dataOf<{ autoChannel: string }>(await request.get(SETTINGS))).autoChannel).toBe("sms");
     // Money has no place in a message template, and the portal link is required for "portal ready".
     const bad = (variables: unknown) => ({ templateName: "portal_ready_msg", templateLanguage: "en_GB", channelId: "fake-wa-channel", variables });
-    expect((await request.put(TEMPLATE("balance_reminder"), { data: bad({ "1": { source: "balance_due" } }) })).status()).toBe(400);
+    expect((await request.put(TEMPLATE("departure_reminder"), { data: bad({ "1": { source: "balance_due" } }) })).status()).toBe(400);
     expect((await request.put(TEMPLATE("portal_ready"), { data: bad({ "1": { source: "client_first_name" } }) })).status()).toBe(400);
   });
 });

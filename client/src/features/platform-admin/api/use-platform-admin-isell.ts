@@ -1,12 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { GrokRoutineInput, IsellLoginInput, IsellMode, IsellPauseReason } from "@/features/isell-check";
+import type { IsellLoginInput, IsellMode, IsellPauseReason } from "@/features/isell-check";
 import { platformAdminIsellApi, type AdminIsellUpdate } from "./platform-admin-isell.api";
 
 export const adminIsellKeys = {
   org: (orgId: string) => ["platform-admin", "org", orgId, "isell"] as const,
   credentials: (orgId: string) => ["platform-admin", "org", orgId, "isell", "credentials"] as const,
-  tokens: () => ["platform-admin", "isell-platform", "tokens"] as const,
-  routine: () => ["platform-admin", "isell-platform", "routine"] as const,
 };
 
 export function useAdminOrgIsell(orgId: string | undefined) {
@@ -77,54 +75,4 @@ export function useConfirmAdminIsellTradingName(orgId: string) {
 export function useResetAdminIsellTradingName(orgId: string) {
   const refresh = useRefreshOrg(orgId);
   return useMutation({ mutationFn: () => platformAdminIsellApi.resetTradingName(orgId), onSuccess: refresh });
-}
-
-// The platform Grok Bot page: token and routine.
-export function usePlatformIsellTokens() {
-  return useQuery({ queryKey: adminIsellKeys.tokens(), queryFn: platformAdminIsellApi.tokens });
-}
-
-export function useCreatePlatformIsellToken() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (name: string) => platformAdminIsellApi.createToken(name),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: adminIsellKeys.tokens() });
-      qc.invalidateQueries({ queryKey: ["platform-admin", "audit"] });
-    },
-  });
-}
-
-export function useRevokePlatformIsellToken() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (id: string) => platformAdminIsellApi.revokeToken(id),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: adminIsellKeys.tokens() });
-      qc.invalidateQueries({ queryKey: ["platform-admin", "audit"] });
-    },
-  });
-}
-
-export function usePlatformIsellRoutine() {
-  return useQuery({ queryKey: adminIsellKeys.routine(), queryFn: platformAdminIsellApi.routine });
-}
-
-export function useSavePlatformIsellRoutine() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (input: GrokRoutineInput) => platformAdminIsellApi.saveRoutine(input),
-    onSuccess: (saved) => {
-      qc.setQueryData(adminIsellKeys.routine(), saved);
-      qc.invalidateQueries({ queryKey: ["platform-admin", "audit"] });
-    },
-  });
-}
-
-export function useTestPlatformIsellRoutine() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: () => platformAdminIsellApi.testRoutine(),
-    onSettled: () => qc.invalidateQueries({ queryKey: adminIsellKeys.routine() }),
-  });
 }

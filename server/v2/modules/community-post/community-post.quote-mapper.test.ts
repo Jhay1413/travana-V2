@@ -4,6 +4,7 @@ import {
   assertCommunityPostUsable,
   buildQuoteFromFormValues,
   buildQuoteFromIngest,
+  cruiseStayRows,
   ingestMapperInput,
   mergeSavedFormValues,
   pricesForTwoAdults,
@@ -145,6 +146,23 @@ describe("buildQuoteFromFormValues", () => {
   it("takes the operator the caller resolved, blank when none", () => {
     const { payload } = buildQuoteFromFormValues(post(), saved, holiday, [], null) as unknown as { payload: Record<string, unknown> };
     expect(payload.main_tour_operator_id).toBeUndefined();
+  });
+
+  it("drops ordinary extra hotels but keeps a cruise's pre and post stay rows", () => {
+    const stay = (cruiseStay: "pre" | "post" | undefined, accommodationId: string) => ({ accommodationId, boardBasisId: "", roomType: "", checkInDate: "2027-06-11", checkInTime: "", noOfNights: 1, bookingRef: "", tourOperatorId: "", cost: 0, commission: 0, isIncludedInPackage: true, ...(cruiseStay ? { cruiseStay } : {}) });
+    const cruise = { ...saved, packageType: "pt3", extraAccommodations: [stay(undefined, "extra"), stay("pre", "h-pre"), stay("post", "h-post"), null] };
+    const { payload } = buildQuoteFromFormValues(post(), cruise, { id: "pt3", name: "Cruise Package" }, [], "to9") as unknown as { payload: { extraAccommodations: { accomodation_id?: string; accommodation_id?: string }[] } };
+    expect(JSON.stringify(payload.extraAccommodations)).toContain("h-pre");
+    expect(JSON.stringify(payload.extraAccommodations)).toContain("h-post");
+    expect(JSON.stringify(payload.extraAccommodations)).not.toContain("extra");
+    expect(payload.extraAccommodations).toHaveLength(2);
+  });
+
+  it("drops every extra hotel of a deal finder post (no cruise stay rows)", () => {
+    const row = { accommodationId: "extra", noOfNights: 2 };
+    const { payload } = buildQuoteFromFormValues(post(), { ...saved, extraAccommodations: [row] }, holiday, [], "to9") as unknown as { payload: { extraAccommodations: unknown[] } };
+    expect(payload.extraAccommodations).toEqual([]);
+    expect(cruiseStayRows([])).toEqual([]);
   });
 
   it("keeps the form's own holiday type shape (a Hot Tub Break has no flights or hotel row)", () => {

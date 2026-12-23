@@ -3,6 +3,7 @@ import { ListPager } from "@/components/shared/list-pager";
 import { useToast } from "@/hooks/use-toast";
 import { errorMessage } from "@/features/social";
 import { cn } from "@/lib/utils";
+import { CommunityImportJson } from "./community-import-json";
 import { useAdminCommunityPosts, useSetCommunityStatus } from "../api/use-community-queries";
 import { communityPriceLabel, communitySubtitle } from "../lib/community-card";
 import { adminStatusLabel, nextAdminStatus } from "../lib/admin-status";
@@ -81,6 +82,9 @@ export function AdminCommunityPage() {
           className={cn(CONTROL, "w-72")}
           data-testid="input-admin-community-search"
         />
+        <span className="ml-auto">
+          <CommunityImportJson />
+        </span>
       </div>
 
       {list.isError ? (

@@ -290,6 +290,31 @@ describe("addToSocial", () => {
       const agent = await communityPostService.addToSocial("c1", scope());
       expect(agent.warnings[0]).toContain('"Jet2 Holidays"');
     });
+    describe("a saved form with no tour operator id (JSON import)", () => {
+      const blank = () => post({ tour_operator: "easyJet holidays", form_values: form({ tourOperatorId: "" }) });
+      it("resolves the post's operator name like a scraper deal: an admin or branch manager auto-links it", async () => {
+        mocks.repo.findVisibleById.mockResolvedValue(blank());
+        mocks.mapper.mapJsonToIds.mockResolvedValue({ tourOperatorId: "to5", warnings: ['Added "easyJet holidays" to your tour operators'] });
+        const result = await communityPostService.addToSocial("c1", scope({ orgRole: "org_admin", orgRoles: ["org_admin"] }));
+        expect(mocks.mapper.mapJsonToIds).toHaveBeenCalledWith({ tourOperator: "easyJet holidays" }, "o1", "u1", true);
+        expect(mocks.quote.createSocialQuote.mock.calls[0][1]).toMatchObject({ main_tour_operator_id: "to5" });
+        expect(result.warnings).toContain('Added "easyJet holidays" to your tour operators');
+        expect(mocks.link.isOperatorLinked).not.toHaveBeenCalled();
+      });
+      it("leaves it blank with a warning for everyone else", async () => {
+        mocks.repo.findVisibleById.mockResolvedValue(blank());
+        mocks.mapper.mapJsonToIds.mockResolvedValue({ tourOperatorId: "", warnings: ["\"easyJet holidays\" isn't in your agency's tour operators. Ask an admin to add it on Tour Operators."] });
+        const result = await communityPostService.addToSocial("c1", scope());
+        expect(mocks.mapper.mapJsonToIds).toHaveBeenCalledWith({ tourOperator: "easyJet holidays" }, "o1", "u1", false);
+        expect(mocks.quote.createSocialQuote.mock.calls[0][1]).not.toHaveProperty("main_tour_operator_id", "to5");
+        expect(result.warnings[0]).toContain("isn't in your agency's tour operators");
+      });
+      it("does nothing when the post has no operator name either", async () => {
+        mocks.repo.findVisibleById.mockResolvedValue(post({ tour_operator: null, form_values: form({ tourOperatorId: "" }) }));
+        await communityPostService.addToSocial("c1", scope());
+        expect(mocks.mapper.mapJsonToIds).not.toHaveBeenCalled();
+      });
+    });
     it("blanks an operator that is not in the catalogue", async () => {
       mocks.repo.findVisibleById.mockResolvedValue(post({ form_values: form({ tourOperatorId: "gone" }) }));
       mocks.link.isOperatorLinked.mockResolvedValue(false);

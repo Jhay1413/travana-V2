@@ -25,6 +25,7 @@ export const COMMUNITY_POST_ENDPOINTS = {
   addToSocial: (id: string) => `${API_V2}/community-posts/${encodeURIComponent(id)}/add-to-social`,
   adminList: `${API_V2}/platform-admin/community-posts`,
   adminStatus: (id: string) => `${API_V2}/platform-admin/community-posts/${encodeURIComponent(id)}`,
+  adminImport: `${API_V2}/platform-admin/community-posts/import`,
 } as const;
 
 /** The staff endpoints the quote form uses (the deal finder form swaps them for its own, see DEAL_FINDER_ENDPOINTS). */

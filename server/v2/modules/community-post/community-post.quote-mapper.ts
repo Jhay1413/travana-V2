@@ -177,8 +177,16 @@ export function mergeSavedFormValues(saved: Record<string, unknown>): QuoteFormV
 }
 
 /**
+ * The saved form's pre- and post-cruise hotel rows (marked cruiseStay). They belong to the cruise itself, so they are the one kind
+ * of extra accommodation a community copy keeps; every ordinary extra is dropped.
+ */
+export function cruiseStayRows(rows: QuoteFormValues["extraAccommodations"]): QuoteFormValues["extraAccommodations"] {
+  return rows.filter((row) => Boolean(row) && typeof row === "object" && (row.cruiseStay === "pre" || row.cruiseStay === "post"));
+}
+
+/**
  * The create-quote payload for a Deal finder's post: its saved form goes through the same builder as the quote form, so the
- * quote is exactly what the form describes. Dropped: extras and tags; commission is forced to 0 and the lead source cleared;
+ * quote is exactly what the form describes. Dropped: extras (except a cruise's pre / post hotel stays) and tags; commission is forced to 0 and the lead source cleared;
  * the quote is "quoted" and open to social. `operatorId` is the form's tour operator AFTER the caller applied the agency
  * operator rule (linked, auto-linked, or null = blank).
  */
@@ -206,7 +214,7 @@ export function buildQuoteFromFormValues(
     attractionTickets: [],
     loungePasses: [],
     airportParkings: [],
-    extraAccommodations: [],
+    extraAccommodations: cruiseStayRows(values.extraAccommodations),
     tags: [],
     not_for_social: false,
   };

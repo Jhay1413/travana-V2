@@ -164,6 +164,32 @@ export interface AdminCommunityListParams {
   status?: CommunityAdminStatus;
 }
 
+export type CommunityImportOutcome = "created" | "updated" | "ignored" | "failed";
+
+/** One deal of a JSON import, as the server reports it. */
+export interface CommunityImportRow {
+  index: number;
+  externalId: string | null;
+  title: string | null;
+  outcome: CommunityImportOutcome;
+  error?: string;
+  warnings: string[];
+}
+
+export interface CommunityImportTotals {
+  received: number;
+  created: number;
+  updated: number;
+  ignored: number;
+  failed: number;
+}
+
+/** What POST /platform-admin/community-posts/import answers with. */
+export interface CommunityImportResult {
+  results: CommunityImportRow[];
+  totals: CommunityImportTotals;
+}
+
 /** The only statuses the Super Admin can set. */
 export type CommunitySettableStatus = "active" | "hidden";
 

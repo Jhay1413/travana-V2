@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { COMMUNITY_POST_SOURCE_JSON_IMPORT } from "@shared/schema";
 import type { CommunityPost, CommunityPostImage } from "@shared/schema";
 import { communityRegionFor } from "@shared/community/community-region";
 import { AppError } from "../../utils/error-handler";
@@ -7,7 +8,7 @@ import { communityPostIngestRepository as repo } from "./community-post-ingest.r
 import { copyCommunityImages, deleteCommunityImages } from "./community-post-ingest.images";
 import { parseBatchItem } from "./community-post-ingest.validator";
 import { COMMUNITY_POST_SOURCE } from "./community-post-ingest.types";
-import type { BatchItemResult, CommunityPostInput, CommunityPostWrite, UpsertResult } from "./community-post-ingest.types";
+import type { BatchItemResult, CommunityPostInput, CommunityPostWrite, UpsertOptions, UpsertResult } from "./community-post-ingest.types";
 
 const MAX_RAW_PAYLOAD_CHARS = 100_000;
 
@@ -26,6 +27,16 @@ function sameMoney(a: string | null, b: string | null): boolean {
 }
 
 const SEP = "\u0000";
+
+/** JSON with sorted keys, so two equal objects compare equal whatever their key order (jsonb reorders keys). */
+function stableJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(stableJson).join(",")}]`;
+  if (value && typeof value === "object") {
+    const entries = Object.entries(value as Record<string, unknown>).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+    return `{${entries.map(([key, item]) => `${JSON.stringify(key)}:${stableJson(item)}`).join(",")}}`;
+  }
+  return JSON.stringify(value) ?? "null";
+}
 
 /**
  * True when the delivery changes the deal itself: any content field, or the list of photos the scraper asked for.
@@ -53,7 +64,10 @@ export function hasContentChanged(existing: CommunityPost, next: CommunityPostWr
     existing.caption !== next.caption ||
     existing.who_for !== next.who_for ||
     existing.hashtags.join(SEP) !== next.hashtags.join(SEP) ||
-    existing.source_image_urls.join(SEP) !== next.source_image_urls.join(SEP)
+    existing.source_image_urls.join(SEP) !== next.source_image_urls.join(SEP) ||
+    // A JSON import carries the whole quote form: a change to it (flight times, room...) is a content change too.
+    // Scraper and Deal finder posts are unaffected.
+    (existing.source === COMMUNITY_POST_SOURCE_JSON_IMPORT && next.form_values !== undefined && stableJson(existing.form_values ?? null) !== stableJson(next.form_values))
   );
 }
 
@@ -70,7 +84,7 @@ export function isIgnoredDelivery(existing: CommunityPost, incoming: Date | null
 }
 
 /** Wire input -> table columns (PROVISIONAL field list: change the mapping here with the validator). */
-function toColumns(input: CommunityPostInput, images: CommunityPostImage[], raw: unknown): CommunityPostWrite {
+function toColumns(input: CommunityPostInput, images: CommunityPostImage[], raw: unknown, formValues?: Record<string, unknown>): CommunityPostWrite {
   return {
     title: input.title,
     subtitle: input.subtitle,
@@ -96,6 +110,7 @@ function toColumns(input: CommunityPostInput, images: CommunityPostImage[], raw:
     source_image_urls: input.images,
     source_updated_at: input.sourceUpdatedAt,
     raw_payload: boundedRawPayload(raw),
+    ...(formValues ? { form_values: formValues } : {}),
   };
 }
 
@@ -103,11 +118,11 @@ function toResult(post: CommunityPost, outcome: UpsertResult["outcome"]): Upsert
   return { id: post.id, externalId: post.external_id, status: post.status, outcome };
 }
 
-async function updateExisting(existing: CommunityPost, input: CommunityPostInput, raw: unknown): Promise<UpsertResult> {
+async function updateExisting(existing: CommunityPost, input: CommunityPostInput, raw: unknown, formValues?: Record<string, unknown>): Promise<UpsertResult> {
   if (isIgnoredDelivery(existing, input.sourceUpdatedAt)) return toResult(existing, "ignored");
 
   const images = await copyCommunityImages(existing.id, input.images, existing.images);
-  const { source_updated_at: _incoming, ...columns } = toColumns(input, images, raw);
+  const { source_updated_at: _incoming, ...columns } = toColumns(input, images, raw, formValues);
   const updated = await repo.applyDelivery(existing.id, columns, {
     incomingSourceUpdatedAt: input.sourceUpdatedAt,
     contentChanged: hasContentChanged(existing, { ...columns, source_updated_at: input.sourceUpdatedAt }),
@@ -122,19 +137,20 @@ async function updateExisting(existing: CommunityPost, input: CommunityPostInput
 
 export const communityPostIngestService = {
   /** Idempotent upsert by (source, externalId): "created" the first time, "updated" after, "ignored" for a stale delivery. */
-  async upsert(externalId: string, input: CommunityPostInput, raw: unknown): Promise<UpsertResult> {
-    const existing = await repo.findBySourceExternalId(COMMUNITY_POST_SOURCE, externalId);
-    if (existing) return updateExisting(existing, input, raw);
+  async upsert(externalId: string, input: CommunityPostInput, raw: unknown, options: UpsertOptions = {}): Promise<UpsertResult> {
+    const source = options.source ?? COMMUNITY_POST_SOURCE;
+    const existing = await repo.findBySourceExternalId(source, externalId);
+    if (existing) return updateExisting(existing, input, raw, options.formValues);
 
     const id = randomUUID();
     const images = await copyCommunityImages(id, input.images, []);
     try {
       const created = await repo.insert({
         id,
-        source: COMMUNITY_POST_SOURCE,
+        source,
         external_id: externalId,
         status: "active",
-        ...toColumns(input, images, raw),
+        ...toColumns(input, images, raw, options.formValues),
       });
       return toResult(created, "created");
     } catch (err) {
@@ -142,9 +158,9 @@ export const communityPostIngestService = {
       await deleteCommunityImages(images);
       if (!isUniqueViolation(err)) throw err;
       // A concurrent first delivery of the same post won the race: apply this one as an update on top of it.
-      const winner = await repo.findBySourceExternalId(COMMUNITY_POST_SOURCE, externalId);
+      const winner = await repo.findBySourceExternalId(source, externalId);
       if (!winner) throw err;
-      return updateExisting(winner, input, raw);
+      return updateExisting(winner, input, raw, options.formValues);
     }
   },
 

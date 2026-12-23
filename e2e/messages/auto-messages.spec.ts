@@ -10,12 +10,14 @@ import { queryRows, seedDealsAgency } from "../helpers/seed";
 import { londonToday } from "../helpers/team";
 
 /**
- * The Automatic messages tab: nine rows, switches that refuse without an approved template, the paused states, quiet hours, the days
+ * The Automatic messages tab: eight rows, switches that refuse without an approved template, the paused states, quiet hours, the days
  * box, "Coming up", and the old booking-confirmation path for an agency that never saved a rule. The one fake provider is reset and
  * its calls are counted, so this file runs in the serial lane.
  */
 
-const KEYS = ["booking_confirmation", "portal_ready", "balance_reminder", "departure_reminder", "portal_sign_in", "quote_follow_up", "welcome_home", "birthday", "out_of_hours"] as const;
+const KEYS = ["booking_confirmation", "portal_ready", "departure_reminder", "portal_sign_in", "quote_follow_up", "welcome_home", "birthday", "out_of_hours"] as const;
+/** The balance messages staff send by hand from Balances: the server lists them after the automatic ones; the page shows them in their own table. */
+const STAFF_KEYS = ["balance_chase_1", "balance_chase_2", "balance_chase_final", "balance_new_date"] as const;
 
 test.beforeEach(async () => {
   test.setTimeout(180_000);
@@ -73,16 +75,16 @@ async function book(page: Page, agency: MessagesAgency, phone = "07700900123") {
 }
 
 test.describe("the table", () => {
-  test("lists the nine messages, with the sign-in link always on and the rest off", async ({ page }) => {
+  test("lists the eight automatic messages, with the sign-in link always on and the rest off", async ({ page }) => {
     const agency = await seedMessagesAgency();
     await openMessages(page, agency.adminEmail, "automatic");
     for (const key of KEYS) await expect(row(page, key), key).toBeVisible();
     await expect(page.getByTestId("auto-table").getByRole("row")).toHaveCount(KEYS.length + 1);
     await expect(page.getByTestId("auto-always-on-portal_sign_in")).toHaveText("Always on");
     for (const key of KEYS.filter((k) => k !== "portal_sign_in")) await expect(note(page, key), key).toHaveText(/^(Off|Pick|Add|Write|Template|WhatsApp|Text)/);
-    expect(await dataOf<AutoView>(await page.request.get(API.autoMessages)).then((v) => v.items.map((i) => i.key))).toEqual([...KEYS]);
+    expect(await dataOf<AutoView>(await page.request.get(API.autoMessages)).then((v) => v.items.map((i) => i.key))).toEqual([...KEYS, ...STAFF_KEYS]);
     // The four built-in timings read in plain words.
-    await expect(page.getByTestId("auto-when-balance_reminder")).toContainText("before departure");
+    await expect(page.getByTestId("auto-when-departure_reminder")).toContainText("before departure");
     await expect(page.getByTestId("auto-when-quote_follow_up")).toContainText("after the quote is sent");
     await expect(page.getByTestId("auto-when-welcome_home")).toContainText("after they return home");
     await expect(page.getByTestId("auto-when-birthday")).toContainText("birthday");
@@ -142,8 +144,8 @@ test.describe("switching on", () => {
     await expect(note(page, "booking_confirmation")).toHaveText("On");
     await expect(note(page, "booking_confirmation")).toHaveAttribute("data-tone", "green");
     expect(await itemOf(page.request, "booking_confirmation")).toMatchObject({ on: true, state: "sending" });
-    // The count leaves out the always-on sign-in link (it has no switch): booking confirmation on makes it 1 of the 8 switchable ones.
-    await expect(page.getByText(/^1 of 8$/).first()).toBeVisible();
+    // The count leaves out the always-on sign-in link (it has no switch): booking confirmation on makes it 1 of the 7 switchable ones.
+    await expect(page.getByText(/^1 of 7$/).first()).toBeVisible();
     await expect(page.getByRole("tab", { name: /^Automatic messages/ })).toContainText("1 on");
 
     // And off again.
@@ -170,20 +172,20 @@ test.describe("switching on", () => {
     const agency = await seedMessagesAgency();
     await expectLoginOk(page.request, agency.adminEmail);
     const template = await approvedTemplate(page.request);
-    await chooseTemplate(page.request, "balance_reminder", template);
-    await dataOf(await page.request.put(`${API.autoMessages}/balance_reminder/switch`, { data: { on: true } }));
+    await chooseTemplate(page.request, "departure_reminder", template);
+    await dataOf(await page.request.put(`${API.autoMessages}/departure_reminder/switch`, { data: { on: true } }));
     const v = await view(page.request);
     // Whichever the server reports, the screen must say the same.
     await openMessages(page, agency.adminEmail, "automatic");
     if (!v.schedulerEnabled) {
-      expect(v.items.find((i) => i.key === "balance_reminder")).toMatchObject({ on: true, state: "paused", stateReason: "scheduler_off" });
-      await expect(note(page, "balance_reminder")).toHaveText("Paused: reminders are switched off on the server");
-      await expect(note(page, "balance_reminder")).toHaveAttribute("data-tone", "amber");
+      expect(v.items.find((i) => i.key === "departure_reminder")).toMatchObject({ on: true, state: "paused", stateReason: "scheduler_off" });
+      await expect(note(page, "departure_reminder")).toHaveText("Paused: reminders are switched off on the server");
+      await expect(note(page, "departure_reminder")).toHaveAttribute("data-tone", "amber");
       await expect(page.getByTestId("auto-scheduler-off")).toBeVisible();
       // The event messages are not held back by the scheduler.
       await expect(note(page, "portal_ready")).not.toContainText("scheduler");
     } else {
-      await expect(note(page, "balance_reminder")).toHaveText("On");
+      await expect(note(page, "departure_reminder")).toHaveText("On");
       await expect(page.getByTestId("auto-scheduler-off")).toHaveCount(0);
     }
   });
@@ -245,7 +247,7 @@ test.describe("quiet hours, days and coming up", () => {
       await expect(page.getByTestId("auto-editor")).toHaveAttribute("data-key", key);
       await expect(page.getByTestId("input-auto-days"), key).toHaveCount(0);
     }
-    for (const key of ["balance_reminder", "departure_reminder", "quote_follow_up", "welcome_home"]) {
+    for (const key of ["departure_reminder", "quote_follow_up", "welcome_home"]) {
       await page.getByTestId(`button-edit-${key}`).click();
       await expect(page.getByTestId("auto-editor")).toHaveAttribute("data-key", key);
       await expect(page.getByTestId("input-auto-days"), key).toBeVisible();

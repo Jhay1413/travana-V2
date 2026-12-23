@@ -56,6 +56,8 @@ import {
 } from '../deal-finder/deal-finder-admin.validator';
 import { communityPostController } from '../community-post/community-post.controller';
 import { adminListCommunityPostsSchema, adminSetCommunityPostStatusSchema } from '../community-post/community-post.validator';
+import { communityPostImportController } from '../community-post-import/community-post-import.controller';
+import { importCommunityPostsSchema } from '../community-post-import/community-post-import.validator';
 
 const router = Router();
 
@@ -107,6 +109,7 @@ router.post(  '/plans/:code/sync-stripe',      requirePlatformAdmin, validate(pl
 // Community posts (platform-wide scraper feed): list every status, hide / unhide
 router.get(   '/community-posts',              requirePlatformAdmin, validate(adminListCommunityPostsSchema),       communityPostController.adminList);
 router.patch( '/community-posts/:id',          requirePlatformAdmin, validate(adminSetCommunityPostStatusSchema),   communityPostController.adminSetStatus);
+router.post(  '/community-posts/import',       requirePlatformAdmin, validate(importCommunityPostsSchema),          communityPostImportController.import);
 
 // Deal finders: logins with no agency that add and manage community deals (see modules/deal-finder)
 router.get(   '/deal-finders',                       requirePlatformAdmin,                                          dealFinderAdminController.list);

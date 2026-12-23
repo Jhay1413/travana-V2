@@ -9,4 +9,3 @@ export * from "./api/use-platform-admin-plans";
 export * from "./api/use-platform-admin-billing";
 export * from "./api/use-platform-admin-isell";
 export { PlansPage } from "./components/plans/plans-page";
-export { PlatformGrokPage } from "./components/platform-isell/platform-grok-page";

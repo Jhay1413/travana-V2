@@ -6,6 +6,7 @@ import type {
   AdminCommunityListParams,
   AdminCommunityPostPage,
   AdminStatusResult,
+  CommunityImportResult,
   CommunityListParams,
   CommunityPost,
   CommunityPostPage,
@@ -41,6 +42,11 @@ export const communityApi = {
     if (params.search?.trim()) query.search = params.search.trim();
     if (params.status) query.status = params.status;
     const { data } = await axiosClient.get<AdminCommunityPostPage>(COMMUNITY_POST_ENDPOINTS.adminList, { params: query });
+    return data;
+  },
+
+  adminImport: async (deals: unknown[]): Promise<CommunityImportResult> => {
+    const { data } = await axiosClient.post<CommunityImportResult>(COMMUNITY_POST_ENDPOINTS.adminImport, deals, { timeout: 10 * 60 * 1000 });
     return data;
   },
 

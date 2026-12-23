@@ -1,19 +1,35 @@
 /**
- * The iSell booking check (Grok Bot). Real server and database; nothing leaves the machine (the Grok trigger is never sent,
- * and no test here calls the "Send test" endpoint).
+ * The iSell booking check. Travana reads iSell ITSELF (read only) with the agency's own login; this suite runs the REAL reader
+ * (login, search, Overview, Receipts) against a fake iSell on this machine (helpers/fake-isell.ts, synthetic pages only), so the
+ * real iSell is never reachable. Real server and database; nothing leaves the machine.
  *
- *  - The owner creates an access token on Integrations; it is shown once.
- *  - A check pushed with that token for a booking with a matching HAY ref shows on the booking: figures, status, flags.
- *  - A batch answers per item (created, unmatched, invalid, stale); one bad item never fails the others.
- *  - Another agency's token cannot attach to this agency's booking; a revoked token is 401.
- *  - The MCP connector lists its three tools for a token and refuses a call without one.
- *  - The Grok routine saves without ever returning the secret, and refuses private or non-https addresses.
- *  - Only the owner can manage tokens and the routine.
+ *  - The owner saves the agency's iSell login on Integrations: the password is stored encrypted and never shown or returned again,
+ *    Test login connects the agency (no Super Admin approval), a refused or locked login and an iSell outage fail cleanly, and
+ *    removing the login disconnects. Only the owner can manage it; another agency sees and changes only its own.
+ *  - "Check iSell now" (Costings card): refused with the guidance until a login has passed Test login, then stores one reader request
+ *    per booking, enforces the 10-minute wait, and says why when the agency is paused.
+ *  - "Fill from iSell" (booking form) reads a booking through the real reader: values only (no names or contact details), nothing
+ *    written, only GETs after the login, wrong agency / refused login pause the agency, an outage does not.
+ *  - Not covered: the background worker (ISELL_READER_ENABLED stays forbidden in the test server), so a requested check is not
+ *    fulfilled here; the 7am cron; Super Admin's per-agency iSell tab.
+ *  - The last describes below still cover the legacy machine API (Grok push, batch, MCP) that agencies off the reader may use, and
+ *    how stored checks become payments.
  */
 import type { APIRequestContext, APIResponse, Page } from "@playwright/test";
-import { dataOf, signIn } from "../helpers/deals";
+import { apiCreateClient, dataOf, signIn } from "../helpers/deals";
 import { expect, test } from "../helpers/fixtures";
 import { inDays, seedBalanceBooking } from "../helpers/balances";
+import {
+  FAKE_ISELL_BOOKING_ID,
+  FAKE_ISELL_DOWN,
+  FAKE_ISELL_HAY,
+  FAKE_ISELL_LOCKED,
+  FAKE_ISELL_OTHER,
+  FAKE_ISELL_PASSWORD,
+  FAKE_ISELL_TRADING_NAME,
+  FAKE_ISELL_USER,
+  fakeIsell,
+} from "../helpers/fake-isell";
 import { queryRows } from "../helpers/seed";
 import { workWorld, type WorkWorld } from "../helpers/work";
 
@@ -21,7 +37,6 @@ test.describe.configure({ timeout: 180_000 });
 
 const ISELL = "/api/v2/isell";
 const REF = "HAY-6765189";
-const PUBLIC_URL = "https://93.184.216.34/hooks/grok"; // a public literal address: saving does no lookup or call
 
 interface TokenResult {
   id: string;
@@ -106,103 +121,201 @@ async function seedHayBooking(page: Page, w: WorkWorld, ref = REF) {
 
 const holidayUrl = (b: { clientId: string; bookingId: string }) => `/clients/${b.clientId}?holiday=booking:${b.bookingId}`;
 
-test.describe("iSell booking check: tokens on the Integrations page", () => {
-  test("the owner creates a token, sees it once, and it is listed by prefix only", { tag: "@smoke" }, async ({ page }) => {
+const SETTINGS = "/api/v2/isell-settings";
+const CREDENTIALS = `${SETTINGS}/credentials`;
+const IMPORTS = "/api/v2/isell-imports";
+const LOGIN_NEEDED = "Save your iSell login on Integrations to switch on iSell checks";
+
+interface CredentialsView {
+  hasCredentials: boolean;
+  usernameHint: string | null;
+  setAt: string | null;
+  setBy: string | null;
+  status: string;
+  pausedReason: string | null;
+  tradingNameSeen: string | null;
+  tradingNameExpected: string | null;
+  /** Only on a Test login reply. */
+  ok?: boolean;
+  errorCode?: string | null;
+}
+
+const saveLogin = (page: Page, username: string = FAKE_ISELL_USER, password: string = FAKE_ISELL_PASSWORD): Promise<CredentialsView> =>
+  page.request.put(CREDENTIALS, { data: { username, password } }).then((res) => dataOf<CredentialsView>(res, 200));
+const testLogin = (page: Page): Promise<CredentialsView> => page.request.post(`${SETTINGS}/test-login`).then((res) => dataOf<CredentialsView>(res, 200));
+const readLogin = (page: Page): Promise<CredentialsView> => page.request.get(CREDENTIALS).then((res) => dataOf<CredentialsView>(res, 200));
+const previewFill = (page: Page, hayRef: string): Promise<APIResponse> => page.request.post(`${IMPORTS}/preview`, { data: { hays_ref: hayRef } });
+
+/** Saves the fake iSell login and passes Test login (the agency is then connected to the reader). Signed in as the owner. */
+async function connectIsell(page: Page, username: string = FAKE_ISELL_USER): Promise<CredentialsView> {
+  await saveLogin(page, username);
+  const result = await testLogin(page);
+  expect(result, JSON.stringify(result)).toMatchObject({ ok: true, status: "connected" });
+  return result;
+}
+
+/** 401 or 403: refused, never a success and never a crash. */
+function expectRefused(res: APIResponse, label: string): void {
+  expect([401, 403], `${label} -> ${res.status()}`).toContain(res.status());
+}
+
+test.describe("iSell booking check: the agency's own iSell login on Integrations", () => {
+  test("the owner saves a login that is never shown again, passes Test login against iSell, and removes it", { tag: "@smoke" }, async ({ page }) => {
     const w = await workWorld(page);
     await signIn(page, w.admin.email);
     await page.goto("/agency/integrations");
+    const card = page.getByTestId("isell-login-card");
     await expect(page.getByTestId("isell-check-section")).toBeVisible({ timeout: 90_000 });
-    await expect(page.getByTestId("isell-tokens-empty")).toBeVisible();
-    await expect(page.getByTestId("isell-mcp-url")).toContainText("/api/v2/isell/mcp");
-    await expect(page.getByTestId("isell-setup-steps")).toContainText("Authorization: Bearer <token>");
+    await expect(card).toHaveAttribute("data-login-state", "not-set");
+    await expect(page.getByTestId("isell-login-intro")).toContainText("never shown again");
+    // The old Grok Bot cards are gone from the page.
+    await expect(page.getByTestId("isell-tokens-list")).toHaveCount(0);
+    await expect(page.getByTestId("isell-own-grok-guide")).toHaveCount(0);
 
-    await page.getByTestId("input-isell-token-name").fill("Grok Bot");
-    await page.getByTestId("button-isell-token-create").click();
-    const reveal = page.getByTestId("isell-token-reveal");
-    await expect(reveal).toBeVisible();
-    await expect(reveal).toContainText("shown once");
-    const token = (await page.getByTestId("isell-token-value").innerText()).trim();
-    expect(token).toMatch(/^trv_[A-Za-z0-9]+_[A-Za-z0-9_-]{32,}$/);
+    // Both fields are needed.
+    await page.getByTestId("button-isell-login-save").click();
+    await expect(page.getByTestId("isell-login-form-error")).toHaveText("Enter the iSell username");
+    await page.getByTestId("input-isell-username").fill(FAKE_ISELL_USER);
+    await page.getByTestId("button-isell-login-save").click();
+    await expect(page.getByTestId("isell-login-form-error")).toHaveText("Enter the iSell password");
+    await page.getByTestId("input-isell-password").fill(FAKE_ISELL_PASSWORD);
+    await page.getByTestId("button-isell-login-save").click();
 
-    await page.getByTestId("isell-token-done").click();
-    await expect(reveal).toHaveCount(0);
-    const row = page.getByTestId("isell-tokens-list").locator("li").first();
-    await expect(row).toContainText("Grok Bot");
-    await expect(row).toContainText("never used");
-    await expect(page.locator("body")).not.toContainText(token);
+    // Saved: only a hint of the username, who saved it and when. No field is filled with the saved values.
+    await expect(card).toHaveAttribute("data-login-state", "saved");
+    await expect(page.getByTestId("isell-login-status")).toHaveText("Not tested yet");
+    await expect(page.getByTestId("isell-login-hint")).toContainText("e2***r");
+    await expect(page.getByTestId("isell-login-saved")).toContainText("Saved");
+    await expect(page.getByTestId("input-isell-password")).toHaveCount(0);
+    await expect(page.getByTestId("input-isell-username")).toHaveCount(0);
 
-    // Gone for good after a reload; the list shows only the short prefix.
+    // Test login logs in to (the fake) iSell and learns the trading name.
+    await page.getByTestId("button-isell-test-login").click();
+    const result = page.getByTestId("isell-test-result");
+    await expect(result).toHaveAttribute("data-ok", "true", { timeout: 30_000 });
+    await expect(result).toHaveText(`Logged in as ${FAKE_ISELL_TRADING_NAME}`);
+    await expect(page.getByTestId("isell-login-status")).toHaveText("Connected");
+
+    // After a reload nothing secret is anywhere on the page, in the markup or in the API answer.
     await page.reload();
-    await expect(page.getByTestId("isell-tokens-list")).toBeVisible({ timeout: 90_000 });
-    await expect(page.locator("body")).not.toContainText(token);
+    await expect(page.getByTestId("isell-login-status")).toHaveText("Connected", { timeout: 90_000 });
+    const markup = await page.content();
+    expect(markup).not.toContain(FAKE_ISELL_PASSWORD);
+    expect(markup).not.toContain(FAKE_ISELL_USER);
+    const raw = await (await page.request.get(CREDENTIALS)).text();
+    expect(raw).not.toContain(FAKE_ISELL_PASSWORD);
+    expect(raw).not.toContain(FAKE_ISELL_USER);
+    expect(JSON.parse(raw).data).toMatchObject({ hasCredentials: true, usernameHint: "e2***r", status: "connected", tradingNameSeen: FAKE_ISELL_TRADING_NAME });
+    expect(JSON.parse(raw).data).not.toHaveProperty("password");
+    expect(JSON.parse(raw).data).not.toHaveProperty("username");
+    expect(await (await page.request.get(SETTINGS)).text()).not.toContain(FAKE_ISELL_PASSWORD);
 
-    // The token works against the machine API.
-    const res = await page.request.get(`${ISELL}/pending-checks`, { headers: bearer(token) });
-    expect(res.status(), await res.text()).toBe(200);
-    expect(await res.json()).toEqual({ checks: [] });
+    // The password is stored encrypted, never in the clear.
+    const stored = await queryRows<{ username_enc: string | null; password_enc: string | null }>(
+      `select username_enc, password_enc from org_isell_settings where org_id = $1`,
+      [w.agency.orgId],
+    );
+    expect(stored).toHaveLength(1);
+    expect(stored[0].password_enc).toBeTruthy();
+    expect(stored[0].password_enc).not.toContain(FAKE_ISELL_PASSWORD);
+    expect(stored[0].username_enc).not.toContain(FAKE_ISELL_USER);
+
+    // Remove asks first, then the card is empty again and the connection is gone.
+    await page.getByTestId("button-isell-remove-login").click();
+    await page.getByTestId("button-isell-remove-cancel").click();
+    await expect(card).toHaveAttribute("data-login-state", "saved");
+    await page.getByTestId("button-isell-remove-login").click();
+    await page.getByTestId("button-isell-remove-confirm").click();
+    await expect(card).toHaveAttribute("data-login-state", "not-set");
+    expect(await readLogin(page)).toMatchObject({ hasCredentials: false, usernameHint: null, status: "not_connected" });
   });
 
-  test("revoking asks to confirm, then the token is refused with 401", async ({ page }) => {
+  test("a refused login is reported in plain words, and an agency that is not connected yet is not paused", async ({ page }) => {
     const w = await workWorld(page);
     await signIn(page, w.admin.email);
-    const t = await createToken(page);
-    expect((await page.request.get(`${ISELL}/pending-checks`, { headers: bearer(t.token) })).status()).toBe(200);
-
     await page.goto("/agency/integrations");
-    await expect(page.getByTestId(`isell-token-row-${t.id}`)).toBeVisible({ timeout: 90_000 });
-    await page.getByTestId(`button-isell-token-revoke-${t.id}`).click();
-    await page.getByTestId("button-isell-token-revoke-confirm").click();
-    await expect(page.getByTestId(`isell-token-revoked-${t.id}`)).toBeVisible();
+    await expect(page.getByTestId("isell-login-card")).toBeVisible({ timeout: 90_000 });
+    await page.getByTestId("input-isell-username").fill(FAKE_ISELL_USER);
+    await page.getByTestId("input-isell-password").fill("not-the-password");
+    await page.getByTestId("button-isell-login-save").click();
+    await expect(page.getByTestId("isell-login-card")).toHaveAttribute("data-login-state", "saved");
 
-    const after = await page.request.get(`${ISELL}/pending-checks`, { headers: bearer(t.token) });
-    expect(after.status()).toBe(401);
-    expect(await after.json()).toEqual({ success: false, message: "Unauthorized" });
-    expect((await push(page.request, t.token, payload(REF))).status()).toBe(401);
+    await page.getByTestId("button-isell-test-login").click();
+    const result = page.getByTestId("isell-test-result");
+    await expect(result).toHaveAttribute("data-ok", "false", { timeout: 30_000 });
+    await expect(result).toHaveText("iSell refused the username or password.");
+    await expect(page.getByTestId("isell-login-status")).toHaveText("Not tested yet");
+    expect(await readLogin(page)).toMatchObject({ hasCredentials: true, status: "not_connected", pausedReason: null, tradingNameSeen: null });
   });
 
-  test("until Grok Bot signs in, the step-by-step guide is open and offers Travana's Grok Bot; after, it folds away", async ({ page }) => {
+  test("a locked login and an iSell outage fail cleanly (200 with the reason, nothing breaks), and Test login is limited to 3 tries", async ({ page }) => {
     const w = await workWorld(page);
     await signIn(page, w.admin.email);
-    await page.goto("/agency/integrations");
 
-    const guide = page.getByTestId("isell-own-grok-guide");
-    await expect(guide).toBeVisible({ timeout: 90_000 });
-    // The easier choice is offered first: a prefilled email to Travana support that asks for no password.
-    const request = page.getByTestId("button-isell-request-platform");
-    await expect(request).toContainText("Request Travana's Grok Bot");
-    const href = (await request.getAttribute("href")) ?? "";
-    expect(href).toMatch(/^mailto:support@travana\.com\?subject=/);
-    expect(decodeURIComponent(href)).toContain("We have NOT put the password in this email");
-    // Seven numbered steps, the connector address and the prompt to paste.
-    await expect(page.getByTestId("isell-guide-steps").locator(":scope > li")).toHaveCount(7);
-    await expect(page.getByTestId("isell-guide-mcp-url")).toContainText("/api/v2/isell/mcp");
-    await expect(page.getByTestId("isell-guide-prompt")).toContainText("list_pending_checks");
-    await expect(page.getByTestId("isell-guide-prompt")).toContainText("submit_booking_checks_batch");
+    await saveLogin(page, FAKE_ISELL_LOCKED);
+    expect(await testLogin(page)).toMatchObject({ ok: false, errorCode: "locked", status: "not_connected" });
 
-    // A token that has never been used keeps the guide open.
-    const t = await createToken(page);
-    await page.reload();
-    await expect(guide).toBeVisible({ timeout: 90_000 });
+    // iSell answering 503: a "try again later" reason, not a refusal of the login.
+    await saveLogin(page, FAKE_ISELL_DOWN);
+    expect(await testLogin(page)).toMatchObject({ ok: false, errorCode: "http_5xx", status: "not_connected", pausedReason: null });
 
-    // Once Grok Bot has used it, the guide folds to a "connected" line and can be reopened.
-    expect((await page.request.get(`${ISELL}/pending-checks`, { headers: bearer(t.token) })).status()).toBe(200);
-    await page.reload();
-    await expect(page.getByTestId("isell-guide-collapsed")).toContainText("Grok Bot is connected", { timeout: 90_000 });
-    await expect(guide).toHaveCount(0);
-    await page.getByTestId("button-isell-guide-open").click();
-    await expect(guide).toBeVisible();
+    await saveLogin(page, FAKE_ISELL_USER, "not-the-password");
+    expect(await testLogin(page)).toMatchObject({ ok: false, errorCode: "bad_login" });
+
+    const fourth = await page.request.post(`${SETTINGS}/test-login`);
+    expect(fourth.status()).toBe(429);
+    expect(await fourth.text()).toContain("Test login was tried too often");
+
+    // Nothing about the login leaked into any answer.
+    expect(JSON.stringify(await readLogin(page))).not.toContain("not-the-password");
   });
 
-  test("only the owner manages tokens and the routine: an agent and a manager get 403", async ({ page }) => {
+  test("saving a login validates it and refuses an unknown field; only the owner can manage it", async ({ page }) => {
     const w = await workWorld(page);
-    for (const who of [w.agent, w.manager1]) {
+    await signIn(page, w.admin.email);
+    expect((await page.request.put(CREDENTIALS, { data: { username: "", password: "x" } })).status()).toBe(400);
+    expect((await page.request.put(CREDENTIALS, { data: { username: "someone", password: "" } })).status()).toBe(400);
+    expect((await page.request.put(CREDENTIALS, { data: { username: "someone", password: "p".repeat(51) } })).status()).toBe(400);
+    // An unknown key (a stray "token", "secret", ...) is refused, not ignored.
+    expect((await page.request.put(CREDENTIALS, { data: { username: "someone", password: "x", token: "y" } })).status()).toBe(400);
+    expect((await readLogin(page)).hasCredentials).toBe(false);
+    // Test login with nothing saved is a clear 409, not a crash.
+    const none = await page.request.post(`${SETTINGS}/test-login`);
+    expect(none.status()).toBe(409);
+
+    await saveLogin(page);
+    for (const who of [w.agent, w.manager1, w.smm, w.referral, w.homeworker]) {
       await signIn(page, who.email);
-      expect((await page.request.get("/api/v2/integration-tokens")).status()).toBe(403);
-      expect((await page.request.post("/api/v2/integration-tokens", { data: { name: "x" } })).status()).toBe(403);
-      expect((await page.request.get("/api/v2/grok-routine")).status()).toBe(403);
-      expect((await page.request.put("/api/v2/grok-routine", { data: { webhook_url: PUBLIC_URL, enabled: false } })).status()).toBe(403);
-      expect((await page.request.post("/api/v2/grok-routine/test")).status()).toBe(403);
+      expectRefused(await page.request.get(CREDENTIALS), "GET credentials");
+      expectRefused(await page.request.put(CREDENTIALS, { data: { username: "x", password: "y" } }), "PUT credentials");
+      expectRefused(await page.request.delete(CREDENTIALS), "DELETE credentials");
+      expectRefused(await page.request.post(`${SETTINGS}/test-login`), "POST test-login");
+      expectRefused(await page.request.get(SETTINGS), "GET settings");
     }
+    // Staff could not touch it: the owner's login is still there.
+    await signIn(page, w.admin.email);
+    expect(await readLogin(page)).toMatchObject({ hasCredentials: true, usernameHint: "e2***r" });
+  });
+
+  test("another agency sees and changes only its own login, and cannot reach this agency's through the Super Admin routes", async ({ page }) => {
+    const w = await workWorld(page);
+    await signIn(page, w.admin.email);
+    await saveLogin(page);
+
+    await signIn(page, w.foreign.admin.email);
+    expect(await readLogin(page)).toMatchObject({ hasCredentials: false, usernameHint: null });
+    const theirs = `/api/v2/platform-admin/organizations/${w.agency.orgId}/isell`;
+    expectRefused(await page.request.get(`${theirs}/credentials`), "platform GET credentials");
+    expectRefused(await page.request.put(`${theirs}/credentials`, { data: { username: "x", password: "y" } }), "platform PUT credentials");
+    expectRefused(await page.request.delete(`${theirs}/credentials`), "platform DELETE credentials");
+    expectRefused(await page.request.post(`${theirs}/test-login`), "platform test-login");
+
+    // Saving and removing here touches only the foreign agency.
+    expect(await saveLogin(page, FAKE_ISELL_LOCKED)).toMatchObject({ hasCredentials: true, usernameHint: "e2***d" });
+    await page.request.delete(CREDENTIALS);
+    expect((await readLogin(page)).hasCredentials).toBe(false);
+    await signIn(page, w.admin.email);
+    expect(await readLogin(page)).toMatchObject({ hasCredentials: true, usernameHint: "e2***r" });
   });
 });
 
@@ -423,55 +536,6 @@ test.describe("iSell booking check: MCP connector", () => {
   });
 });
 
-test.describe("iSell booking check: the Grok routine", () => {
-  test("saves without ever returning the secret, and keeps it when it is left blank", async ({ page }) => {
-    const w = await workWorld(page);
-    await signIn(page, w.admin.email);
-    const secret = "e2e-routine-secret-0123456789";
-
-    const saved = await page.request.put("/api/v2/grok-routine", { data: { webhook_url: PUBLIC_URL, secret, enabled: true } });
-    const view = await dataOf<{ hasUrl: boolean; urlPreview: string; enabled: boolean; hasSecret: boolean }>(saved, 200);
-    expect(view).toMatchObject({ hasUrl: true, urlPreview: `https://93.184.216.34/…${PUBLIC_URL.slice(-4)}`, enabled: true, hasSecret: true });
-    // The address is write-only like the secret: only a masked preview is ever returned.
-    expect(await saved.text()).not.toContain("hooks/grok");
-    expect(await saved.text()).not.toContain(secret);
-
-    // Leaving the secret out keeps the stored one (and the reply still never carries it).
-    const again = await page.request.put("/api/v2/grok-routine", { data: { webhook_url: PUBLIC_URL, enabled: false } });
-    expect(await dataOf<{ hasSecret: boolean; enabled: boolean }>(again, 200)).toMatchObject({ hasSecret: true, enabled: false });
-    const read = await page.request.get("/api/v2/grok-routine");
-    expect(await read.text()).not.toContain(secret);
-    expect(await dataOf<{ pendingRequests: number; noReplyRequests: number }>(read, 200)).toMatchObject({ pendingRequests: 0, noReplyRequests: 0 });
-
-    // The form shows "saved" without the value.
-    await page.goto("/agency/integrations");
-    await expect(page.getByTestId("input-isell-webhook-url")).toHaveValue("", { timeout: 90_000 });
-    await expect(page.getByTestId("input-isell-webhook-url")).toHaveAttribute("placeholder", /Saved: https:\/\/93\.184\.216\.34\/…/);
-    await expect(page.locator("body")).not.toContainText("hooks/grok");
-    await expect(page.getByTestId("input-isell-webhook-secret")).toHaveValue("");
-    await expect(page.getByTestId("input-isell-webhook-secret")).toHaveAttribute("placeholder", /Saved/);
-    await expect(page.locator("body")).not.toContainText(secret);
-  });
-
-  test("a private, loopback or non-https URL is refused and nothing is saved", async ({ page }) => {
-    const w = await workWorld(page);
-    await signIn(page, w.admin.email);
-    for (const url of ["https://127.0.0.1/hook", "https://10.0.0.5/hook", "https://169.254.169.254/latest", "https://localhost/hook", "http://93.184.216.34/hook", "https://93.184.216.34:8443/hook"]) {
-      const res = await page.request.put("/api/v2/grok-routine", { data: { webhook_url: url, secret: "e2e-routine-secret-0123456789", enabled: false } });
-      expect(res.status(), `${url}: ${await res.text()}`).toBe(400);
-    }
-    const read = await dataOf<{ hasUrl: boolean; hasSecret: boolean }>(await page.request.get("/api/v2/grok-routine"), 200);
-    expect(read).toMatchObject({ hasUrl: false, hasSecret: false });
-  });
-
-  test("it will not switch on without a URL and a secret", async ({ page }) => {
-    const w = await workWorld(page);
-    await signIn(page, w.admin.email);
-    expect((await page.request.put("/api/v2/grok-routine", { data: { webhook_url: null, enabled: true } })).status()).toBe(400);
-    expect((await page.request.put("/api/v2/grok-routine", { data: { webhook_url: PUBLIC_URL, enabled: true } })).status()).toBe(400);
-  });
-});
-
 test.describe("iSell booking check: the Costings card and \"Check iSell now\"", () => {
   const openCostings = async (page: Page, b: { clientId: string; bookingId: string }) => {
     await page.goto(holidayUrl(b));
@@ -504,11 +568,31 @@ test.describe("iSell booking check: the Costings card and \"Check iSell now\"", 
     await expect(card).toContainText("Deposit paid (iSell)");
   });
 
-  test("pressing Check iSell now adds a manual request that Grok can pull; the button then says 'Requested ... ago' and a second press is refused", async ({ page }) => {
+  test("without a saved login the button is disabled with the guidance, and the API refuses (409 ISELL_LOGIN_NEEDED)", async ({ page }) => {
     const w = await workWorld(page);
     const b = await seedHayBooking(page, w);
     await signIn(page, w.admin.email);
-    const t = await createToken(page); // Grok is set up; the routine stays off, so nothing is sent
+    await openCostings(page, b);
+    await expect(page.getByTestId("button-check-isell-now")).toBeDisabled();
+    await expect(page.getByTestId("costings-isell-button-wrap")).toHaveAttribute("title", LOGIN_NEEDED);
+    const res = await page.request.post(requestUrl(b.bookingId));
+    expect(res.status()).toBe(409);
+    expect(await res.json()).toMatchObject({ code: "ISELL_LOGIN_NEEDED", message: LOGIN_NEEDED });
+
+    // A login that is saved but has not passed Test login is not enough either, and nothing is read from iSell.
+    await saveLogin(page);
+    const still = await page.request.post(requestUrl(b.bookingId));
+    expect(still.status()).toBe(409);
+    expect(await still.json()).toMatchObject({ code: "ISELL_LOGIN_NEEDED" });
+    await openCostings(page, b);
+    await expect(page.getByTestId("button-check-isell-now")).toBeDisabled();
+  });
+
+  test("with a connected login the button asks Travana's own reader: 'Requested N min ago', a second press is refused", async ({ page }) => {
+    const w = await workWorld(page);
+    const b = await seedHayBooking(page, w);
+    await signIn(page, w.admin.email);
+    await connectIsell(page);
 
     await openCostings(page, b);
     const button = page.getByTestId("button-check-isell-now");
@@ -519,47 +603,60 @@ test.describe("iSell booking check: the Costings card and \"Check iSell now\"", 
     await expect(button).toBeDisabled();
     await expect(page.getByTestId("costings-isell-checked")).toContainText("Check requested");
 
-    const pending = await page.request.get(`${ISELL}/pending-checks`, { headers: bearer(t.token) });
-    const body = (await pending.json()) as { checks: { hays_ref: string; reason: string; target_date: string }[] };
-    expect(body.checks).toEqual([{ hays_ref: REF, reason: "manual", target_date: inDays(0) }]);
+    // One open manual request is stored for the booking, to be read by the reader (no Grok, no token, nothing dispatched).
+    // "Open" = not fulfilled yet (the table has no status column; fulfilled_at is set when a check answers it).
+    const rows = await queryRows<{ reason: string; fulfilled_at: string | null; dispatch_status: string | null }>(
+      `select reason, fulfilled_at, dispatch_status from booking_isell_check_requests where booking_id = $1`,
+      [b.bookingId],
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ reason: "manual", fulfilled_at: null, dispatch_status: "reader" });
 
-    // A second press (here through the API) inside 10 minutes is refused with the wait.
+    // A second press (through the API) inside 10 minutes is refused with the wait.
     const again = await page.request.post(requestUrl(b.bookingId));
     expect(again.status()).toBe(409);
     const refusal = (await again.json()) as { code: string; retryAfter: number };
     expect(refusal.code).toBe("ISELL_RECENTLY_REQUESTED");
     expect(refusal.retryAfter).toBeGreaterThan(0);
     expect(refusal.retryAfter).toBeLessThanOrEqual(600);
-
-    // The next check fulfils it: it is no longer pending.
-    expect((await push(page.request, t.token, payload(REF))).status()).toBe(201);
-    const after = await page.request.get(`${ISELL}/pending-checks`, { headers: bearer(t.token) });
-    expect(((await after.json()) as { checks: unknown[] }).checks).toEqual([]);
+    expect(await queryRows(`select 1 from booking_isell_check_requests where booking_id = $1`, [b.bookingId])).toHaveLength(1);
   });
 
-  test("the API answers 201 {requestedAt, dispatched:false, dispatchStatus:'not_configured'} when the routine is off, for any staff who can read the booking", async ({ page }) => {
+  test("any staff who can read the booking can request; the API answers 201 {dispatched:false, dispatchStatus:'reader'}", async ({ page }) => {
     const w = await workWorld(page);
     const b = await seedHayBooking(page, w);
     await signIn(page, w.admin.email);
-    await createToken(page);
+    await connectIsell(page);
     await signIn(page, w.agent.email);
     const res = await page.request.post(requestUrl(b.bookingId));
     expect(res.status(), await res.text()).toBe(201);
     const data = ((await res.json()) as { data: { requestedAt: string; dispatched: boolean; dispatchStatus: string } }).data;
-    expect(data).toMatchObject({ dispatched: false, dispatchStatus: "not_configured" });
+    expect(data).toMatchObject({ dispatched: false, dispatchStatus: "reader" });
     expect(Number.isNaN(Date.parse(data.requestedAt))).toBe(false);
   });
 
-  test("without Grok set up the button is disabled with the Integrations hint, and the API says ISELL_NOT_SET_UP", async ({ page }) => {
+  test("a paused agency (iSell showed another agency's name) cannot be asked: the button says why and the API is 409 ISELL_PLATFORM_PAUSED", async ({ page }) => {
     const w = await workWorld(page);
     const b = await seedHayBooking(page, w);
     await signIn(page, w.admin.email);
+    await connectIsell(page, FAKE_ISELL_OTHER);
+    // The login signs in, but iSell's pages for HAY-1000001 show another trading name: the read fails closed and pauses the agency.
+    const res = await previewFill(page, FAKE_ISELL_HAY);
+    expect(res.status(), await res.text()).toBe(409);
+    expect(await res.json()).toMatchObject({ code: "ISELL_WRONG_AGENCY" });
+    expect(await readLogin(page)).toMatchObject({ status: "paused", pausedReason: "wrong_agency" });
+
     await openCostings(page, b);
     await expect(page.getByTestId("button-check-isell-now")).toBeDisabled();
-    await expect(page.getByTestId("costings-isell-button-wrap")).toHaveAttribute("title", "Set up the Grok booking check on the Integrations page");
-    const res = await page.request.post(requestUrl(b.bookingId));
-    expect(res.status()).toBe(409);
-    expect(await res.json()).toMatchObject({ code: "ISELL_NOT_SET_UP" });
+    await expect(page.getByTestId("costings-isell-button-wrap")).toHaveAttribute("title", /belongs to another agency/);
+    const refused = await page.request.post(requestUrl(b.bookingId));
+    expect(refused.status()).toBe(409);
+    expect(await refused.json()).toMatchObject({ code: "ISELL_PLATFORM_PAUSED" });
+
+    // The owner's card says the same, in plain words.
+    await page.goto("/agency/integrations");
+    await expect(page.getByTestId("isell-login-status")).toHaveText("Paused", { timeout: 90_000 });
+    await expect(page.getByTestId("isell-login-meaning")).toContainText("belongs to a different agency");
   });
 
   test("a booking with no HAY reference cannot be checked: disabled button, 409 ISELL_NOT_CHECKABLE", async ({ page }) => {
@@ -583,6 +680,147 @@ test.describe("iSell booking check: the Costings card and \"Check iSell now\"", 
     const res = await page.request.post(requestUrl(b.bookingId));
     expect(res.status()).toBeGreaterThanOrEqual(403);
     expect(res.status()).toBeLessThan(500);
+  });
+});
+
+test.describe("iSell booking check: \"Fill from iSell\" reads a booking from (the fake) iSell, read only", () => {
+  test("a connected agency reads HAY-1000001: the form values come back, no names or contact details, nothing is written, and only GETs follow the login", async ({ page }) => {
+    const w = await workWorld(page);
+    await signIn(page, w.admin.email);
+    const before = await fakeIsell.requests();
+    const bookingsBefore = await queryRows<{ n: string }>(`select count(*)::text as n from booking_table where hays_ref = $1`, [FAKE_ISELL_HAY]);
+
+    // Not ready yet: visible but blocked, and a read is refused with the reason.
+    expect(await dataOf<{ visible: boolean; block: { code: string } | null }>(await page.request.get(`${IMPORTS}/availability`), 200)).toMatchObject({
+      visible: true,
+      block: { code: "ISELL_LOGIN_NEEDED" },
+    });
+    const blocked = await previewFill(page, FAKE_ISELL_HAY);
+    expect(blocked.status()).toBe(409);
+    expect(await blocked.json()).toMatchObject({ code: "ISELL_IMPORT_READER_NOT_READY" });
+
+    await connectIsell(page);
+    expect(await dataOf<{ visible: boolean; block: unknown }>(await page.request.get(`${IMPORTS}/availability`), 200)).toEqual({ visible: true, block: null });
+
+    const res = await previewFill(page, FAKE_ISELL_HAY);
+    const text = await res.text();
+    expect(res.status(), text).toBe(200);
+    const data = (JSON.parse(text) as { data: { hayRef: string; isellBookingId: string; alreadyInTravana: unknown; form: Record<string, unknown>; unresolved: unknown[] } }).data;
+    expect(data).toMatchObject({ hayRef: FAKE_ISELL_HAY, isellBookingId: FAKE_ISELL_BOOKING_ID, alreadyInTravana: null });
+    expect(Object.keys(data.form).length).toBeGreaterThan(0);
+    // Passenger names and contact details never come back.
+    expect(text).not.toContain("Test Customer");
+    expect(text).not.toContain("test.customer@example.test");
+    expect(text).not.toContain("07700 900001");
+
+    // Read only: no booking, nothing from iSell stored in the catalogue beyond what the agency asked for.
+    expect(await queryRows<{ n: string }>(`select count(*)::text as n from booking_table where hays_ref = $1`, [FAKE_ISELL_HAY])).toEqual(bookingsBefore);
+
+    // The reader signed in once and then only read pages (GET); the one POST in the whole record per login is the login form.
+    const after = (await fakeIsell.requests()).filter((r) => r.seq > before.length);
+    expect(after.length).toBeGreaterThan(0);
+    for (const r of after) {
+      if (r.method === "POST") expect(r.path).toBe("/extranet/login.pl");
+      else expect(r.method).toBe("GET");
+    }
+    expect(after.some((r) => r.path === "/backoffice/bofinancial.pl")).toBe(true);
+    expect(after.some((r) => r.path === "/backoffice/boportfolios.pl")).toBe(true);
+  });
+
+  test("a HAY iSell does not have is a clean 404 and leaves the agency connected; a bad HAY is a 400", async ({ page }) => {
+    const w = await workWorld(page);
+    await signIn(page, w.admin.email);
+    await connectIsell(page);
+    const missing = await previewFill(page, "HAY-1999999");
+    expect(missing.status(), await missing.text()).toBe(404);
+    expect(await missing.json()).toMatchObject({ code: "ISELL_BOOKING_NOT_FOUND" });
+    expect((await previewFill(page, "not a hay")).status()).toBe(400);
+    expect(await readLogin(page)).toMatchObject({ status: "connected", pausedReason: null });
+  });
+
+  test("when iSell is down the read fails cleanly (503 ISELL_UNAVAILABLE) and the agency is not paused for it", async ({ page }) => {
+    const w = await workWorld(page);
+    await signIn(page, w.admin.email);
+    await connectIsell(page);
+    // A new login drops the saved session; the next read logs in again and iSell answers 503.
+    await saveLogin(page, FAKE_ISELL_DOWN);
+    const res = await previewFill(page, FAKE_ISELL_HAY);
+    expect(res.status(), await res.text()).toBe(503);
+    expect(await res.json()).toMatchObject({ code: "ISELL_UNAVAILABLE" });
+    expect(await readLogin(page)).toMatchObject({ pausedReason: null });
+    expect((await readLogin(page)).status).not.toBe("paused");
+  });
+
+  test("a refused login during a read pauses the agency with the plain reason; saving a new login and passing Test login brings it back", async ({ page }) => {
+    const w = await workWorld(page);
+    await signIn(page, w.admin.email);
+    await connectIsell(page);
+    await saveLogin(page, FAKE_ISELL_USER, "changed-in-isell");
+    const res = await previewFill(page, FAKE_ISELL_HAY);
+    expect(res.status(), await res.text()).toBe(502);
+    expect(await res.json()).toMatchObject({ code: "ISELL_READ_FAILED" });
+    expect(await readLogin(page)).toMatchObject({ status: "paused", pausedReason: "bad_login" });
+
+    // The booking form says why (blocked, with the reason) instead of trying again.
+    const blocked = await previewFill(page, FAKE_ISELL_HAY);
+    expect(blocked.status()).toBe(409);
+    expect(await blocked.json()).toMatchObject({ code: "ISELL_IMPORT_READER_NOT_READY", reason: "ISELL_PLATFORM_PAUSED" });
+
+    await saveLogin(page);
+    expect(await testLogin(page)).toMatchObject({ ok: true, status: "connected", pausedReason: null });
+    expect((await previewFill(page, FAKE_ISELL_HAY)).status()).toBe(200);
+  });
+
+  test("staff roles: shop staff can read, homeworkers and referral agents are refused, another agency without a login is blocked", async ({ page }) => {
+    const w = await workWorld(page);
+    await signIn(page, w.admin.email);
+    await connectIsell(page);
+    for (const who of [w.agent, w.manager1]) {
+      await signIn(page, who.email);
+      expect((await previewFill(page, FAKE_ISELL_HAY)).status(), who.email).toBe(200);
+    }
+    for (const who of [w.homeworker, w.referral]) {
+      await signIn(page, who.email);
+      expectRefused(await previewFill(page, FAKE_ISELL_HAY), `preview as ${who.email}`);
+    }
+    // The other agency has no login: it cannot read through this agency's connection.
+    await signIn(page, w.foreign.admin.email);
+    const res = await previewFill(page, FAKE_ISELL_HAY);
+    expect(res.status()).toBe(409);
+    expect(await res.json()).toMatchObject({ code: "ISELL_IMPORT_READER_NOT_READY" });
+  });
+
+  test("in the booking form 'Fill from iSell' is disabled until iSell is connected, then fills the form and leaves Save to the staff", async ({ page }) => {
+    const w = await workWorld(page);
+    await signIn(page, w.admin.email);
+    const client = await apiCreateClient(page.request);
+    const bookingsBefore = await queryRows<{ n: string }>(`select count(*)::text as n from booking_table where hays_ref = $1`, [FAKE_ISELL_HAY]);
+    const openForm = async () => {
+      await page.goto(`/clients/${client.id}`);
+      await page.getByTestId("client-index-create").click();
+      await page.getByTestId("client-index-create-booking").click();
+      const popup = page.getByTestId("booking-create-drawer");
+      await expect(popup).toBeVisible({ timeout: 90_000 });
+      return popup;
+    };
+
+    // Not connected: the button shows but is disabled.
+    let popup = await openForm();
+    await expect(popup.getByTestId("fill-from-isell")).toBeVisible();
+    await expect(popup.getByTestId("fill-from-isell")).toBeDisabled();
+
+    await connectIsell(page);
+    popup = await openForm();
+    const fill = popup.getByTestId("fill-from-isell");
+    await expect(fill).toBeDisabled(); // no HAY typed yet
+    await popup.getByLabel("Hays Ref").fill(FAKE_ISELL_HAY);
+    await expect(fill).toBeEnabled();
+    await fill.click();
+    await expect(page.getByTestId("fill-from-isell-summary")).toContainText("Filled from iSell", { timeout: 60_000 });
+
+    // Nothing was saved: the form is still open and no booking carries the HAY.
+    await expect(popup).toBeVisible();
+    expect(await queryRows<{ n: string }>(`select count(*)::text as n from booking_table where hays_ref = $1`, [FAKE_ISELL_HAY])).toEqual(bookingsBefore);
   });
 });
 

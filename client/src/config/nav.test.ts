@@ -174,7 +174,6 @@ describe("pages moved to the Super Admin", () => {
       "/platform-admin/catalogue-changes",
       "/platform-admin/community-posts",
       "/platform-admin/plans",
-      "/platform-admin/grok-bot",
     ]);
     expect(platform[1]?.id).toBe("data-management");
     const all = allPaths("platform_admin");

@@ -67,4 +67,15 @@ export type CommunityPostWrite = Pick<
   | "title" | "subtitle" | "destination" | "country" | "hotel_name" | "tour_operator" | "departure_airport" | "board_basis"
   | "nights" | "travel_date" | "price" | "price_basis" | "currency" | "deal_url" | "hashtags" | "images" | "source_image_urls"
   | "source_updated_at" | "raw_payload" | "region" | "hook" | "caption" | "who_for"
->;
+> & {
+  /** The quote-form values of a post that carries a full quote (JSON import). Absent = the column is not touched. */
+  form_values?: Record<string, unknown> | null;
+};
+
+/** What a caller other than the signed scraper endpoint adds to an upsert. */
+export interface UpsertOptions {
+  /** The post's source (default: the scraper). */
+  source?: string;
+  /** The full quote form, stored in community_posts.form_values. */
+  formValues?: Record<string, unknown>;
+}

@@ -373,7 +373,7 @@ test.describe("What it does and Send a test", () => {
     await expect(does).toContainText("What it does");
     await expect(page.getByTestId("does-note-booking_confirmation")).toHaveText("On");
     await expect(page.getByTestId("does-note-booking_confirmation")).toHaveAttribute("data-tone", "green");
-    await expect(page.getByTestId("does-note-balance_reminder")).toHaveText("Off");
+    await expect(page.getByTestId("does-note-departure_reminder")).toHaveText("Off");
     await expect(does.getByText("Two-way chats")).toBeVisible();
     await expect(does.getByText("Send quote links")).toBeVisible();
     // No switches on this page: the list is read-only.

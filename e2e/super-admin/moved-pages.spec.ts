@@ -135,7 +135,7 @@ test.describe("Super Admin", () => {
     await openAdminMenu(page, admin.email, "/platform-admin");
     await expect(page.getByTestId("nav-supplier-scrapers")).toBeVisible({ timeout: 90_000 });
     const ids = await page.locator('[data-testid="app-sidenav"] [data-testid^="nav-"]').evaluateAll((els) => els.map((e) => e.getAttribute("data-testid") ?? ""));
-    expect(ids.slice(0, 9)).toEqual([
+    expect(ids.slice(0, 12)).toEqual([
       "nav-dashboard",
       "nav-all-agencies",
       "nav-all-users",
@@ -143,7 +143,10 @@ test.describe("Super Admin", () => {
       "nav-duplicate-clients",
       "nav-audit-log",
       "nav-supplier-scrapers",
+      "nav-travel-data",
       "nav-catalogue-changes",
+      "nav-community-posts",
+      "nav-plans",
       "nav-section-data-management",
     ]);
     await expect(sidenav(page, "/platform-admin/supplier-scrapers")).toBeVisible();

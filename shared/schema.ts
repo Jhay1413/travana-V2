@@ -1306,6 +1306,8 @@ export type CommunityPostImage = { url: string; sourceUrl: string };
 export const DEAL_FINDER_ROLE = "deal_finder";
 /** community_posts.source of a deal a Deal finder added in the app (external_id = the post id). */
 export const COMMUNITY_POST_SOURCE_DEAL_FINDER = "deal-finder";
+/** community_posts.source of a deal a Super Admin imported from a JSON file (external_id = derived from the deal). */
+export const COMMUNITY_POST_SOURCE_JSON_IMPORT = "json-import";
 export const COMMUNITY_POST_STATUSES = ["active", "hidden", "withdrawn"] as const;
 export type CommunityPostStatus = (typeof COMMUNITY_POST_STATUSES)[number];
 
