@@ -61,6 +61,14 @@ export const tourOperatorLinkService = {
     return (await orgTourOperatorRepository.findLinkedOperatorIds(orgId, [operatorId])).length > 0;
   },
 
+  /** The org's operator link name and commission % (null % = not set), or null when the org has no link to it. */
+  async getOperatorCommission(orgId: string, operatorId: string): Promise<{ name: string; percentage: number | null } | null> {
+    const link = await orgTourOperatorRepository.findLinkByOperator(orgId, operatorId);
+    if (!link) return null;
+    const percentage = link.commission_percentage === null ? null : Number(link.commission_percentage);
+    return { name: link.name, percentage: percentage !== null && Number.isFinite(percentage) ? percentage : null };
+  },
+
   /** The agency's own linked operator (active or not) that a scraped name refers to, or null. */
   async findLinkedOperatorByName(orgId: string, name: string): Promise<{ id: string; name: string } | null> {
     const linked = await orgTourOperatorRepository.listForOrg(orgId, true);

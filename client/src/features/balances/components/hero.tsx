@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { formatLongDay } from "../lib/dates";
 import { formatPence } from "../lib/money";
@@ -11,10 +12,12 @@ interface HeroProps {
   sending: boolean;
   onBulk: () => void;
   onCancelConfirm: () => void;
+  /** Extra header actions under the bulk button (managers only). */
+  extra?: ReactNode;
 }
 
 /** The navy banner: money still to come in, what was collected this month, and the bulk reminder button (two presses). */
-export function Hero({ summary, confirming, sending, onBulk, onCancelConfirm }: HeroProps) {
+export function Hero({ summary, confirming, sending, onBulk, onCancelConfirm, extra }: HeroProps) {
   const bulk = bulkButton({ eligible: summary.bulkEligibleCount, willSend: summary.bulkWillSendCount }, confirming);
   return (
     <div
@@ -56,6 +59,7 @@ export function Hero({ summary, confirming, sending, onBulk, onCancelConfirm }: 
         >
           {sending ? "Sending..." : bulk.label}
         </button>
+        {extra}
       </div>
     </div>
   );

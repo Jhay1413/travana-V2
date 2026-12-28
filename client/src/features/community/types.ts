@@ -126,6 +126,78 @@ export interface AddToSocialResult {
   warnings: string[];
 }
 
+// ── "View details" popup: GET /community-posts/:id/details (catalogue ids already shown as names) ─────────
+
+export interface CommunityAirportDetail {
+  code: string;
+  name: string;
+}
+
+export interface CommunityFlightLegDetail {
+  from: CommunityAirportDetail | null;
+  to: CommunityAirportDetail | null;
+  /** "YYYY-MM-DD" */
+  departDate: string | null;
+  /** "HH:mm" */
+  departTime: string | null;
+  arriveDate: string | null;
+  arriveTime: string | null;
+  flightNumber: string | null;
+}
+
+export interface CommunityStayDetail {
+  hotelName: string | null;
+  starRating: number | null;
+  resort: string | null;
+  destination: string | null;
+  country: string | null;
+  boardBasis: string | null;
+  roomType: string | null;
+  checkInDate: string | null;
+  checkInTime: string | null;
+}
+
+export interface CommunityCruiseDetail {
+  title: string | null;
+  line: string | null;
+  ship: string | null;
+  sailingDate: string | null;
+  cabinType: string | null;
+  embarkation: string | null;
+  debarkation: string | null;
+  extras: string | null;
+  cruiseOnly: boolean;
+  preStayNights: number;
+  postStayNights: number;
+  itinerary: { day: number; description: string; subDescription: string | null }[];
+}
+
+export interface CommunityLodgeDetail {
+  parkName: string | null;
+  parkLocation: string | null;
+  lodgeName: string | null;
+  sleeps: number | null;
+  bedrooms: number | null;
+  bathrooms: number | null;
+  pets: number;
+}
+
+export interface CommunityPostDetails {
+  id: string;
+  packageType: string | null;
+  tourOperator: string | null;
+  travelDate: string | null;
+  returnDate: string | null;
+  nights: number | null;
+  travellers: { adults: number; children: number; infants: number } | null;
+  transferType: string | null;
+  flightMeals: boolean | null;
+  stay: CommunityStayDetail | null;
+  flights: { outbound: CommunityFlightLegDetail[]; inbound: CommunityFlightLegDetail[] } | null;
+  cruise: CommunityCruiseDetail | null;
+  lodge: CommunityLodgeDetail | null;
+}
+
 export type CommunityAdminStatus = "active" | "hidden" | "withdrawn";
 
 /** One row of the Super Admin list: the post plus its status (no per-agency added state). */

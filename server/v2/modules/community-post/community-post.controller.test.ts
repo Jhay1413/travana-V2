@@ -3,6 +3,8 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 vi.mock("./community-post.service", () => ({
   communityPostService: { list: vi.fn(), getById: vi.fn(), addToSocial: vi.fn(), adminList: vi.fn(), adminSetStatus: vi.fn() },
 }));
+vi.mock("./community-post.details.service", () => ({ communityPostDetailsService: { getDetails: vi.fn() } }));
+import { communityPostDetailsService } from "./community-post.details.service";
 import { communityPostController } from "./community-post.controller";
 import { communityPostService as service } from "./community-post.service";
 
@@ -42,6 +44,13 @@ describe("community post controller", () => {
     const res = mockRes();
     await communityPostController.getById(req({ params: { id: "c1" } }), res as never, next);
     expect(service.getById).toHaveBeenCalledWith("c1", scopeMatch);
+    expect(res.json).toHaveBeenCalledWith({ success: true, message: expect.any(String), data: { id: "c1" } });
+  });
+  it("GET /:id/details returns the popup details in the envelope", async () => {
+    vi.mocked(communityPostDetailsService.getDetails).mockResolvedValue({ id: "c1" } as never);
+    const res = mockRes();
+    await communityPostController.getDetails(req({ params: { id: "c1" } }), res as never, next);
+    expect(communityPostDetailsService.getDetails).toHaveBeenCalledWith("c1");
     expect(res.json).toHaveBeenCalledWith({ success: true, message: expect.any(String), data: { id: "c1" } });
   });
   it("POST /:id/add-to-social answers 200 {postId, alreadyAdded, generationFailed}", async () => {

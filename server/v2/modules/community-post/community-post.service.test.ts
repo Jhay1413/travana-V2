@@ -7,7 +7,7 @@ const mocks = vi.hoisted(() => ({
   operators: { listActiveCatalogue: vi.fn() },
   mapper: { mapJsonToIds: vi.fn() },
   packageType: { findByName: vi.fn(), findById: vi.fn() },
-  link: { isOperatorLinked: vi.fn(), ensureLinkForOrg: vi.fn() },
+  link: { isOperatorLinked: vi.fn(), ensureLinkForOrg: vi.fn(), getOperatorCommission: vi.fn() },
   images: { copyCommunityImagesToQuote: vi.fn(), removeCopiedQuoteImages: vi.fn() },
   record: vi.fn(),
 }));
@@ -59,6 +59,7 @@ beforeEach(() => {
   mocks.quote.getFreeQuoteCard.mockResolvedValue({ id: "q1", num_of_nights: 7, travel_date: "2027-06-01" });
   mocks.quote.deleteQuote.mockResolvedValue(undefined);
   mocks.quote.activateFreeQuote.mockResolvedValue(undefined);
+  mocks.link.getOperatorCommission.mockResolvedValue({ name: "Jet2 Holidays", percentage: 10 });
   mocks.operators.listActiveCatalogue.mockResolvedValue([{ id: "to9", name: "Jet2 Holidays", code: null, logo_url: null }]);
   mocks.social.generateCommunityQuotePost.mockResolvedValue({ deal: { id: "d1", quote_id: "q1" }, lostRace: false, generationFailed: false });
 });
@@ -135,7 +136,7 @@ describe("addToSocial", () => {
     expect(userId).toBe("u1");
     expect(usedScope).toBe(s);
     expect(payload).toMatchObject({
-      holiday_type_id: "pt1", travel_date: "2027-06-01", adult: 2, sales_price: "998.00", price_per_person: "499.00", package_commission: "0",
+      holiday_type_id: "pt1", travel_date: "2027-06-01", adult: 2, sales_price: "998.00", price_per_person: "499.00", package_commission: "99.8",
       main_tour_operator_id: "to1", quote_ref: "https://deal", images: ["/api/v2/files/img?key=quote-images%2Fn.jpg"], quote_status: "quoted", not_for_social: false,
     });
     expect(payload).not.toHaveProperty("isFreeQuote");
@@ -157,6 +158,30 @@ describe("addToSocial", () => {
       expect.objectContaining({ orgId: "o1", userId: "u1" }), "community_post.added", expect.objectContaining({ id: "c1" }),
       { metadata: { postId: "d1", quoteId: "q1", generationFailed: false } },
     );
+  });
+  it("scraper deal: no rate set for the operator leaves commission 0 and adds one plain warning", async () => {
+    mocks.repo.findVisibleById.mockResolvedValue(post());
+    mocks.link.getOperatorCommission.mockResolvedValue({ name: "Jet2 Holidays", percentage: null });
+    const result = await communityPostService.addToSocial("c1", scope());
+    expect(mocks.quote.createSocialQuote.mock.calls[0][1]).toMatchObject({ package_commission: "0" });
+    expect(result.warnings).toEqual(["No commission rate is set for Jet2 Holidays, so commission was left at 0."]);
+  });
+  it("scraper deal: no operator resolved leaves commission 0 with no extra warning and no rate lookup", async () => {
+    mocks.repo.findVisibleById.mockResolvedValue(post());
+    mocks.mapper.mapJsonToIds.mockResolvedValue(ids({ tourOperatorId: "" }));
+    const result = await communityPostService.addToSocial("c1", scope());
+    expect(mocks.quote.createSocialQuote.mock.calls[0][1]).toMatchObject({ package_commission: "0" });
+    expect(mocks.link.getOperatorCommission).not.toHaveBeenCalled();
+    expect(result.warnings).toEqual([]);
+  });
+  it("saved form: a null rate gives commission 0 plus the warning", async () => {
+    mocks.repo.findVisibleById.mockResolvedValue(post({ form_values: { packageType: "pt1", tourOperatorId: "to9", price: 1500, commission: 120 } }));
+    mocks.packageType.findById.mockResolvedValue({ id: "pt1", name: "Package Holiday" });
+    mocks.link.isOperatorLinked.mockResolvedValue(true);
+    mocks.link.getOperatorCommission.mockResolvedValue({ name: "Jet2 Holidays", percentage: null });
+    const result = await communityPostService.addToSocial("c1", scope());
+    expect(mocks.quote.createSocialQuote.mock.calls[0][1]).toMatchObject({ package_commission: "0" });
+    expect(result.warnings).toEqual(["No commission rate is set for Jet2 Holidays, so commission was left at 0."]);
   });
   it("passes an admin's operator-writer flag to the mapper (auto-link) and reports AI trouble and skipped photos as warnings", async () => {
     mocks.repo.findVisibleById.mockResolvedValue(post());
@@ -249,11 +274,12 @@ describe("addToSocial", () => {
       mocks.packageType.findById.mockResolvedValue({ id: "pt1", name: "Package Holiday" });
       mocks.link.isOperatorLinked.mockResolvedValue(true);
     });
-    it("builds the payload from the form: own prices, commission 0, no extras/tags/lead source, travel date from the post", async () => {
+    it("builds the payload from the form: own prices, commission from the agency rate (form's 120 ignored), no extras/tags/lead source, travel date from the post", async () => {
       mocks.repo.findVisibleById.mockResolvedValue(post({ form_values: form() }));
       await communityPostService.addToSocial("c1", scope());
       const payload = mocks.quote.createSocialQuote.mock.calls[0][1] as Record<string, unknown>;
-      expect(payload).toMatchObject({ travel_date: "2027-06-01", num_of_nights: 10, adult: 2, child: 1, sales_price: "1500", package_commission: "0", main_tour_operator_id: "to9", quote_status: "quoted" });
+      expect(payload).toMatchObject({ travel_date: "2027-06-01", num_of_nights: 10, adult: 2, child: 1, sales_price: "1500", package_commission: "150", main_tour_operator_id: "to9", quote_status: "quoted" });
+      expect(mocks.link.getOperatorCommission).toHaveBeenCalledWith("o1", "to9");
       expect(payload.transfers).toEqual([]);
       expect(payload).not.toHaveProperty("tags");
       expect(payload).not.toHaveProperty("lead_source");

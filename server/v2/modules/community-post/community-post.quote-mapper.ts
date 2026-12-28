@@ -51,6 +51,16 @@ export function ingestMapperInput(post: CommunityPost): Parameters<typeof jsonMa
   };
 }
 
+/**
+ * The quote form's own commission rule (client pricing.ts commissionForOperator): price x the agency's % for the operator / 100,
+ * less discount, plus service charge, 2 d.p. No rate (no operator, or none set) = 0.
+ */
+export function commissionFromRate(price: number, commissionPercent: number | null, discount = 0, serviceCharge = 0): number {
+  if (commissionPercent === null || !Number.isFinite(commissionPercent)) return 0;
+  const raw = (price * commissionPercent) / 100 - discount + serviceCharge;
+  return Math.round((raw + Number.EPSILON) * 100) / 100;
+}
+
 /** Sales price and per-person price for two adults from the post's one price (pounds only). */
 export function pricesForTwoAdults(price: string | null, basis: string | null): { sales: string; perPerson: string } | null {
   if (price === null) return null;
@@ -63,13 +73,15 @@ export function pricesForTwoAdults(price: string | null, basis: string | null): 
 /**
  * The create-quote payload for a scraper deal (no saved form): Package Holiday for two adults, the hotel, board, operator and
  * departure airport the Import Deal mapper resolved, an outbound flight on the travel date, the deal link as the quote
- * reference. Unresolved names are left blank (the mapper's warnings are passed on). Commission is 0.
+ * reference. Unresolved names are left blank (the mapper's warnings are passed on). Commission follows the agency's % for the operator (0 when none).
  */
 export function buildQuoteFromIngest(
   post: CommunityPost,
   ids: CommunityMappedIds,
   holidayTypeId: string,
   imageUrls: readonly string[],
+  /** The agency's commission % for the resolved operator, or null (no operator / none set). */
+  commissionPercent: number | null,
 ): CommunityQuoteMapping {
   const travelDate = assertCommunityPostUsable(post);
   const warnings = [...ids.warnings];
@@ -92,7 +104,7 @@ export function buildQuoteFromIngest(
     infant: 0,
     sales_price: prices?.sales ?? "0.00",
     price_per_person: prices?.perPerson ?? "0.00",
-    package_commission: "0",
+    package_commission: String(commissionFromRate(Number(prices?.sales ?? 0), commissionPercent)),
     transfer_type: "None",
     flight_meals: false,
     not_for_social: false,
@@ -186,7 +198,7 @@ export function cruiseStayRows(rows: QuoteFormValues["extraAccommodations"]): Qu
 
 /**
  * The create-quote payload for a Deal finder's post: its saved form goes through the same builder as the quote form, so the
- * quote is exactly what the form describes. Dropped: extras (except a cruise's pre / post hotel stays) and tags; commission is forced to 0 and the lead source cleared;
+ * quote is exactly what the form describes. Dropped: extras (except a cruise's pre / post hotel stays) and tags; commission is recomputed from the agency's rate and the lead source cleared;
  * the quote is "quoted" and open to social. `operatorId` is the form's tour operator AFTER the caller applied the agency
  * operator rule (linked, auto-linked, or null = blank).
  */
@@ -197,6 +209,8 @@ export function buildQuoteFromFormValues(
   holidayType: { id: string; name: string },
   imageUrls: readonly string[],
   operatorId: string | null,
+  /** The agency's commission % for `operatorId`, or null (no operator / none set). The form's own commission is never used. */
+  commissionPercent: number | null,
 ): CommunityQuoteMapping {
   const travelDate = assertCommunityPostUsable(post);
   const values = mergeSavedFormValues(saved);
@@ -207,7 +221,7 @@ export function buildQuoteFromFormValues(
     tourOperatorId: operatorId ?? "",
     quoteLink: values.quoteLink || post.deal_url || "",
     quoteTitle: values.quoteTitle || post.title,
-    commission: 0,
+    commission: commissionFromRate(values.price, commissionPercent, values.discount, values.serviceCharge),
     leadSource: "",
     transfers: [],
     carHires: [],

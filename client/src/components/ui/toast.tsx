@@ -105,7 +105,7 @@ const ToastDescription = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <ToastPrimitives.Description
     ref={ref}
-    className={cn("text-sm opacity-90 [overflow-wrap:anywhere]", className)}
+    className={cn("whitespace-pre-line text-sm opacity-90 [overflow-wrap:anywhere]", className)}
     {...props}
   />
 ))

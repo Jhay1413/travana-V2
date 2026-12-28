@@ -35,20 +35,27 @@ describe("addDisabledReason", () => {
 });
 
 describe("addResultToasts", () => {
-  it("is empty for a clean add", () => {
-    expect(addResultToasts(base)).toEqual([]);
+  it("confirms a clean add (the user stays on Community Posts)", () => {
+    expect(addResultToasts(base)).toEqual([{ title: "Added to Social Posts", description: "The deal is ready to schedule on Social Posts." }]);
   });
   it("shows already added and generation failure notices", () => {
     expect(addResultToasts({ ...base, alreadyAdded: true })[0].title).toBe("Already added");
+    expect(addResultToasts({ ...base, alreadyAdded: true })).toHaveLength(1);
     expect(addResultToasts({ ...base, generationFailed: true })[0].variant).toBe("destructive");
     expect(addResultToasts({ ...base, generationFailed: true })[0].description).toContain("check it before scheduling");
   });
-  it("adds a toast carrying the server warnings", () => {
+  it("puts the server warnings under the Added title (one toast: the app shows one at a time)", () => {
     const toasts = addResultToasts({ ...base, warnings: ["Tour operator X isn't in your list, so it was left blank", " "] });
-    expect(toasts).toHaveLength(1);
-    expect(toasts[0].description).toBe("Tour operator X isn't in your list, so it was left blank");
+    expect(toasts).toEqual([{ title: "Added to Social Posts", description: "Tour operator X isn't in your list, so it was left blank" }]);
   });
-  it("shows both notice and warnings", () => {
-    expect(addResultToasts({ ...base, generationFailed: true, warnings: ["w"] })).toHaveLength(2);
+  it("names the deal on the first line (several adds can run at once)", () => {
+    expect(addResultToasts(base, "Sunny Escape")[0].description).toBe("Sunny Escape\nThe deal is ready to schedule on Social Posts.");
+    expect(addResultToasts({ ...base, alreadyAdded: true }, "Sunny Escape")[0].description).toBe("Sunny Escape\nYour shop already has this deal in Social Posts.");
+  });
+  it("adds the warnings to the text-failed notice", () => {
+    const toasts = addResultToasts({ ...base, generationFailed: true, warnings: ["w"] });
+    expect(toasts).toHaveLength(1);
+    expect(toasts[0].description).toContain("check it before scheduling");
+    expect(toasts[0].description).toContain("\nw");
   });
 });

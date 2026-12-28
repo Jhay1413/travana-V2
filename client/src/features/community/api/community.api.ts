@@ -9,6 +9,7 @@ import type {
   CommunityImportResult,
   CommunityListParams,
   CommunityPost,
+  CommunityPostDetails,
   CommunityPostPage,
   CommunitySettableStatus,
 } from "../types";
@@ -29,6 +30,11 @@ export const communityApi = {
 
   get: async (id: string): Promise<CommunityPost> => {
     const { data } = await axiosClient.get<CommunityPost>(COMMUNITY_POST_ENDPOINTS.detail(id));
+    return data;
+  },
+
+  details: async (id: string): Promise<CommunityPostDetails> => {
+    const { data } = await axiosClient.get<CommunityPostDetails>(COMMUNITY_POST_ENDPOINTS.details(id));
     return data;
   },
 

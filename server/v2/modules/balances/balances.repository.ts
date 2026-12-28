@@ -40,6 +40,7 @@ import type {
   ListQueryInput,
   LockedState,
   NewPayment,
+  OwingBookingRef,
   PaymentPatch,
   PaymentRecord,
   ReceiptPaymentRecord,
@@ -290,6 +291,21 @@ export const balancesRepository = {
       db.select({ n: sql<number>`COUNT(*)::int` }).from(core).where(where),
     ]);
     return { rows: rows.map(toCoreRow), total: Number(counted[0]?.n ?? 0) };
+  },
+
+  /**
+   * Every booking in the scope that is still owing (the Balances "owing" rule, rules().owing), whatever the list's filters
+   * say: ids and HAY references only, no pagination, soonest due date first. The "Check unpaid in iSell" set.
+   */
+  async listOwingForIsell(access: BalanceAccess, todayYmd: string): Promise<OwingBookingRef[]> {
+    const core = derived(todayYmd, upcomingConds(access, todayYmd));
+    const r = rules(core);
+    const rows = await db
+      .select({ bookingId: core.bookingId, haysRef: core.haysRef, isLive: core.isLive })
+      .from(core)
+      .where(r.owing)
+      .orderBy(sql`${core.effectiveDue} ASC`, sql`${core.bookingId} ASC`);
+    return rows.map((x) => ({ bookingId: x.bookingId, haysRef: x.haysRef ?? "", isLive: x.isLive === true }));
   },
 
   /**

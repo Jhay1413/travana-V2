@@ -28,12 +28,18 @@ import {
   type IngestBody,
 } from "../helpers/community";
 import { OUTBOUND_LOG } from "../helpers/env";
-import { expect, test } from "../helpers/fixtures";
+import { expect, expectToast, test } from "../helpers/fixtures";
 import { readOutboundAttempts } from "../helpers/outbound-report";
-import { REF, makeSecondBranch, queryRows, seedAgency, seedDealsAgency, seedHomeworker, seedMember, seedPlatformAdmin, unique } from "../helpers/seed";
+import { REF, getReferenceIds, makeSecondBranch, queryRows, seedAgency, seedDealsAgency, seedHomeworker, seedMember, seedPlatformAdmin, unique } from "../helpers/seed";
 
 const json = (route: Route, data: unknown, status = 200) =>
   route.fulfill({ status, contentType: "application/json", body: JSON.stringify(data) });
+
+/**
+ * The one toast after Add. The test server's fake AI sometimes falls back to fixed wording (generationFailed), which shows
+ * "Added, but the text needs a check" instead of "Added to Social Posts": both mean the deal was added.
+ */
+const ADDED_TOAST = /^Added( to Social Posts|, but the text needs a check)$/;
 
 /** The Social Posts page asks OnlySocials for accounts and the channel: answer here so nothing real is called. */
 async function fakeOnlySocials(page: Page): Promise<void> {
@@ -226,7 +232,42 @@ test.describe("community posts: ingest API", () => {
 });
 
 test.describe("community posts: staff feed", () => {
-  test("an agent adds a deal: they land on Social Posts with the quote's editor open, the copy is a free social quote with no client and a generated post, and the card then reads Added · Open", { tag: "@smoke" }, async ({ page, request }) => {
+  test("an agent adds two deals at once: each card shows its own Adding… loader, the other card's Add stays clickable, and both end as Added", async ({ page, request }) => {
+    const agency = await seedDealsAgency();
+    const token = `E2E Twin ${Date.now().toString(36)}`;
+    const a = communityFixture({ title: `${token} A` });
+    const b = communityFixture({ title: `${token} B` });
+    const idA = await createCommunityPost(request, a);
+    const idB = await createCommunityPost(request, b);
+    // Hold each add for a moment (on this test server only) so both are in flight together.
+    await page.route("**/api/v2/community-posts/*/add-to-social", async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      await route.continue();
+    });
+    await signIn(page, agency.agentEmail);
+    await searchFeed(page, token);
+    const addA = page.getByTestId(`button-add-to-social-${idA}`);
+    const addB = page.getByTestId(`button-add-to-social-${idB}`);
+    await expect(addA).toBeEnabled();
+    await expect(addB).toBeEnabled();
+
+    await addA.click();
+    await expect(addA).toHaveText("Adding…");
+    await expect(addA).toBeDisabled();
+    // The other deal is not blocked by the first add.
+    await expect(addB).toBeEnabled();
+    await addB.click();
+    await expect(addB).toHaveText("Adding…");
+
+    await expect(page.getByTestId(`link-open-added-${idA}`)).toContainText("Added ✓", { timeout: 30_000 });
+    await expect(page.getByTestId(`link-open-added-${idB}`)).toContainText("Added ✓", { timeout: 30_000 });
+    await expect(page).toHaveURL(/\/community-posts/);
+    for (const id of [idA, idB]) {
+      expect(await queryRows(`select id from travel_deal where community_post_id = $1 and org_id = $2`, [id, agency.orgId])).toHaveLength(1);
+    }
+  });
+
+  test("an agent adds a deal: they stay on Community Posts with a toast and the card reads Added, the copy is a free social quote with no client and a generated post, and the card then reads Added · Open", { tag: "@smoke" }, async ({ page, request }) => {
     const agency = await seedDealsAgency();
     const fx = communityFixture();
     const id = await createCommunityPost(request, fx);
@@ -240,7 +281,7 @@ test.describe("community posts: staff feed", () => {
     await expect(page.getByTestId(`button-add-to-social-${id}`)).toHaveText("Add to Social Posts");
     await expect(page.getByTestId(`link-open-added-${id}`)).toHaveCount(0);
 
-    // The new ids come from the add answer (the page strips ?scheduleQuote= from the address at once).
+    // The new ids come from the add answer.
     const addAnswer = page.waitForResponse((r) => r.url().includes(`/community-posts/${id}/add-to-social`) && r.request().method() === "POST");
     await page.getByTestId(`button-add-to-social-${id}`).click();
     const answered = ((await (await addAnswer).json()) as { data: { postId: string; quoteId: string | null; alreadyAdded: boolean } }).data;
@@ -249,14 +290,14 @@ test.describe("community posts: staff feed", () => {
     expect(postId).not.toBe("");
     expect(quoteId).not.toBe("");
     expect(answered.alreadyAdded).toBe(false);
-    await expect(page).toHaveURL(/\/social-posts/);
-    await expect(page.getByTestId("dialog-social-post-preview")).toBeVisible({ timeout: 30_000 });
-    // A normal quote's editor: not the General post one.
-    await expect(page.getByTestId("badge-general-post")).toHaveCount(0);
-    // The deep link is used once: ?scheduleQuote= is taken off the address as soon as the page has it.
-    await expect(page).toHaveURL(/\/social-posts$/);
-    expect(new URL(page.url()).searchParams.has("scheduleQuote")).toBe(false);
-    await expect(page.getByTestId("editor-post-content")).not.toHaveText("");
+    // The user stays on Community Posts: a toast says it was added and the card turns to Added.
+    await expect(page).toHaveURL(/\/community-posts/);
+    await expectToast(page, ADDED_TOAST);
+    await expect(page.getByTestId("dialog-social-post-preview")).toHaveCount(0);
+    const addedLink = page.getByTestId(`link-open-added-${id}`);
+    await expect(addedLink).toContainText("Added ✓");
+    await expect(page.getByTestId(`button-add-to-social-${id}`)).toHaveCount(0);
+    expect(await addedLink.getAttribute("href")).toBe(`/social-posts?scheduleQuote=${quoteId}`);
 
     // The copy: a social (free) quote with no client, in the agent's shop, and its generated post stamped with the community post.
     const [row] = await queryRows<{ quote_id: string | null; org_id: string; branch_id: string; post: string; community_post_id: string; created_by: string }>(
@@ -285,7 +326,6 @@ test.describe("community posts: staff feed", () => {
     expect((await quoteDetail(page, quoteId)).communitySourceWarning).toBeNull();
 
     // On the board it is a normal quote card (not a General post card), with no source warning.
-    await page.keyboard.press("Escape");
     await page.goto("/social-posts");
     await expect(page.getByTestId(`card-social-post-${quoteId}`)).toBeVisible();
     await expect(page.getByTestId(`badge-general-post-${postId}`)).toHaveCount(0);
@@ -296,7 +336,6 @@ test.describe("community posts: staff feed", () => {
     const added = page.getByTestId(`link-open-added-${id}`);
     await expect(added).toContainText("Added ✓");
     await expect(page.getByTestId(`button-add-to-social-${id}`)).toHaveCount(0);
-    expect(await added.getAttribute("href")).toBe(`/social-posts?scheduleQuote=${quoteId}`);
     expect((await feedSearch(page.request, fx.title))[0].addedQuoteId).toBe(quoteId);
 
     // Adding again through the API answers with the same post and creates no second copy.
@@ -304,6 +343,102 @@ test.describe("community posts: staff feed", () => {
     expect(repeat.alreadyAdded).toBe(true);
     expect(repeat.postId).toBe(postId);
     expect(await queryRows(`select id from travel_deal where community_post_id = $1 and org_id = $2`, [id, agency.orgId])).toHaveLength(1);
+
+    // Following Added ✓ goes to the quote's editor on Social Posts; the deep link is used once and taken off the address.
+    await searchFeed(page, fx.title);
+    await page.getByTestId(`link-open-added-${id}`).click();
+    await expect(page).toHaveURL(/\/social-posts/);
+    await expect(page.getByTestId("dialog-social-post-preview")).toBeVisible({ timeout: 30_000 });
+    // A normal quote's editor: not the General post one.
+    await expect(page.getByTestId("badge-general-post")).toHaveCount(0);
+    await expect(page).toHaveURL(/\/social-posts$/);
+    expect(new URL(page.url()).searchParams.has("scheduleQuote")).toBe(false);
+    await expect(page.getByTestId("editor-post-content")).not.toHaveText("");
+  });
+
+  test("View details opens a popup with the deal's hotel, board, nights, price and flights as names; empty sections are absent; no commission; Add from the popup keeps the agent on the page", async ({ page, request }) => {
+    const agency = await seedDealsAgency();
+    const fx = communityFixture();
+    const id = await createCommunityPost(request, fx);
+    const ref = await getReferenceIds();
+    // A Deal finder's post carries its quote form: catalogue ids the popup must show as names, and a commission it must never show.
+    const form = {
+      packageType: ref.packageType, tourOperatorId: ref.operator, accommodationId: ref.accommodation, boardBasisId: ref.boardBasis2, roomType: "",
+      nights: 7, passengersAdults: 2, passengersChildren: 1, passengersInfants: 0, transferType: "Private", flightMeals: "Yes", commission: 321, discount: 77,
+      outboundDepartAirportId: ref.airport, outboundArriveAirportId: ref.airport2, outboundDepartDate: fx.body.travelDate, outboundDepartTime: "06:30", outboundArriveTime: "10:05", outboundFlightNumber: "LS123",
+      inboundDepartAirportId: ref.airport2, inboundArriveAirportId: ref.airport, inboundDepartTime: "11:15", inboundArriveTime: "14:50",
+    };
+    // Two photos on this server only (a missing file is fine: the strip's size is what is checked).
+    const photos = [{ url: "/e2e-photo-missing-1.png" }, { url: "/e2e-photo-missing-2.png" }];
+    await queryRows(`update community_posts set form_values = $1::jsonb, images = $2::jsonb where id = $3`, [JSON.stringify(form), JSON.stringify(photos), id]);
+    await signIn(page, agency.agentEmail);
+
+    await searchFeed(page, fx.title);
+    await expect(page.getByTestId(`card-community-post-${id}`)).toBeVisible();
+    await expect(page.getByTestId("dialog-community-post-details")).toHaveCount(0);
+    await page.getByTestId(`button-view-details-${id}`).click();
+    const dialog = page.getByTestId("dialog-community-post-details");
+    await expect(dialog).toBeVisible();
+    // The photo strip keeps its full height (it used to be squashed to a sliver by the scrolling body).
+    const strip = dialog.getByTestId("strip-details-photos");
+    await expect(strip.getByRole("button")).toHaveCount(2);
+    expect((await strip.getByRole("button").first().boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(80);
+    await expect(dialog.getByTestId("text-details-hotel")).toHaveText(REF.accommodation);
+    await expect(dialog.getByTestId("text-details-destination")).toHaveText(`${REF.resort}, Majorca`);
+    await expect(dialog.getByTestId("text-details-country")).toHaveText("Spain");
+    // The form's board (Half Board) wins over the card's plain text (All Inclusive): ids are resolved on the server.
+    await expect(dialog.getByTestId("text-details-board")).toHaveText("Half Board");
+    await expect(dialog.getByTestId("text-details-nights")).toHaveText("7");
+    await expect(dialog.getByTestId("text-details-operator")).toHaveText(REF.operator);
+    await expect(dialog.getByTestId("text-details-travellers")).toHaveText("2 adults, 1 child");
+    await expect(dialog.getByTestId("text-details-price")).toHaveText("£499");
+    const flights = dialog.getByTestId("section-details-flights");
+    await expect(flights).toBeVisible();
+    await expect(flights).toContainText(REF.airport.code);
+    await expect(flights).toContainText(REF.airport2.name);
+    await expect(flights).toContainText("LS123");
+    await expect(flights).toContainText("06:30");
+    // Sections this deal has no data for are not drawn, and nothing agency-private is shown.
+    await expect(dialog.getByTestId("section-details-cruise")).toHaveCount(0);
+    await expect(dialog.getByTestId("section-details-lodge")).toHaveCount(0);
+    await expect(dialog).not.toContainText(/commission/i);
+    await expect(dialog).not.toContainText("321");
+    expect(await dialog.getByTestId("link-details-source").getAttribute("href")).toBe(fx.body.dealUrl);
+
+    // Add from the popup: the agent stays on the page, the popup stays open and its button flips to Added.
+    await expect(dialog.getByTestId(`button-details-add-${id}`)).toHaveText("Add to Social Posts");
+    await dialog.getByTestId(`button-details-add-${id}`).click();
+    await expectToast(page, ADDED_TOAST);
+    await expect(page).toHaveURL(/\/community-posts/);
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByTestId(`link-details-open-added-${id}`)).toContainText("Added ✓");
+    await expect(dialog.getByTestId(`button-details-add-${id}`)).toHaveCount(0);
+    expect(await queryRows(`select id from travel_deal where community_post_id = $1 and org_id = $2`, [id, agency.orgId])).toHaveLength(1);
+    // Close with the X (Escape would first close the "Added" toast, which is the top layer while it shows).
+    await dialog.getByRole("button", { name: "Close" }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(page.getByTestId(`link-open-added-${id}`)).toContainText("Added ✓");
+  });
+
+  test("View details of a scraped deal (no saved form) shows only its plain columns: hotel, board, nights, flying from, price; no flights, cruise or lodge section; the title also opens it", async ({ page, request }) => {
+    const agency = await seedDealsAgency();
+    const fx = communityFixture();
+    const id = await createCommunityPost(request, fx);
+    await signIn(page, agency.agentEmail);
+    await searchFeed(page, fx.title);
+    await page.getByTestId(`text-title-${id}`).getByRole("button").click();
+    const dialog = page.getByTestId("dialog-community-post-details");
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByTestId("text-details-hotel")).toHaveText("Hotel Playa Azul");
+    await expect(dialog.getByTestId("text-details-board")).toHaveText("All Inclusive");
+    await expect(dialog.getByTestId("text-details-nights")).toHaveText("7");
+    await expect(dialog.getByTestId("text-details-flying-from")).toHaveText("NCL");
+    await expect(dialog.getByTestId("text-details-price")).toHaveText("£499");
+    await expect(dialog.getByTestId("section-details-flights")).toHaveCount(0);
+    await expect(dialog.getByTestId("section-details-cruise")).toHaveCount(0);
+    await expect(dialog.getByTestId("section-details-lodge")).toHaveCount(0);
+    await expect(dialog.getByTestId("text-details-travellers")).toHaveCount(0);
+    await expect(dialog.getByTestId("link-details-source")).toBeVisible();
   });
 
   test("the first API add reports a new post and a repeat reports alreadyAdded with the same id", async ({ page, request }) => {
@@ -379,7 +514,8 @@ test.describe("community posts: staff feed", () => {
     expect((await feedSearch(page.request, fx.title))[0].addedPostId).toBeNull();
     await searchFeed(page, fx.title);
     await page.getByTestId(`button-add-to-social-${id}`).click();
-    await expect(page.getByTestId("dialog-social-post-preview")).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByTestId(`link-open-added-${id}`)).toContainText("Added ✓");
+    await expect(page).toHaveURL(/\/community-posts/);
     const copies = await queryRows<{ id: string; branch_id: string; quote_id: string }>(`select id, branch_id, quote_id from travel_deal where community_post_id = $1 and org_id = $2`, [id, agency.orgId]);
     expect(copies).toHaveLength(2);
     const own = copies.find((c) => c.branch_id === agency.branchId);
@@ -390,7 +526,6 @@ test.describe("community posts: staff feed", () => {
     expect(ownQuoteId).not.toBe(shop2Copy.quoteId);
 
     // Delete the owner's quote (a normal quote delete). The shop's slot is freed.
-    await page.keyboard.press("Escape");
     const del = await page.request.delete(`/api/v2/quotes/${ownQuoteId}`);
     expect(del.status(), await del.text()).toBeLessThan(300);
     await page.goto("/social-posts");

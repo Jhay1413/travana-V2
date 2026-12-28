@@ -1,5 +1,12 @@
 import type { BalanceFilter, PaymentMethod } from "@shared/balances/balances.contract";
 
+/** A booking that still owes money: just what "check it in iSell" needs. */
+export interface OwingBookingRef {
+  bookingId: string;
+  haysRef: string;
+  isLive: boolean;
+}
+
 /** Who may see balances: always an organisation, optionally narrowed to one shop (the departures access). */
 export interface BalanceAccess {
   orgId: string;

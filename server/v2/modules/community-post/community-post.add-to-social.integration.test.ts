@@ -140,6 +140,7 @@ describe("Add to social posts makes a free social quote", () => {
     const result = await communityPostService.addToSocial(postId, adminScope());
     const [q] = await db.select().from(quote).where(eq(quote.id, result.quoteId as string));
     expect(q).toMatchObject({ isFreeQuote: true, not_for_social: false, adult: 2, sales_price: "998.00", package_commission: "0.00", quote_ref: "https://example.test/deal" });
+    // "Test Operator" has no seed commission, so the auto-linked agency rate is unset: commission stays 0 and the add warns.
     const [txn] = await db.select().from(transactionTable).where(eq(transactionTable.id, q.transaction_id as string));
     expect(txn.client_id).toBeNull();
     expect(txn.org_id).toBe(orgId);

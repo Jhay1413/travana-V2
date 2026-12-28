@@ -8,6 +8,7 @@ import type {
   AdminCommunityPostPage,
   CommunityImportResult,
   CommunityListParams,
+  CommunityPostDetails,
   CommunityPostPage,
   CommunitySettableStatus,
 } from "../types";
@@ -15,6 +16,7 @@ import type {
 export const communityKeys = {
   all: ["communityPosts"] as const,
   list: (filter: Omit<CommunityListParams, "page">) => [...communityKeys.all, "list", filter] as const,
+  details: (id: string) => [...communityKeys.all, "details", id] as const,
   admin: (params: AdminCommunityListParams) => [...communityKeys.all, "admin", params] as const,
 };
 
@@ -31,6 +33,16 @@ export function useCommunityPostsInfinite(filter: CommunityFilter) {
     refetchOnMount: "always",
     // Changing a filter keeps the old cards on screen until the new ones arrive (no flash of the spinner).
     placeholderData: keepPreviousData,
+  });
+}
+
+/** One post's details for the popup (names, flights, cruise / lodge). Only fetched while the popup is open. */
+export function useCommunityPostDetails(id: string | null) {
+  return useQuery<CommunityPostDetails>({
+    queryKey: communityKeys.details(id ?? ""),
+    queryFn: () => communityApi.details(id as string),
+    enabled: id !== null,
+    staleTime: 60_000,
   });
 }
 

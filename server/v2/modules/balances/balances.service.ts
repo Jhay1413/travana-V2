@@ -37,7 +37,7 @@ import {
   statusOf,
 } from "./balances.math";
 import { balancesRepository } from "./balances.repository";
-import type { BalanceAccess, CoreRow, PaymentRecord } from "./balances.types";
+import type { BalanceAccess, CoreRow, OwingBookingRef, PaymentRecord } from "./balances.types";
 import type { EditPaymentBody, ListQuery, MoveDueDateBody, RecordPaymentBody, SendReminderBody, SummaryQuery } from "./balances.validator";
 
 const WALLET_ID = "wallet-credit";
@@ -231,6 +231,14 @@ export const balancesService = {
       bulkWillSendCount: Math.min(s.bulkEligibleCount, BALANCE_LIMITS.bulkCap),
       agents,
     };
+  },
+
+  /**
+   * Every owing booking the caller can see (an admin: the agency; a shop manager: their shop), ignoring the list's filters.
+   * Feeds "Check unpaid in iSell". Same scope and same owing rule as the list and summary.
+   */
+  async listOwingForIsell(scope: Scope, now: Date = new Date()): Promise<OwingBookingRef[]> {
+    return balancesRepository.listOwingForIsell(resolveAccess(scope), ukDateString(now));
   },
 
   async list(scope: Scope, query: ListQuery, now: Date = new Date()): Promise<BalancePage> {
