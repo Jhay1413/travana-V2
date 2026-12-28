@@ -30,6 +30,8 @@ export type {
   SendOutcome,
 } from "@shared/balances/balances.contract";
 
+export type { IsellCheckAllResult } from "@shared/isell-check/isell-check.contract";
+
 export type BalanceSummary = BalancesSummary;
 export type BalancePayment = BalancePaymentLine;
 export type DueChange = BalanceDueChange;

@@ -3,6 +3,7 @@ import type { CommunityPost } from "@shared/schema";
 import {
   assertCommunityPostUsable,
   buildQuoteFromFormValues,
+  commissionFromRate,
   buildQuoteFromIngest,
   cruiseStayRows,
   ingestMapperInput,
@@ -67,10 +68,10 @@ describe("ingestMapperInput", () => {
 
 describe("buildQuoteFromIngest", () => {
   it("maps a scraper deal to a Package Holiday for two adults with the deal link as the quote reference", () => {
-    const { payload, warnings } = buildQuoteFromIngest(post(), ids(), "pt1", ["/img/1"]) as unknown as { payload: Record<string, unknown>; warnings: string[] };
+    const { payload, warnings } = buildQuoteFromIngest(post(), ids(), "pt1", ["/img/1"], 10) as unknown as { payload: Record<string, unknown>; warnings: string[] };
     expect(payload).toMatchObject({
       holiday_type_id: "pt1", travel_date: "2027-06-01", quote_type: "manual", quote_status: "quoted", title: "Costa Escape", quote_ref: "https://deal",
-      num_of_nights: 7, adult: 2, child: 0, infant: 0, sales_price: "998.00", price_per_person: "499.00", package_commission: "0",
+      num_of_nights: 7, adult: 2, child: 0, infant: 0, sales_price: "998.00", price_per_person: "499.00", package_commission: "99.8",
       not_for_social: false, is_active: false, main_tour_operator_id: "to1", images: ["/img/1"],
     });
     // country / destination / resort are not quote columns, so they are not sent
@@ -89,6 +90,7 @@ describe("buildQuoteFromIngest", () => {
       ids({ tourOperatorId: "", accommodationId: "", outboundDepartAirportId: "", countryId: "", warnings: ["\"Jet2 Holidays\" isn't in your agency's tour operators."] }),
       "pt1",
       [],
+      10,
     ) as unknown as { payload: Record<string, unknown>; warnings: string[] };
     expect(payload.main_tour_operator_id).toBeUndefined();
     expect(payload).not.toHaveProperty("outboundFlight");
@@ -97,14 +99,14 @@ describe("buildQuoteFromIngest", () => {
   });
 
   it("warns, rather than guessing silently, when nights or the price are missing", () => {
-    const { payload, warnings } = buildQuoteFromIngest(post({ nights: null, price: null }), ids(), "pt1", []) as unknown as { payload: Record<string, unknown>; warnings: string[] };
+    const { payload, warnings } = buildQuoteFromIngest(post({ nights: null, price: null }), ids(), "pt1", [], 10) as unknown as { payload: Record<string, unknown>; warnings: string[] };
     expect(payload).toMatchObject({ num_of_nights: 1, sales_price: "0.00", price_per_person: "0.00" });
     expect(warnings).toHaveLength(2);
   });
 
   it("refuses a deal with no travel date or a non-GBP price", () => {
-    expect(() => buildQuoteFromIngest(post({ travel_date: null }), ids(), "pt1", [])).toThrowError(expect.objectContaining({ statusCode: 422 }));
-    expect(() => buildQuoteFromIngest(post({ currency: "EUR" }), ids(), "pt1", [])).toThrowError(expect.objectContaining({ statusCode: 422 }));
+    expect(() => buildQuoteFromIngest(post({ travel_date: null }), ids(), "pt1", [], null, null)).toThrowError(expect.objectContaining({ statusCode: 422 }));
+    expect(() => buildQuoteFromIngest(post({ currency: "EUR" }), ids(), "pt1", [], null, null)).toThrowError(expect.objectContaining({ statusCode: 422 }));
   });
 });
 
@@ -120,6 +122,32 @@ describe("mergeSavedFormValues", () => {
   });
 });
 
+describe("commissionFromRate", () => {
+  it("is price x % / 100 - discount + service charge, 2 d.p.; no rate is 0", () => {
+    expect(commissionFromRate(998, 10)).toBe(99.8);
+    expect(commissionFromRate(333.33, 12.5)).toBe(41.67);
+    expect(commissionFromRate(1000, 10, 20, 5)).toBe(85);
+    expect(commissionFromRate(998, null)).toBe(0);
+  });
+});
+
+describe("commission on a copy", () => {
+  it("scraper deal: 0 with no rate, price x % with one", () => {
+    const none = buildQuoteFromIngest(post(), ids(), "pt1", [], null) as unknown as { payload: Record<string, unknown> };
+    expect(none.payload.package_commission).toBe("0");
+    const rated = buildQuoteFromIngest(post(), ids(), "pt1", [], 12.5) as unknown as { payload: Record<string, unknown> };
+    expect(rated.payload.package_commission).toBe("124.75");
+  });
+  it("saved form: the form's own commission (150) is ignored; rate, discount (20) and price (1500) decide it", () => {
+    const formSaved = { packageType: "pt1", tourOperatorId: "to9", price: 1500, commission: 150, discount: 20, travelDate: "2027-01-01" };
+    const holiday = { id: "pt1", name: "Package Holiday" };
+    const rated = buildQuoteFromFormValues(post(), formSaved, holiday, [], "to9", 10) as unknown as { payload: Record<string, unknown> };
+    expect(rated.payload.package_commission).toBe("130");
+    const none = buildQuoteFromFormValues(post(), formSaved, holiday, [], "to9", null) as unknown as { payload: Record<string, unknown> };
+    expect(none.payload.package_commission).toBe("0");
+  });
+});
+
 describe("buildQuoteFromFormValues", () => {
   const holiday = { id: "pt1", name: "Package Holiday" };
   const saved = {
@@ -128,11 +156,11 @@ describe("buildQuoteFromFormValues", () => {
     outboundDepartAirportId: "ap5", outboundDepartDate: "2027-06-01", accommodationId: "ac5", status: "draft",
   };
 
-  it("builds the payload with the quote form builder: own figures, commission 0, no extras, tags or lead source", () => {
-    const { payload } = buildQuoteFromFormValues(post(), saved, holiday, ["/img/1"], "to9") as unknown as { payload: Record<string, unknown> };
+  it("builds the payload with the quote form builder: own figures, commission from the agency rate (not the form's), no extras, tags or lead source", () => {
+    const { payload } = buildQuoteFromFormValues(post(), saved, holiday, ["/img/1"], "to9", 10) as unknown as { payload: Record<string, unknown> };
     expect(payload).toMatchObject({
       holiday_type_id: "pt1", travel_date: "2027-06-01", title: "My deal", quote_ref: "https://deal", num_of_nights: 10, adult: 2, child: 1,
-      sales_price: "1500", package_commission: "0", main_tour_operator_id: "to9", quote_status: "quoted", not_for_social: false, is_active: false, images: ["/img/1"],
+      sales_price: "1500", package_commission: "130", main_tour_operator_id: "to9", quote_status: "quoted", not_for_social: false, is_active: false, images: ["/img/1"],
     });
     for (const dropped of ["country", "destination", "resort", "lead_source", "tags"]) expect(payload).not.toHaveProperty(dropped);
     expect(payload.transfers).toEqual([]);
@@ -144,14 +172,14 @@ describe("buildQuoteFromFormValues", () => {
   });
 
   it("takes the operator the caller resolved, blank when none", () => {
-    const { payload } = buildQuoteFromFormValues(post(), saved, holiday, [], null) as unknown as { payload: Record<string, unknown> };
+    const { payload } = buildQuoteFromFormValues(post(), saved, holiday, [], null, null) as unknown as { payload: Record<string, unknown> };
     expect(payload.main_tour_operator_id).toBeUndefined();
   });
 
   it("drops ordinary extra hotels but keeps a cruise's pre and post stay rows", () => {
     const stay = (cruiseStay: "pre" | "post" | undefined, accommodationId: string) => ({ accommodationId, boardBasisId: "", roomType: "", checkInDate: "2027-06-11", checkInTime: "", noOfNights: 1, bookingRef: "", tourOperatorId: "", cost: 0, commission: 0, isIncludedInPackage: true, ...(cruiseStay ? { cruiseStay } : {}) });
     const cruise = { ...saved, packageType: "pt3", extraAccommodations: [stay(undefined, "extra"), stay("pre", "h-pre"), stay("post", "h-post"), null] };
-    const { payload } = buildQuoteFromFormValues(post(), cruise, { id: "pt3", name: "Cruise Package" }, [], "to9") as unknown as { payload: { extraAccommodations: { accomodation_id?: string; accommodation_id?: string }[] } };
+    const { payload } = buildQuoteFromFormValues(post(), cruise, { id: "pt3", name: "Cruise Package" }, [], "to9", 10) as unknown as { payload: { extraAccommodations: { accomodation_id?: string; accommodation_id?: string }[] } };
     expect(JSON.stringify(payload.extraAccommodations)).toContain("h-pre");
     expect(JSON.stringify(payload.extraAccommodations)).toContain("h-post");
     expect(JSON.stringify(payload.extraAccommodations)).not.toContain("extra");
@@ -160,20 +188,20 @@ describe("buildQuoteFromFormValues", () => {
 
   it("drops every extra hotel of a deal finder post (no cruise stay rows)", () => {
     const row = { accommodationId: "extra", noOfNights: 2 };
-    const { payload } = buildQuoteFromFormValues(post(), { ...saved, extraAccommodations: [row] }, holiday, [], "to9") as unknown as { payload: { extraAccommodations: unknown[] } };
+    const { payload } = buildQuoteFromFormValues(post(), { ...saved, extraAccommodations: [row] }, holiday, [], "to9", 10) as unknown as { payload: { extraAccommodations: unknown[] } };
     expect(payload.extraAccommodations).toEqual([]);
     expect(cruiseStayRows([])).toEqual([]);
   });
 
   it("keeps the form's own holiday type shape (a Hot Tub Break has no flights or hotel row)", () => {
-    const { payload } = buildQuoteFromFormValues(post(), { ...saved, packageType: "pt2", lodgeId: "l1" }, { id: "pt2", name: "Hot Tub Break" }, [], "to9") as unknown as { payload: Record<string, unknown> };
+    const { payload } = buildQuoteFromFormValues(post(), { ...saved, packageType: "pt2", lodgeId: "l1" }, { id: "pt2", name: "Hot Tub Break" }, [], "to9", 10) as unknown as { payload: Record<string, unknown> };
     expect(payload).toMatchObject({ holiday_type_id: "pt2", lodge_id: "l1" });
     expect(payload).not.toHaveProperty("outboundFlight");
     expect(payload).not.toHaveProperty("primaryAccommodation");
   });
 
   it("is a 422 for no travel date or a non-GBP price", () => {
-    expect(() => buildQuoteFromFormValues(post({ travel_date: null }), saved, holiday, [], null)).toThrowError(expect.objectContaining({ statusCode: 422 }));
-    expect(() => buildQuoteFromFormValues(post({ currency: "USD" }), saved, holiday, [], null)).toThrowError(expect.objectContaining({ statusCode: 422 }));
+    expect(() => buildQuoteFromFormValues(post({ travel_date: null }), saved, holiday, [], null, null)).toThrowError(expect.objectContaining({ statusCode: 422 }));
+    expect(() => buildQuoteFromFormValues(post({ currency: "USD" }), saved, holiday, [], null, null)).toThrowError(expect.objectContaining({ statusCode: 422 }));
   });
 });

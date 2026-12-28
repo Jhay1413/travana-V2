@@ -1,21 +1,22 @@
 import { useMemo, useState } from "react";
-import { useLocation } from "wouter";
 import { useToast } from "@/hooks/use-toast";
 import { errorMessage } from "@/features/social";
 import { useAddToSocial, useCommunityPostsInfinite } from "../api/use-community-queries";
-import { addResultLink, addResultToasts } from "../lib/add-result";
+import { addResultToasts } from "../lib/add-result";
 import { PAGE_SIZE } from "../lib/community-feed";
 import { StaffCardAction } from "./community-card-actions";
+import { CommunityDetailsDialog } from "./community-details-dialog";
 import { CommunityFeedLayout } from "./community-feed-layout";
 import { CommunityPostCard, type FeedCardPost } from "./community-post-card";
 import { useFeedFilters } from "./use-feed-filters";
 
 /** The agency board: every card has "Add to Social Posts" (then "Added ✓"), nothing else. */
 export function CommunityGrid() {
-  const [, setLocation] = useLocation();
   const { toast } = useToast();
   const { filters, update, searchInput, setSearchInput } = useFeedFilters();
-  const [addingId, setAddingId] = useState<string | null>(null);
+  // Every deal being added right now: each card has its own loader and the others stay clickable, so several can be added at once.
+  const [addingIds, setAddingIds] = useState<ReadonlySet<string>>(() => new Set());
+  const [detailsId, setDetailsId] = useState<string | null>(null);
   const addToSocial = useAddToSocial();
 
   const query = useMemo(() => ({ pageSize: PAGE_SIZE, ...filters }), [filters]);
@@ -26,22 +27,29 @@ export function CommunityGrid() {
     return (data?.pages.flatMap((page) => page.items) ?? []).filter((post) => !seen.has(post.id) && !!seen.add(post.id));
   }, [data]);
 
-  // The server makes the social quote and its text; the user then goes straight to scheduling it on Social Posts.
+  // The popup shows the live list row, so its button flips to "Added" after an add and the page stays put.
+  const detailsPost = detailsId ? (posts.find((post) => post.id === detailsId) ?? null) : null;
+
+  // The server makes the social quote and its text. The user stays on the board: a toast confirms it and the card turns to "Added".
   const handleAdd = async (post: FeedCardPost) => {
-    if (addingId) return;
-    setAddingId(post.id);
+    if (addingIds.has(post.id)) return;
+    setAddingIds((ids) => new Set(ids).add(post.id));
     try {
       const result = await addToSocial.mutateAsync(post.id);
-      for (const notice of addResultToasts(result)) toast(notice);
-      setLocation(addResultLink(result));
+      for (const notice of addResultToasts(result, post.title)) toast(notice);
     } catch (err) {
       toast({ title: "Could not add this deal", description: errorMessage(err, "Try again."), variant: "destructive" });
     } finally {
-      setAddingId(null);
+      setAddingIds((ids) => {
+        const next = new Set(ids);
+        next.delete(post.id);
+        return next;
+      });
     }
   };
 
   return (
+    <>
     <CommunityFeedLayout
       filters={filters}
       onFiltersChange={update}
@@ -59,9 +67,24 @@ export function CommunityGrid() {
       renderCard={(post) => (
         <CommunityPostCard
           post={post}
-          footer={<StaffCardAction post={post} isAdding={addingId === post.id} disabled={addingId !== null} onAdd={(p) => void handleAdd(p)} />}
+          onOpen={(p) => setDetailsId(p.id)}
+          footer={
+            <StaffCardAction
+              post={post}
+              isAdding={addingIds.has(post.id)}
+              onAdd={(p) => void handleAdd(p)}
+              onViewDetails={(p) => setDetailsId(p.id)}
+            />
+          }
         />
       )}
     />
+    <CommunityDetailsDialog
+      post={detailsPost}
+      isAdding={detailsPost !== null && addingIds.has(detailsPost.id)}
+      onAdd={(p) => void handleAdd(p)}
+      onClose={() => setDetailsId(null)}
+    />
+    </>
   );
 }

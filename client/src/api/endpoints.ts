@@ -22,6 +22,7 @@ export const SOCIAL_POST_ENDPOINTS = {
 export const COMMUNITY_POST_ENDPOINTS = {
   list: `${API_V2}/community-posts`,
   detail: (id: string) => `${API_V2}/community-posts/${encodeURIComponent(id)}`,
+  details: (id: string) => `${API_V2}/community-posts/${encodeURIComponent(id)}/details`,
   addToSocial: (id: string) => `${API_V2}/community-posts/${encodeURIComponent(id)}/add-to-social`,
   adminList: `${API_V2}/platform-admin/community-posts`,
   adminStatus: (id: string) => `${API_V2}/platform-admin/community-posts/${encodeURIComponent(id)}`,
@@ -173,6 +174,8 @@ export const BALANCES_ENDPOINTS = {
   dueDate: (bookingId: string) => `${BALANCES_BASE}/${encodeURIComponent(bookingId)}/due-date`,
   reminders: (bookingId: string) => `${BALANCES_BASE}/${encodeURIComponent(bookingId)}/reminders`,
   remindersBulk: `${BALANCES_BASE}/reminders/bulk`,
+  /** GET = preview the counts, POST = queue every unpaid booking for the iSell reader. */
+  isellCheckAll: `${BALANCES_BASE}/isell-check-all`,
   legacyPaid: (bookingId: string) => `${BALANCES_BASE}/${encodeURIComponent(bookingId)}/legacy-paid`,
   /** Read-only payments for the booking page (any staff who can read the booking). */
   bookingPayments: (bookingId: string) => `${BALANCES_BASE}/bookings/${encodeURIComponent(bookingId)}/payments`,

@@ -15,6 +15,8 @@ export interface CommunityPostCardProps {
   footer: ReactNode;
   /** Super Admin hid the owner's own deal: a badge on the art. */
   hiddenByTravana?: boolean;
+  /** Opens the details popup: the photo and the headline become clickable when set. */
+  onOpen?: (post: FeedCardPost) => void;
   /** For the "posted" text; defaults to now. */
   now?: Date;
 }
@@ -30,14 +32,18 @@ export function cardArtStyle(region: string, cover: string | null): CSSPropertie
 }
 
 /** One post on the Community posts boards (design: art with place and price, poster, headline, caption, facts, buttons). */
-export function CommunityPostCard({ post, footer, hiddenByTravana = false, now }: CommunityPostCardProps) {
+export function CommunityPostCard({ post, footer, hiddenByTravana = false, onOpen, now }: CommunityPostCardProps) {
   const poster = posterLabel(post);
   const place = post.destination || post.country || post.title;
   const caption = post.caption?.trim();
 
   return (
     <article className="flex flex-col overflow-hidden rounded-[18px] border border-[#E3E8EF] bg-white text-[#1F2937]" data-testid={`card-community-post-${post.id}`}>
-      <div className="relative box-border flex h-[150px] flex-col justify-between p-3 text-white" style={cardArtStyle(post.region, communityCover(post))}>
+      <div
+        className={cn("relative box-border flex h-[150px] flex-col justify-between p-3 text-white", onOpen && "cursor-pointer")}
+        style={cardArtStyle(post.region, communityCover(post))}
+        {...(onOpen ? { onClick: () => onOpen(post), "data-testid": `button-open-photo-${post.id}` } : {})}
+      >
         <div className="flex items-start justify-between gap-1.5">
           <span className="rounded-full bg-white/[.92] px-2.5 py-[3px] text-[11px] font-semibold text-[#1F2937]" data-testid={`badge-type-${post.id}`}>
             {post.regionLabel}
@@ -81,7 +87,15 @@ export function CommunityPostCard({ post, footer, hiddenByTravana = false, now }
             <span className="block text-[#4B5563]">{postedAgo(post.createdAt, now)}</span>
           </div>
         </div>
-        <h3 className="m-0 text-[15px] font-semibold leading-[1.3]" data-testid={`text-title-${post.id}`}>{cardTitle(post)}</h3>
+        <h3 className="m-0 text-[15px] font-semibold leading-[1.3]" data-testid={`text-title-${post.id}`}>
+          {onOpen ? (
+            <button type="button" onClick={() => onOpen(post)} className="m-0 cursor-pointer border-0 bg-transparent p-0 text-left font-[inherit] text-inherit hover:underline">
+              {cardTitle(post)}
+            </button>
+          ) : (
+            cardTitle(post)
+          )}
+        </h3>
         {caption && <p className="m-0 text-[13px] leading-[1.45] text-[#374151]">{caption}</p>}
         <div className="flex flex-wrap gap-1">
           {cardFacts(post).map((fact, index) => (

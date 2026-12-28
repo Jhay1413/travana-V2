@@ -9,14 +9,33 @@ const FOCUS = "focus-visible:outline focus-visible:outline-[3px] focus-visible:o
 
 export interface StaffCardActionProps {
   post: FeedCardPost;
+  /** This deal's add is running (other cards stay clickable). */
   isAdding: boolean;
-  /** Another card's add is running. */
-  disabled: boolean;
   onAdd: (post: FeedCardPost) => void;
+  /** Adds the "View details" button beside the add button. */
+  onViewDetails?: (post: FeedCardPost) => void;
 }
 
 /** An agency's only button: "Add to Social Posts", then "Added ✓" (opens that shop's quote). No Edit. */
-export function StaffCardAction({ post, isAdding, disabled, onAdd }: StaffCardActionProps) {
+export function StaffCardAction({ post, isAdding, onAdd, onViewDetails }: StaffCardActionProps) {
+  return (
+    <>
+      {onViewDetails && (
+        <button
+          type="button"
+          onClick={() => onViewDetails(post)}
+          className={cn(BUTTON, FOCUS, "cursor-pointer border border-[#CBD5E1] bg-white font-semibold text-[#1F2937] hover:bg-[#F1F4F8]")}
+          data-testid={`button-view-details-${post.id}`}
+        >
+          View details
+        </button>
+      )}
+      <AddAction post={post} isAdding={isAdding} onAdd={onAdd} />
+    </>
+  );
+}
+
+function AddAction({ post, isAdding, onAdd }: Omit<StaffCardActionProps, "onViewDetails">) {
   const openLink = addedOpenLink(post);
   if (openLink) {
     return (
@@ -34,7 +53,8 @@ export function StaffCardAction({ post, isAdding, disabled, onAdd }: StaffCardAc
   return (
     <button
       type="button"
-      disabled={isAdding || disabled || !!noAddReason}
+      disabled={isAdding || !!noAddReason}
+      aria-busy={isAdding || undefined}
       title={noAddReason ?? undefined}
       onClick={() => onAdd(post)}
       className={cn(
@@ -46,7 +66,7 @@ export function StaffCardAction({ post, isAdding, disabled, onAdd }: StaffCardAc
       data-testid={`button-add-to-social-${post.id}`}
     >
       {isAdding && <Spinner className="h-3 w-3" />}
-      {noAddReason ?? "Add to Social Posts"}
+      {noAddReason ?? (isAdding ? "Adding…" : "Add to Social Posts")}
     </button>
   );
 }

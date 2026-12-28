@@ -2,6 +2,7 @@ import type { Request, Response } from "express";
 import { asyncHandler } from "../../utils/async-handler";
 import { getScope } from "../../utils/scope";
 import { successResponse } from "../../utils/response";
+import { isellCheckRequestService } from "../isell-check/isell-check-request.service";
 import { balancesService } from "./balances.service";
 import type {
   BulkRemindersBody,
@@ -17,6 +18,20 @@ const bookingId = (req: Request): string => String(req.params.bookingId);
 const paymentId = (req: Request): string => String(req.params.paymentId);
 
 export const balancesController = {
+  /** Preview of "Check unpaid in iSell": the counts, nothing queued. */
+  isellCheckAllPreview: asyncHandler(async (req: Request, res: Response) => {
+    const data = await isellCheckRequestService.requestAllUnpaid(getScope(req), { dryRun: true });
+    res.setHeader("Cache-Control", "no-store");
+    return successResponse(res, data, "iSell check preview retrieved successfully");
+  }),
+
+  /** "Check unpaid in iSell": queues every owing booking in the caller's scope for the iSell reader. */
+  isellCheckAll: asyncHandler(async (req: Request, res: Response) => {
+    const data = await isellCheckRequestService.requestAllUnpaid(getScope(req), { dryRun: false });
+    res.setHeader("Cache-Control", "no-store");
+    return successResponse(res, data, "The checks have been queued", 201);
+  }),
+
   summary: asyncHandler(async (req: Request, res: Response) => {
     const data = await balancesService.summary(getScope(req), req.query as unknown as SummaryQuery);
     res.setHeader("Cache-Control", "no-store");

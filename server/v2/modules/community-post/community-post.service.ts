@@ -121,6 +121,20 @@ async function formHolidayType(saved: Record<string, unknown>): Promise<{ id: st
   }
 }
 
+/**
+ * The agency's commission % for the resolved operator (org <-> operator link). No operator: null and no warning (the blank-operator
+ * warning already says so). An operator whose rate is not set: null plus one plain warning.
+ */
+async function resolveCommissionPercent(operatorId: string | null, scope: Scope, warnings: string[]): Promise<number | null> {
+  if (!operatorId) return null;
+  const link = await tourOperatorLinkService.getOperatorCommission(scope.orgId, operatorId);
+  if (link?.percentage == null) {
+    warnings.push(`No commission rate is set for ${link?.name ?? "the tour operator"}, so commission was left at 0.`);
+    return null;
+  }
+  return link.percentage;
+}
+
 /** The create-quote payload for the post: a Deal finder's saved form, or a scraper deal mapped like Import Deal. */
 async function buildMapping(post: CommunityPost, scope: Scope, imageUrls: readonly string[]): Promise<CommunityQuoteMapping> {
   const saved = post.form_values;
@@ -129,14 +143,18 @@ async function buildMapping(post: CommunityPost, scope: Scope, imageUrls: readon
     const formOperatorId = typeof saved.tourOperatorId === "string" ? saved.tourOperatorId : "";
     const operatorId = formOperatorId ? await resolveFormOperator(formOperatorId, scope, warnings) : await resolveOperatorByName(post.tour_operator, scope, warnings);
     const holidayType = await formHolidayType(saved);
-    const mapping = buildQuoteFromFormValues(post, saved, holidayType, imageUrls, operatorId);
+    const percent = await resolveCommissionPercent(operatorId, scope, warnings);
+    const mapping = buildQuoteFromFormValues(post, saved, holidayType, imageUrls, operatorId, percent);
     return { payload: mapping.payload, warnings: [...warnings, ...mapping.warnings] };
   }
   // Like Import Deal, this may add missing catalogue rows (country, hotel, airport, and for admins / branch managers the tour
   // operator itself) and link the operator to the agency. That is accepted: the copy needs real ids, and the mapper's warnings
   // ("Created new ...", "Added ... to your tour operators") are returned to the agent.
   const ids = await jsonMapperService.mapJsonToIds(ingestMapperInput(post), scope.orgId, scope.userId, canWriteOperators(scope));
-  return buildQuoteFromIngest(post, ids, (await packageHolidayType()).id, imageUrls);
+  const rateWarnings: string[] = [];
+  const percent = await resolveCommissionPercent(ids.tourOperatorId || null, scope, rateWarnings);
+  const mapping = buildQuoteFromIngest(post, ids, (await packageHolidayType()).id, imageUrls, percent);
+  return { payload: mapping.payload, warnings: [...mapping.warnings, ...rateWarnings] };
 }
 
 export const communityPostService = {

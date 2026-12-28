@@ -16,6 +16,7 @@ import { PAGE_FRAME } from "./classes";
 import { BalanceDrawer } from "./drawer/balance-drawer";
 import { FilterChips } from "./filter-chips";
 import { Hero } from "./hero";
+import { IsellCheckAllButton } from "./isell-check-all";
 import { Notice } from "./notice";
 
 const SEARCH_DEBOUNCE_MS = 300;
@@ -25,6 +26,8 @@ export function BalancesPage() {
   const [path, navigate] = useLocation();
   const search = useSearch();
   const { orgRole } = useRole();
+  // Same people who can edit balances: admins, owners and shop managers.
+  const canCheckIsell = orgRole === "org_admin" || orgRole === "platform_admin" || orgRole === "branch_manager";
   const branchId = branchFromSearch(search);
   const openId = bookingFromSearch(search);
 
@@ -73,6 +76,7 @@ export function BalancesPage() {
     <div className={PAGE_FRAME} data-testid="balances-page">
       <Hero
         summary={s}
+        extra={canCheckIsell ? <IsellCheckAllButton /> : null}
         confirming={confirming}
         sending={actions.bulkSending}
         onCancelConfirm={() => setConfirming(false)}

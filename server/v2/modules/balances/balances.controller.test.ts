@@ -8,6 +8,9 @@ vi.mock("./balances.service", () => ({
   },
 }));
 
+vi.mock("../isell-check/isell-check-request.service", () => ({ isellCheckRequestService: { requestAllUnpaid: vi.fn() } }));
+
+import { isellCheckRequestService } from "../isell-check/isell-check-request.service";
 import { balancesController as c } from "./balances.controller";
 import { balancesService } from "./balances.service";
 
@@ -71,5 +74,28 @@ describe("balances controller: the HTTP contract", () => {
     const { res } = call(c.summary, {});
     await flush();
     expect(res.setHeader).toHaveBeenCalledWith("Cache-Control", "no-store");
+  });
+});
+
+describe("balances controller: Check unpaid in iSell", () => {
+  const result = { queued: 2, skipped: { noHaysRef: 0, notLive: 0, checkedToday: 0, recentlyRequested: 0 }, total: 2, estimatedMinutes: 2, overCap: false, maxPerPress: 2000 };
+
+  it("the preview is a 200 that queues nothing (dryRun)", async () => {
+    vi.mocked(isellCheckRequestService.requestAllUnpaid).mockResolvedValue(result);
+    const { res } = call(c.isellCheckAllPreview, {});
+    await flush();
+    expect(isellCheckRequestService.requestAllUnpaid).toHaveBeenCalledWith(expect.objectContaining({ orgId: "o1" }), { dryRun: true });
+    expect(res.setHeader).toHaveBeenCalledWith("Cache-Control", "no-store");
+    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ success: true, data: result }));
+    expect(res.status).not.toHaveBeenCalledWith(201);
+  });
+
+  it("the press is a 201 that queues (dryRun false)", async () => {
+    vi.mocked(isellCheckRequestService.requestAllUnpaid).mockResolvedValue(result);
+    const { res } = call(c.isellCheckAll, {});
+    await flush();
+    expect(isellCheckRequestService.requestAllUnpaid).toHaveBeenCalledWith(expect.objectContaining({ orgId: "o1" }), { dryRun: false });
+    expect(res.status).toHaveBeenCalledWith(201);
+    expect(res.json).toHaveBeenCalledWith({ success: true, message: "The checks have been queued", data: result });
   });
 });

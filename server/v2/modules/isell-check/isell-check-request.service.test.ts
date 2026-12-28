@@ -2,7 +2,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   checks: { findLiveInOrg: vi.fn() },
-  requests: { latestManualRequestAt: vi.fn(), upsertManual: vi.fn() },
+  requests: { latestManualRequestAt: vi.fn(), upsertManual: vi.fn(), checkedTodayBookingIds: vi.fn(), recentManualRequestBookingIds: vi.fn(), upsertManualMany: vi.fn() },
+  balances: { listOwingForIsell: vi.fn() },
   settings: { requestState: vi.fn() },
   poke: vi.fn(),
   assertBookingReadable: vi.fn(),
@@ -12,6 +13,7 @@ vi.mock("./isell-check.repository", () => ({ isellCheckRepository: mocks.checks 
 vi.mock("./isell-check-request.repository", () => ({ isellCheckRequestRepository: mocks.requests }));
 vi.mock("../isell-reader/isell-reader.worker", () => ({ pokeIsellReader: mocks.poke }));
 vi.mock("../isell-settings/isell-settings.service", () => ({ isellSettingsService: mocks.settings }));
+vi.mock("../balances/balances.service", () => ({ balancesService: mocks.balances }));
 vi.mock("../booking/booking-access", () => ({ assertBookingReadable: mocks.assertBookingReadable }));
 vi.mock("../activity-log/activity-log.service", () => ({ activityLogService: { recordEntity: mocks.recordEntity } }));
 
@@ -105,5 +107,121 @@ describe("requestNow: queueing for the reader", () => {
       { type: "booking", id: "b1", label: "HAY-6765189" },
       { summary: "Requested an iSell check", metadata: { dispatchStatus: "reader" } },
     );
+  });
+});
+
+describe("requestAllUnpaid", () => {
+  const ref = (n: number) => `HAY-${6000000 + n}`;
+  const owing = (n: number, over: Partial<{ haysRef: string; isLive: boolean }> = {}) => ({ bookingId: `b${n}`, haysRef: ref(n), isLive: true, ...over });
+
+  beforeEach(() => {
+    mocks.balances.listOwingForIsell.mockResolvedValue([owing(1), owing(2), owing(3)]);
+    mocks.requests.checkedTodayBookingIds.mockResolvedValue(new Set<string>());
+    mocks.requests.recentManualRequestBookingIds.mockResolvedValue(new Set<string>());
+    mocks.requests.upsertManualMany.mockResolvedValue(3);
+  });
+
+  it("fails closed without an agency", async () => {
+    await expect(isellCheckRequestService.requestAllUnpaid(scope({ orgId: "" }), { dryRun: false }, NOW)).rejects.toMatchObject({ statusCode: 403 });
+  });
+
+  it("a blocked agency is one 409 with the block message and nothing is read or queued", async () => {
+    mocks.settings.requestState.mockResolvedValue({ mode: "reader", block: { code: "ISELL_LOGIN_NEEDED", message: "Save your iSell login first" } });
+    await expect(isellCheckRequestService.requestAllUnpaid(scope(), { dryRun: false }, NOW)).rejects.toMatchObject({ statusCode: 409, code: "ISELL_LOGIN_NEEDED", message: "Save your iSell login first" });
+    expect(mocks.settings.requestState).toHaveBeenCalledTimes(1);
+    expect(mocks.balances.listOwingForIsell).not.toHaveBeenCalled();
+    expect(mocks.requests.upsertManualMany).not.toHaveBeenCalled();
+    expect(mocks.poke).not.toHaveBeenCalled();
+  });
+
+  it("queues every owing booking in one batch, pokes the reader once and writes one activity entry", async () => {
+    const out = await isellCheckRequestService.requestAllUnpaid(scope({ orgRole: "org_admin" }), { dryRun: false }, NOW);
+    expect(out).toEqual({
+      queued: 3,
+      skipped: { noHaysRef: 0, notLive: 0, checkedToday: 0, recentlyRequested: 0 },
+      total: 3,
+      estimatedMinutes: 2,
+      overCap: false,
+      maxPerPress: 2000,
+    });
+    expect(mocks.requests.upsertManualMany).toHaveBeenCalledOnce();
+    expect(mocks.requests.upsertManualMany).toHaveBeenCalledWith(
+      "org-1",
+      [{ bookingId: "b1", haysRef: ref(1) }, { bookingId: "b2", haysRef: ref(2) }, { bookingId: "b3", haysRef: ref(3) }],
+      "2026-12-18",
+      NOW,
+    );
+    expect(mocks.poke).toHaveBeenCalledOnce();
+    expect(mocks.recordEntity).toHaveBeenCalledOnce();
+    expect(mocks.recordEntity.mock.calls[0][1]).toBe("isell.check.requested");
+    expect(mocks.recordEntity.mock.calls[0][3]).toMatchObject({ metadata: { queued: 3, total: 3 } });
+    expect(mocks.requests.upsertManual).not.toHaveBeenCalled();
+  });
+
+  it("counts every skip bucket and queues only the rest", async () => {
+    mocks.balances.listOwingForIsell.mockResolvedValue([
+      owing(1),
+      owing(2, { haysRef: "HAYS-1" }),
+      owing(3, { haysRef: "" }),
+      owing(4, { isLive: false }),
+      owing(5),
+      owing(6),
+      owing(7),
+    ]);
+    mocks.requests.checkedTodayBookingIds.mockResolvedValue(new Set(["b5"]));
+    mocks.requests.recentManualRequestBookingIds.mockResolvedValue(new Set(["b6"]));
+    const out = await isellCheckRequestService.requestAllUnpaid(scope(), { dryRun: false }, NOW);
+    expect(out.skipped).toEqual({ noHaysRef: 2, notLive: 1, checkedToday: 1, recentlyRequested: 1 });
+    expect(out.queued).toBe(2);
+    expect(out.total).toBe(7);
+    expect(mocks.requests.upsertManualMany.mock.calls[0][1]).toEqual([{ bookingId: "b1", haysRef: ref(1) }, { bookingId: "b7", haysRef: ref(7) }]);
+    // Only the live, valid-ref bookings are looked up (one batch each, no per-booking query).
+    expect(mocks.requests.checkedTodayBookingIds).toHaveBeenCalledOnce();
+    expect(mocks.requests.checkedTodayBookingIds).toHaveBeenCalledWith(["b1", "b5", "b6", "b7"], "2026-12-18");
+    expect(mocks.requests.recentManualRequestBookingIds).toHaveBeenCalledWith(["b1", "b5", "b6", "b7"], new Date(NOW.getTime() - 10 * 60_000));
+  });
+
+  it("the preview counts the same but queues, pokes and logs nothing", async () => {
+    const out = await isellCheckRequestService.requestAllUnpaid(scope(), { dryRun: true }, NOW);
+    expect(out.queued).toBe(3);
+    expect(mocks.requests.upsertManualMany).not.toHaveBeenCalled();
+    expect(mocks.poke).not.toHaveBeenCalled();
+    expect(mocks.recordEntity).not.toHaveBeenCalled();
+  });
+
+  it("estimates ceil(queued / 50) * 2 minutes", async () => {
+    mocks.balances.listOwingForIsell.mockResolvedValue(Array.from({ length: 101 }, (_, i) => owing(i + 1)));
+    const out = await isellCheckRequestService.requestAllUnpaid(scope(), { dryRun: true }, NOW);
+    expect(out.estimatedMinutes).toBe(6);
+  });
+
+  it("nothing to queue: no write, no poke, no log", async () => {
+    mocks.balances.listOwingForIsell.mockResolvedValue([]);
+    const out = await isellCheckRequestService.requestAllUnpaid(scope(), { dryRun: false }, NOW);
+    expect(out).toMatchObject({ queued: 0, total: 0, estimatedMinutes: 0 });
+    expect(mocks.requests.checkedTodayBookingIds).not.toHaveBeenCalled();
+    expect(mocks.requests.upsertManualMany).not.toHaveBeenCalled();
+    expect(mocks.poke).not.toHaveBeenCalled();
+    expect(mocks.recordEntity).not.toHaveBeenCalled();
+  });
+
+  it("over the cap: the preview says so, the press is a 409 and queues nothing", async () => {
+    mocks.balances.listOwingForIsell.mockResolvedValue(Array.from({ length: 2001 }, (_, i) => owing(i + 1)));
+    const preview = await isellCheckRequestService.requestAllUnpaid(scope(), { dryRun: true }, NOW);
+    expect(preview.overCap).toBe(true);
+    await expect(isellCheckRequestService.requestAllUnpaid(scope(), { dryRun: false }, NOW)).rejects.toMatchObject({ statusCode: 409, code: "ISELL_TOO_MANY_TO_QUEUE" });
+    expect(mocks.requests.upsertManualMany).not.toHaveBeenCalled();
+    expect(mocks.poke).not.toHaveBeenCalled();
+  });
+
+  it("exactly the cap is allowed", async () => {
+    mocks.balances.listOwingForIsell.mockResolvedValue(Array.from({ length: 2000 }, (_, i) => owing(i + 1)));
+    await expect(isellCheckRequestService.requestAllUnpaid(scope(), { dryRun: false }, NOW)).resolves.toMatchObject({ queued: 2000, overCap: false });
+  });
+
+  it("hands the caller's own scope to the Balances read (a shop manager only gets their shop there)", async () => {
+    const manager = scope({ orgRole: "branch_manager", branchId: "shop-1" });
+    await isellCheckRequestService.requestAllUnpaid(manager, { dryRun: true }, NOW);
+    expect(mocks.balances.listOwingForIsell).toHaveBeenCalledWith(manager, NOW);
   });
 });

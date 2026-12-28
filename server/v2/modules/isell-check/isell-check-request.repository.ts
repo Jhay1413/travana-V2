@@ -1,4 +1,4 @@
-import { and, asc, eq, gt, gte, inArray, isNull, lt, lte, notExists, or, sql } from "drizzle-orm";
+import { and, asc, eq, gt, gte, inArray, isNotNull, isNull, lt, lte, notExists, or, sql, type SQLWrapper } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { db, withDbTransaction } from "../../config/database";
 import { booking, bookingIsellCheckRequests, bookingIsellChecks, orgIsellSettings, organization, transaction } from "@shared/schema";
@@ -7,6 +7,13 @@ import { liveBookingConds } from "../../utils/live-booking";
 import { orgByoGrokCond, orgNotBillingLockedCond, orgPlanAllowsIsellCond, orgPlatformCond, orgReaderCond, orgUsesGrokCond } from "./isell-check-grok-enabled.repository";
 import type { IsellPlatformStatus } from "@shared/isell-check/isell-settings.contract";
 import type { ClaimedReaderJob, ClaimReaderOptions, DispatchableRequest, OpenRequest, PlatformJob, PlatformJobRecord } from "./isell-check.types";
+
+/** Splits a long id list so one query never carries thousands of parameters. */
+function chunk<T>(items: T[], size = 1000): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));
+  return out;
+}
 
 /** Not fulfilled and not given up on. */
 const openCond = and(isNull(bookingIsellCheckRequests.fulfilledAt), isNull(bookingIsellCheckRequests.expiredAt));
@@ -133,6 +140,74 @@ export const isellCheckRequestRepository = {
       .from(bookingIsellCheckRequests)
       .where(and(eq(bookingIsellCheckRequests.bookingId, bookingId), eq(bookingIsellCheckRequests.reason, "manual")));
     return row?.at ? new Date(row.at) : null;
+  },
+
+  /** Of these bookings, the ones requested by hand at or after `since` (the 10-minute limit, in bulk). */
+  async recentManualRequestBookingIds(bookingIds: string[], since: Date): Promise<Set<string>> {
+    const found = new Set<string>();
+    for (const part of chunk(bookingIds)) {
+      const rows = await db
+        .selectDistinct({ bookingId: bookingIsellCheckRequests.bookingId })
+        .from(bookingIsellCheckRequests)
+        .where(and(inArray(bookingIsellCheckRequests.bookingId, part), eq(bookingIsellCheckRequests.reason, "manual"), gte(bookingIsellCheckRequests.createdAt, since)));
+      for (const r of rows) found.add(r.bookingId);
+    }
+    return found;
+  },
+
+  /**
+   * Of these bookings, the ones with a FINISHED iSell check on this London day: a stored check taken today (booking_isell_checks.checked_at)
+   * or a request fulfilled today (booking_isell_check_requests.fulfilled_at). An open or failed request does not count.
+   */
+  async checkedTodayBookingIds(bookingIds: string[], todayYmd: string): Promise<Set<string>> {
+    const found = new Set<string>();
+    const londonDay = (col: SQLWrapper) => sql`to_char(${col} AT TIME ZONE 'Europe/London', 'YYYY-MM-DD')`;
+    for (const part of chunk(bookingIds)) {
+      const [checks, fulfilled] = await Promise.all([
+        db
+          .selectDistinct({ bookingId: bookingIsellChecks.bookingId })
+          .from(bookingIsellChecks)
+          .where(and(inArray(bookingIsellChecks.bookingId, part), sql`${londonDay(bookingIsellChecks.checkedAt)} = ${todayYmd}`)),
+        db
+          .selectDistinct({ bookingId: bookingIsellCheckRequests.bookingId })
+          .from(bookingIsellCheckRequests)
+          .where(and(inArray(bookingIsellCheckRequests.bookingId, part), isNotNull(bookingIsellCheckRequests.fulfilledAt), sql`${londonDay(bookingIsellCheckRequests.fulfilledAt)} = ${todayYmd}`)),
+      ]);
+      for (const r of [...checks, ...fulfilled]) found.add(r.bookingId);
+    }
+    return found;
+  },
+
+  /**
+   * upsertManual for many bookings of one agency at once (same reopen rule as the single one), in batches of 500 rows. Returns how many
+   * rows were written.
+   */
+  async upsertManualMany(orgId: string, items: { bookingId: string; haysRef: string }[], todayYmd: string, now: Date): Promise<number> {
+    let written = 0;
+    for (const part of chunk(items, 500)) {
+      const rows = await db
+        .insert(bookingIsellCheckRequests)
+        .values(part.map((i) => ({ orgId, bookingId: i.bookingId, haysRef: i.haysRef, reason: "manual" as const, targetDate: todayYmd, firstRequestedOn: todayYmd, createdAt: now, dispatchStatus: "reader" as const })))
+        .onConflictDoUpdate({
+          target: [bookingIsellCheckRequests.bookingId, bookingIsellCheckRequests.reason, bookingIsellCheckRequests.targetDate],
+          set: {
+            haysRef: sql`excluded.hays_ref`,
+            attempts: 0,
+            expiredAt: null,
+            fulfilledAt: null,
+            fulfilledCheckId: null,
+            lastDispatchedAt: null,
+            dispatchStatus: "reader",
+            lastErrorCode: null,
+            claimedAt: null,
+            claimedBy: null,
+            createdAt: now,
+          },
+        })
+        .returning({ id: bookingIsellCheckRequests.id });
+      written += rows.length;
+    }
+    return written;
   },
 
   /** The agency has an unrevoked iSell token or an enabled routine. */

@@ -17,6 +17,7 @@ import type {
   PaymentPatch,
   ReminderResult,
   ReminderStage,
+  IsellCheckAllResult,
 } from "../types";
 import { balancesApi } from "./balances.api";
 
@@ -30,6 +31,7 @@ export const balancesKeys = {
   details: () => [...balancesKeys.all, "detail"] as const,
   detail: (bookingId: string) => [...balancesKeys.details(), bookingId] as const,
   bookingPayments: (bookingId: string) => [...balancesKeys.all, "booking-payments", bookingId] as const,
+  isellCheckAllPreview: () => [...balancesKeys.all, "isell-check-all-preview"] as const,
 };
 
 export function useBalanceSummary(branchId?: string) {
@@ -140,5 +142,26 @@ export function useSendBulkReminders() {
     mutationFn: ({ expectedCount, branchId }) => balancesApi.sendBulk(expectedCount, branchId),
     // Refresh even when the server refused (a changed count), so the next press shows the real number.
     onSettled: () => refreshEverywhere(queryClient),
+  });
+}
+
+/** The counts behind "Check unpaid in iSell". Read fresh each time the confirm dialog opens; nothing is queued. */
+export function useIsellCheckAllPreview(enabled: boolean) {
+  return useQuery<IsellCheckAllResult>({
+    queryKey: balancesKeys.isellCheckAllPreview(),
+    queryFn: () => balancesApi.isellCheckAllPreview(),
+    enabled,
+    staleTime: 0,
+    gcTime: 0,
+    retry: false,
+  });
+}
+
+/** Queues every unpaid booking for the iSell reader, then re-reads Balances (results arrive on the bookings as they come in). */
+export function useIsellCheckAll() {
+  const queryClient = useQueryClient();
+  return useMutation<IsellCheckAllResult, unknown, void>({
+    mutationFn: () => balancesApi.isellCheckAll(),
+    onSettled: () => void queryClient.invalidateQueries({ queryKey: balancesKeys.all }),
   });
 }

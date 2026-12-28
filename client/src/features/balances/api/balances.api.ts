@@ -14,6 +14,7 @@ import type {
   PaymentPatch,
   ReminderResult,
   ReminderStage,
+  IsellCheckAllResult,
 } from "../types";
 
 export const PAGE_SIZE = BALANCE_LIMITS.pageSize;
@@ -67,6 +68,14 @@ export const balancesApi = {
   },
   sendBulk: async (expectedCount: number, branchId?: string): Promise<BulkResult> => {
     const { data } = await axiosClient.post<BulkResult>(BALANCES_ENDPOINTS.remindersBulk, { expectedCount, ...(branchId ? { branchId } : {}) });
+    return data;
+  },
+  isellCheckAllPreview: async (): Promise<IsellCheckAllResult> => {
+    const { data } = await axiosClient.get<IsellCheckAllResult>(BALANCES_ENDPOINTS.isellCheckAll);
+    return data;
+  },
+  isellCheckAll: async (): Promise<IsellCheckAllResult> => {
+    const { data } = await axiosClient.post<IsellCheckAllResult>(BALANCES_ENDPOINTS.isellCheckAll);
     return data;
   },
   undoLegacyPaid: async (bookingId: string): Promise<BalanceDetail> => {

@@ -6,7 +6,7 @@ vi.mock("./balances.controller", () => {
   return {
     balancesController: {
       summary: h(), list: h(), detail: h(), recordPayment: h(), editPayment: h(), deletePayment: h(),
-      moveDueDate: h(), sendReminder: h(), bulkReminders: h(), undoLegacyPaid: h(), bookingPayments: h(),
+      moveDueDate: h(), sendReminder: h(), bulkReminders: h(), undoLegacyPaid: h(), bookingPayments: h(), isellCheckAllPreview: h(), isellCheckAll: h(),
     },
   };
 });
@@ -49,6 +49,9 @@ describe("balances routes: audience", () => {
   });
 });
 
+/** Position of the guard among the route entries (routes before it are open to any staff). */
+const guardIndexOfRoutes = (): number => layers.slice(0, guardIndex).filter((l) => l.route).length - 1;
+
 describe("balances routes: the contract", () => {
   const routes = layers.filter((l) => l.route).map((l) => `${Object.keys(l.route?.methods ?? {})[0]?.toUpperCase()} ${l.route?.path}`);
 
@@ -57,6 +60,8 @@ describe("balances routes: the contract", () => {
       "GET /bookings/:bookingId/payments",
       "GET /summary",
       "GET /",
+      "GET /isell-check-all",
+      "POST /isell-check-all",
       "POST /reminders/bulk",
       "GET /:bookingId",
       "POST /:bookingId/payments",
@@ -70,6 +75,12 @@ describe("balances routes: the contract", () => {
 
   it("bulk is declared before /:bookingId so it is never read as an id", () => {
     expect(routes.indexOf("POST /reminders/bulk")).toBeLessThan(routes.indexOf("GET /:bookingId"));
+  });
+
+  it("the Check unpaid in iSell routes sit behind the manager guard and before /:bookingId", () => {
+    expect(routes.indexOf("GET /isell-check-all")).toBeGreaterThan(guardIndexOfRoutes());
+    expect(routes.indexOf("GET /isell-check-all")).toBeLessThan(routes.indexOf("GET /:bookingId"));
+    expect(routes.indexOf("POST /isell-check-all")).toBeLessThan(routes.indexOf("GET /:bookingId"));
   });
 
   it("every route validates before its controller", () => {

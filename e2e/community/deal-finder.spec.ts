@@ -633,9 +633,9 @@ test.describe("deal finder: the agent's copy follows the deal", () => {
     await expect(page.getByTestId(`badge-price-${id}`)).toHaveText("£1,000");
     await expect(page.getByTestId(`button-edit-deal-${id}`)).toHaveCount(0);
     await page.getByTestId(`button-add-to-social-${id}`).click();
-    await expect(page).toHaveURL(/\/social-posts/);
-    await expect(page.getByTestId("dialog-social-post-preview")).toBeVisible({ timeout: 30_000 });
-    await expect(page.getByTestId("badge-general-post")).toHaveCount(0);
+    // The agent stays on Community Posts and the card turns to Added.
+    await expect(page.getByTestId(`link-open-added-${id}`)).toContainText("Added ✓");
+    await expect(page).toHaveURL(/\/community-posts/);
     const copies = await queryRows<{ id: string; quote_id: string }>(`select id, quote_id from travel_deal where community_post_id = $1 and org_id = $2`, [id, agency.orgId]);
     expect(copies).toHaveLength(1);
     const copyId = copies[0].quote_id;

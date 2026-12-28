@@ -8,6 +8,7 @@ const router = Router();
 
 router.get("/", validate(listCommunityPostsSchema), communityPostController.list);
 router.get("/:id", validate(communityPostIdSchema), communityPostController.getById);
+router.get("/:id/details", validate(communityPostIdSchema), communityPostController.getDetails);
 router.post("/:id/add-to-social", validate(communityPostIdSchema), communityPostController.addToSocial);
 
 export default router;

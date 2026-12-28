@@ -2,6 +2,7 @@ import type { Request, Response } from "express";
 import { asyncHandler } from "../../utils/async-handler";
 import { successResponse } from "../../utils/response";
 import { getScope } from "../../utils/scope";
+import { communityPostDetailsService } from "./community-post.details.service";
 import { communityPostService } from "./community-post.service";
 import { parseCommunityAdminListQuery, parseCommunityListQuery } from "./community-post.validator";
 
@@ -14,6 +15,11 @@ export const communityPostController = {
   getById: asyncHandler(async (req: Request, res: Response) => {
     const { id } = req.params as { id: string };
     return successResponse(res, await communityPostService.getById(id, getScope(req)), "Community post retrieved successfully");
+  }),
+
+  getDetails: asyncHandler(async (req: Request, res: Response) => {
+    const { id } = req.params as { id: string };
+    return successResponse(res, await communityPostDetailsService.getDetails(id), "Community post details retrieved successfully");
   }),
 
   addToSocial: asyncHandler(async (req: Request, res: Response) => {

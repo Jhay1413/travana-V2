@@ -14,6 +14,11 @@ export const ISELL_LIMITS = {
   maxFlagLength: 200,
   /** "Check iSell now": the same booking cannot be requested again within this many minutes. */
   manualCooldownMinutes: 10,
+  /** "Check unpaid in iSell": the most bookings one press may queue. */
+  bulkMaxPerPress: 2000,
+  /** The reader works this many bookings per agency per run, one run every 2 minutes (the basis of the time estimate). */
+  readerBookingsPerRun: 50,
+  readerRunMinutes: 2,
 } as const;
 
 export const ISELL_ERROR_CODES = {
@@ -27,6 +32,8 @@ export const ISELL_ERROR_CODES = {
   /** The agency has no unrevoked iSell token and no enabled Grok routine. */
   notSetUp: "ISELL_NOT_SET_UP",
   recentlyRequested: "ISELL_RECENTLY_REQUESTED",
+  /** "Check unpaid in iSell": more bookings than one press may queue. */
+  tooManyToQueue: "ISELL_TOO_MANY_TO_QUEUE",
   /** Platform mode: the agency's iSell is not connected yet, or paused (see isell-settings.contract). */
   platformNotConnected: "ISELL_PLATFORM_NOT_CONNECTED",
   platformPaused: "ISELL_PLATFORM_PAUSED",
@@ -156,6 +163,21 @@ export interface BookingIsellChecksView {
    * (a refund, a correction, or staff over-recording). Payments are never reduced automatically.
    */
   paidWarning: { isellPence: number; recordedPence: number; message: string } | null;
+}
+
+/**
+ * GET (preview, queues nothing) and POST (queues) /balances/isell-check-all. `queued` is how many were (POST) or would be (GET) queued.
+ * `estimatedMinutes` is an estimate only: ceil(queued / 50) * 2 (the reader works 50 bookings per agency every 2 minutes).
+ */
+export interface IsellCheckAllResult {
+  queued: number;
+  skipped: { noHaysRef: number; notLive: number; checkedToday: number; recentlyRequested: number };
+  /** Every unpaid booking the caller can see, before any skipping. */
+  total: number;
+  estimatedMinutes: number;
+  /** More than `maxPerPress` would be queued: the preview says so, the POST refuses. */
+  overCap: boolean;
+  maxPerPress: number;
 }
 
 /** POST /bookings/:id/isell-checks/request */
