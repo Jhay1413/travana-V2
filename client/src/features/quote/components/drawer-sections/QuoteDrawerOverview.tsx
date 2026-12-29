@@ -1,3 +1,4 @@
+import { LEAD_SOURCE_LABELS } from "@shared/lead-source";
 import { useState } from "react";
 import { useFormContext, useWatch } from "react-hook-form";
 import { ExternalLink, Tag, X } from "lucide-react";
@@ -43,6 +44,9 @@ interface QuoteDrawerOverviewProps {
   /** Booking form only: true while the commission is iSell's Profit, so picking an operator must not recalculate it. */
   keepCommission?: () => boolean;
 }
+
+const LEAD_SOURCE_NAMES = LEAD_SOURCES.map((s) => LEAD_SOURCE_LABELS[s]);
+const LEAD_SOURCE_TIP = `Where the customer first got in touch: ${LEAD_SOURCE_NAMES.slice(0, -1).join(", ")} or ${LEAD_SOURCE_NAMES[LEAD_SOURCE_NAMES.length - 1]}. Used for source reporting.`;
 
 /**
  * Top block of the Create / Edit drawer: title (with an inline clear button),
@@ -159,7 +163,7 @@ export function QuoteDrawerOverview({ titleLabel = "Quote title", showQuoteLink 
           name="leadSource"
           render={({ field }) => (
             <FormItem className="space-y-0">
-              <FormLabelTooltip className={fmLabelClass} tip="Where the customer first got in touch: Shop, Facebook, WhatsApp, Instagram or Phone Enquiry. Used for source reporting.">Lead source</FormLabelTooltip>
+              <FormLabelTooltip className={fmLabelClass} tip={LEAD_SOURCE_TIP}>Lead source</FormLabelTooltip>
               <Select value={field.value ?? ""} onValueChange={field.onChange}>
                 <FormControl>
                   <SelectTrigger className={fmControlClass}>

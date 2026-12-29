@@ -2,13 +2,14 @@ import { sql, relations } from "drizzle-orm";
 import { pgTable, pgEnum, smallint, text, varchar, integer, bigint, decimal, numeric, doublePrecision, timestamp, boolean, index, jsonb, uuid, date, unique, uniqueIndex, vector, check, primaryKey, type AnyPgColumn } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
+import { LEAD_SOURCES } from "./lead-source";
 import type { PlanAllowances } from "./billing/plan.contract";
 import type { BillingInterval, BillingMode, BillingStatus, WebhookEventStatus } from "./billing/billing-account.contract";
 import type { IsellMode, IsellPauseReason, IsellPlatformStatus } from "./isell-check/isell-settings.contract";
 import type { IsellImportCode, IsellImportSnapshot, IsellImportStatus } from "./isell-import/isell-import.contract";
 
 export const transaction_status_enum = pgEnum('transaction_status_enum', ['on_enquiry', 'on_quote', 'on_booking']);
-export const lead_source_enum = pgEnum('lead_source_enum', ['SHOP', 'FACEBOOK', 'WHATSAPP', 'INSTAGRAM', 'PHONE_ENQUIRY']);
+export const lead_source_enum = pgEnum('lead_source_enum', LEAD_SOURCES);
 export const enquiry_status_enum = pgEnum('enquiry_status_enum', ['NEW_LEAD', 'ACTIVE', 'LOST', 'INACTIVE', 'EXPIRED', 'Converted']);
 export const budget_type_enum = pgEnum('budget_type_enum', ['PER_PERSON', 'PACKAGE']);
 export const quote_status_enum = pgEnum('quote_status_enum', ['quoted', 'in_play', 'lost', 'archived']);

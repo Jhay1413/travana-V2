@@ -1,3 +1,4 @@
+import { LEAD_SOURCES } from "@shared/lead-source";
 import { reportsRepository } from "./reports.repository";
 import { AppError } from "../../utils/error-handler";
 import type { Scope } from "../../utils/scope";
@@ -13,13 +14,7 @@ function effectiveOrgId(scope: Scope): string | null {
   return scope.orgRole === "platform_admin" ? null : scope.orgId || null;
 }
 
-const LEAD_SOURCE_VALUES = new Set([
-  "SHOP",
-  "FACEBOOK",
-  "WHATSAPP",
-  "INSTAGRAM",
-  "PHONE_ENQUIRY",
-]);
+const LEAD_SOURCE_VALUES = new Set<string>(LEAD_SOURCES);
 
 /**
  * Resolves the from/to window:

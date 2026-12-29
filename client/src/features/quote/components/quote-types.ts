@@ -1,3 +1,4 @@
+import { leadSourceLabel } from "@shared/lead-source";
 import type { EnrichedQuote, EnrichedBooking, Passenger, EnrichedTransfer, EnrichedCarHire, EnrichedAttractionTicket, EnrichedLoungePass, EnrichedAirportParking } from "@/features/quote/types";
 
 import { computeQuoteMoney } from "@/features/quote/lib/quote-money";
@@ -36,7 +37,7 @@ export function formatUKDate(input: string) {
 
 export function formatLeadSource(source: string | null | undefined): string {
   if (!source) return "—";
-  return source.replace(/_/g, " ").toLowerCase().replace(/\b\w/g, (l) => l.toUpperCase());
+  return leadSourceLabel(source) ?? source.replace(/_/g, " ").toLowerCase().replace(/\b\w/g, (l) => l.toUpperCase());
 }
 
 export function formatRelativeTime(date: string | Date) {

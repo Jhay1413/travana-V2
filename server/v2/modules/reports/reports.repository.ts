@@ -1,3 +1,4 @@
+import { LEAD_SOURCES } from "@shared/lead-source";
 import { db } from "../../config/database";
 import { liveBookingCond } from "../../utils/live-booking";
 import {
@@ -45,13 +46,7 @@ interface ReportScope extends ScopeFilter {
   leadSource?: string;
 }
 
-const LEAD_SOURCE_VALUES: ReadonlyArray<Exclude<LeadSource, "UNKNOWN">> = [
-  "SHOP",
-  "FACEBOOK",
-  "WHATSAPP",
-  "INSTAGRAM",
-  "PHONE_ENQUIRY",
-];
+const LEAD_SOURCE_VALUES: ReadonlyArray<Exclude<LeadSource, "UNKNOWN">> = LEAD_SOURCES;
 
 function bookingRangeConds(scope: ReportScope): SQL[] {
   const conds: SQL[] = [

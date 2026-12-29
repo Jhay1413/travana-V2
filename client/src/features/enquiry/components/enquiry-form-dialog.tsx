@@ -1,3 +1,4 @@
+import { LEAD_SOURCE_LABELS } from "@shared/lead-source";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Phone } from "lucide-react";
 import {
@@ -33,7 +34,6 @@ import {
   type FieldKey,
   type EnquiryTypeSwitchWarning,
   type FormErrors,
-  type LeadSource,
 } from "../lib/enquiry-form";
 import type { EnquirySaveResult } from "../lib/enquiry-save-result";
 import { buildEnquirySubmitData, type EnquirySubmitData } from "../lib/enquiry-submit-data";
@@ -82,14 +82,6 @@ export interface EnquiryFormDialogProps extends Omit<EnquiryFormContentProps, "o
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }
-
-const LEAD_LABEL: Record<LeadSource, string> = {
-  SHOP: "Shop",
-  FACEBOOK: "Facebook",
-  WHATSAPP: "WhatsApp",
-  INSTAGRAM: "Instagram",
-  PHONE_ENQUIRY: "Phone enquiry",
-};
 
 const TITLE_PLACEHOLDER = {
   hottub: "e.g. Lake District Hot Tub Weekend",
@@ -215,7 +207,7 @@ export function EnquiryFormContent({ enquiry, inbox, onClose, onSubmit, isSaving
             <Chips
               value={form.leadSource}
               onChange={(v) => api.edit("leadSource", { leadSource: LEAD_SOURCES.find((s) => s === v) ?? form.leadSource })}
-              options={LEAD_SOURCES.map((s) => ({ value: s, label: LEAD_LABEL[s] }))}
+              options={LEAD_SOURCES.map((s) => ({ value: s, label: LEAD_SOURCE_LABELS[s] }))}
               data-testid="select-lead-source"
               aria-label="Lead source"
             />

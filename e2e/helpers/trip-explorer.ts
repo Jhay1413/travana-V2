@@ -7,6 +7,7 @@
  * totals out of that plan with small independent predicates (see the "expect" helpers at the bottom), so no figure is read
  * back from the screen under test, and a run on any day of the year still has the right answers.
  */
+import type { LeadSource } from "../../shared/lead-source";
 import type { Page } from "@playwright/test";
 import { apiCreateClient, dataOf, quotePayload, signIn, type QuoteInput } from "./deals";
 import { expect } from "./fixtures";
@@ -37,7 +38,7 @@ export interface DealPlan {
   /** Fixed travel date, used when a day offset would be ambiguous. */
   travel?: string;
   destination: "Majorca" | "Tenerife" | null;
-  source: "SHOP" | "FACEBOOK" | "WHATSAPP" | "INSTAGRAM" | "PHONE_ENQUIRY";
+  source: LeadSource;
   /** Written straight into the created date: this many days ago. */
   createdDaysAgo?: number;
   /** Stored as a past travel date (enquiries only). */

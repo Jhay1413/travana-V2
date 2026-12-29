@@ -15,7 +15,7 @@
 
 <!-- AUTO:START -->
 <!-- Run `npm run docs:arch` to regenerate this block from the live codebase. -->
-**Last refreshed:** 2026-12-28 (auto-generated — do not edit by hand)
+**Last refreshed:** 2026-12-29 (auto-generated — do not edit by hand)
 
 | Fact | Value |
 |------|-------|
