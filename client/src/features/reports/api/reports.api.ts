@@ -1,12 +1,7 @@
+import type { LeadSource as StoredLeadSource } from "@shared/lead-source";
 import axiosClient from "@/api/client/axios-client";
 
-export type LeadSource =
-  | "SHOP"
-  | "FACEBOOK"
-  | "WHATSAPP"
-  | "INSTAGRAM"
-  | "PHONE_ENQUIRY"
-  | "UNKNOWN";
+export type LeadSource = StoredLeadSource | "UNKNOWN";
 
 export interface ReportFilters {
   from?: string;

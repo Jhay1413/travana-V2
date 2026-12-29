@@ -1,10 +1,6 @@
-export type LeadSource =
-  | "SHOP"
-  | "FACEBOOK"
-  | "WHATSAPP"
-  | "INSTAGRAM"
-  | "PHONE_ENQUIRY"
-  | "UNKNOWN";
+import type { LeadSource as StoredLeadSource } from "@shared/lead-source";
+
+export type LeadSource = StoredLeadSource | "UNKNOWN";
 
 export interface ReportFilters {
   from?: string;

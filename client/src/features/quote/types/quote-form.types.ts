@@ -1,3 +1,4 @@
+import { LEAD_SOURCES } from "@shared/lead-source";
 import { z } from "zod";
 import type { QuoteFormValues as SharedQuoteFormValues } from "@shared/quote-form/quote-form.types";
 import type { FormImageItem } from "@/features/quote/lib/form-images";
@@ -340,7 +341,7 @@ export const defaultQuoteFormValues: QuoteFormValues = {
 // ─── Component Prop Types ─────────────────────────────────────────────────────
 
 /** Lead-source options offered on quote and booking forms (stored as-is). */
-export const LEAD_SOURCES = ["SHOP", "FACEBOOK", "WHATSAPP", "INSTAGRAM", "PHONE_ENQUIRY"] as const;
+export { LEAD_SOURCES };
 
 /**
  * The fields the quote and booking forms have in common. The drawer sections

@@ -3,6 +3,8 @@
  * Pure functions for formatting dates, times, and display values.
  */
 
+import { leadSourceLabel } from "@shared/lead-source";
+
 /**
  * Format ISO date to UK format (DD/MM/YYYY)
  */
@@ -20,7 +22,7 @@ export function formatUKDate(input: string): string {
  */
 export function formatLeadSource(source: string | null | undefined): string {
   if (!source) return "—";
-  return source.replace(/_/g, " ").replace(/\b\w/g, (l) => l.toUpperCase());
+  return leadSourceLabel(source) ?? source.replace(/_/g, " ").replace(/\b\w/g, (l) => l.toUpperCase());
 }
 
 /**

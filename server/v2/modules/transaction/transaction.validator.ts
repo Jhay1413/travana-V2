@@ -1,3 +1,4 @@
+import { LEAD_SOURCES } from "@shared/lead-source";
 import { z } from "zod";
 import { QUOTE_STATUS_MAP } from "./quote-status-map";
 import { starRatingSchema } from "../quote/quote-child.validator";
@@ -24,7 +25,6 @@ const dateOnly = z
 // Same shape Postgres accepts for a uuid column (hyphenated), without insisting on an RFC version digit.
 const UUID_LIKE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-const LEAD_SOURCES = ["SHOP", "FACEBOOK", "WHATSAPP", "INSTAGRAM", "PHONE_ENQUIRY"] as const;
 // The form's dropdown labels, plus the short forms older quotes and bookings stored ("Private", "Shared").
 const TRANSFER_TYPE_LABELS = ["private transfer", "shared transfer", "private", "shared", "seaplane", "speedboat", "self-drive", "none"];
 

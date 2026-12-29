@@ -1,6 +1,7 @@
 // Pure form model shared by the create / edit / inbox enquiry pop-up: defaults,
 // holiday-type kinds, option lists and validation. No React, no I/O.
 
+import { LEAD_SOURCES, type LeadSource } from "@shared/lead-source";
 import { normaliseHolidayTypeName } from "@/lib/holiday-type-name";
 
 export const FLEXIBILITY_OPTIONS = ["Exact Date", "+/- 3 Days", "+/- 7 Days", "+ 3 Days", "+ 7 Days", "Anytime in Month"];
@@ -10,8 +11,8 @@ export const HOT_TUB_FLEXIBILITY_OPTIONS = ["Exact Date", "+/- 3 Days", "+/- 7 D
 export const STAR_RATINGS = ["2 Star", "3 Star", "4 Star", "5 Star"];
 export const BUDGET_TYPES = ["Per Person", "Package"];
 export const CABIN_TYPES = ["Inside Cabin", "Outside Cabin", "Balcony", "Suite"];
-export const LEAD_SOURCES = ["SHOP", "FACEBOOK", "WHATSAPP", "INSTAGRAM", "PHONE_ENQUIRY"] as const;
-export type LeadSource = (typeof LEAD_SOURCES)[number];
+export { LEAD_SOURCES };
+export type { LeadSource };
 export const MAX_NIGHTS = 21;
 export const NIGHT_OPTIONS = Array.from({ length: MAX_NIGHTS }, (_, i) => i + 1);
 export const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;

@@ -2,6 +2,8 @@
 // client/src/features/trip-explorer. One row per deal at its CURRENT stage (as the Pipeline does), never one per stage.
 // Statuses are the STORED ones only (owner decision, 11 Dec): nothing is inferred from dates or payment ticks.
 
+import { LEAD_SOURCES, LEAD_SOURCE_SHORT_LABELS, type LeadSource } from "../lead-source";
+
 export const TRIP_KINDS = ["enquiry", "quote", "booking"] as const;
 export type TripKind = (typeof TRIP_KINDS)[number];
 
@@ -29,15 +31,9 @@ export const TRIP_STATUS_LABELS: Record<string, string> = {
   "booking:LOST": "Lost",
 };
 
-export const TRIP_SOURCES = ["SHOP", "FACEBOOK", "WHATSAPP", "INSTAGRAM", "PHONE_ENQUIRY"] as const;
-export type TripSource = (typeof TRIP_SOURCES)[number];
-export const TRIP_SOURCE_LABELS: Record<TripSource, string> = {
-  SHOP: "Shop",
-  FACEBOOK: "Facebook",
-  WHATSAPP: "WhatsApp",
-  INSTAGRAM: "Instagram",
-  PHONE_ENQUIRY: "Phone",
-};
+export const TRIP_SOURCES = LEAD_SOURCES;
+export type TripSource = LeadSource;
+export const TRIP_SOURCE_LABELS: Record<TripSource, string> = LEAD_SOURCE_SHORT_LABELS;
 
 export const TRIP_TRAVEL_WINDOWS = ["any", "next30", "next90", "nextYear", "past"] as const;
 export type TripTravelWindow = (typeof TRIP_TRAVEL_WINDOWS)[number];

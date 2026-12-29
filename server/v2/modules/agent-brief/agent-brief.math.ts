@@ -1,3 +1,4 @@
+import { LEAD_SOURCE_SHORT_LABELS, leadSourceLabel } from "@shared/lead-source";
 import type {
   AgentBriefBooking,
   AgentBriefDeparture,
@@ -57,16 +58,9 @@ export function shortDate(ymd: string): string {
  * The lead-source enum in friendly words; null when the deal has none. SHOP is the column's default, so it cannot be told
  * from "never set": it counts as not tracked yet.
  */
-const CAME_IN_BY: Record<string, string> = {
-  FACEBOOK: "Facebook",
-  WHATSAPP: "WhatsApp",
-  INSTAGRAM: "Instagram",
-  PHONE_ENQUIRY: "Phone",
-};
-
 export function cameInByLabel(leadSource: string | null): string | null {
-  if (!leadSource) return null;
-  return CAME_IN_BY[leadSource] ?? null;
+  if (leadSource === "SHOP") return null;
+  return leadSourceLabel(leadSource, LEAD_SOURCE_SHORT_LABELS);
 }
 
 /** "Algarve · 7 nights"; the title alone when there is no night count. */

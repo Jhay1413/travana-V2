@@ -1,3 +1,4 @@
+import { LEAD_SOURCES, LEAD_SOURCE_SHORT_LABELS } from "@shared/lead-source";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import {
@@ -13,14 +14,6 @@ import { useUsers } from "@/features/user/api/use-user-queries";
 import { useRole } from "@/hooks/use-role";
 import type { ReportFilters } from "@/features/reports/api/reports.api";
 import { DateRangePicker } from "./date-range-picker";
-
-const LEAD_SOURCES = [
-  { value: "SHOP", label: "Shop" },
-  { value: "FACEBOOK", label: "Facebook" },
-  { value: "WHATSAPP", label: "WhatsApp" },
-  { value: "INSTAGRAM", label: "Instagram" },
-  { value: "PHONE_ENQUIRY", label: "Phone" },
-] as const;
 
 interface FilterStripProps {
   filters: ReportFilters;
@@ -106,8 +99,8 @@ export function FilterStrip({ filters, onChange, inactiveKeys = [] }: FilterStri
           <SelectContent>
             <SelectItem value={ALL}>All sources</SelectItem>
             {LEAD_SOURCES.map((s) => (
-              <SelectItem key={s.value} value={s.value}>
-                {s.label}
+              <SelectItem key={s} value={s}>
+                {LEAD_SOURCE_SHORT_LABELS[s]}
               </SelectItem>
             ))}
           </SelectContent>
