@@ -1,5 +1,5 @@
 import { useCallback } from "react";
-import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   socialPostApi,
   type GeneralPostCountsParams,
@@ -38,6 +38,7 @@ export function useGeneralPostStatusCounts(params: GeneralPostCountsParams, enab
   return useQuery<GeneralPostStatusCounts>({
     queryKey: [...socialPostKeys.general(), "counts", params],
     queryFn: () => socialPostApi.generalStatusCounts(params),
+    placeholderData: keepPreviousData,
     enabled,
   });
 }

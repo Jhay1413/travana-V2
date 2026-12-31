@@ -24,6 +24,7 @@ import { startIsellCheckDispatchScheduler } from "./v2/modules/isell-check/isell
 import { startIsellPlatformWakeScheduler } from "./v2/modules/isell-check/isell-check.platform-wake";
 import { startIsellReaderWorker } from "./v2/modules/isell-reader/isell-reader.worker";
 import { startBillingReconcileScheduler } from "./v2/modules/billing/billing-reconcile.cron";
+import { startUsageAlertScheduler } from "./v2/modules/usage/usage-alert.cron";
 import { stripeSetupWarning } from "./v2/config/stripe";
 // Registers the out-of-hours automatic message at boot (the inbound hooks import it too; this makes it explicit).
 import "./v2/modules/auto-messages/out-of-hours/out-of-hours.register";
@@ -163,6 +164,8 @@ app.use(createRequestLogger((line) => log(line)));
 
       // 02:15 UK nightly Stripe reconcile (missed webhooks, stuck events). OFF unless BILLING_RECONCILE_CRON_ENABLED=true.
       startBillingReconcileScheduler(process.env, log);
+      // Hourly at :05 UK: emails agency owners at 80% of / over a monthly allowance. OFF unless USAGE_ALERTS_CRON_ENABLED=true.
+      startUsageAlertScheduler(process.env, log);
       const stripeWarning = stripeSetupWarning();
       if (stripeWarning) console.warn(stripeWarning);
     },

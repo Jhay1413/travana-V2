@@ -107,6 +107,22 @@ export function useRequestIsellCheck(bookingId: string) {
   });
 }
 
+/**
+ * "Update from iSell": writes iSell's price, commission and due date onto the booking, then re-reads the booking, its
+ * costings and payments, the balances screens and the pipeline. A refusal also re-reads the checks (the figures moved on).
+ */
+export function useApplyIsellOverride(bookingId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (checkId: string) => isellCheckApi.applyOverride(bookingId, checkId),
+    onSuccess: (result) => {
+      qc.setQueryData<BookingIsellChecksView>(isellCheckKeys.booking(bookingId), result);
+      refreshBookingMoney(qc);
+    },
+    onError: () => qc.invalidateQueries({ queryKey: isellCheckKeys.booking(bookingId) }),
+  });
+}
+
 /** The iSell panel of one booking. A 403/404 (no access) simply leaves the panel out. */
 export function useBookingIsellChecks(bookingId: string | undefined) {
   const qc = useQueryClient();
@@ -137,7 +153,9 @@ export function useBookingIsellChecks(bookingId: string | undefined) {
   return query;
 }
 
-/** Payments, balances and the booking itself read money that an iSell check may have changed. */
-function refreshBookingMoney(qc: QueryClient): void {
-  for (const key of [["balances"], ["bookings"], ["booking"], ["departures"], ["daily-brief"]]) void qc.invalidateQueries({ queryKey: key });
+/** Payments, balances, the pipeline and the booking itself read money that an iSell check or override may have changed. */
+export function refreshBookingMoney(qc: QueryClient): void {
+  for (const key of [["balances"], ["bookings"], ["booking"], ["departures"], ["daily-brief"], ["transactions"], ["dashboard"], ["referrals"], ["organization-overview"], ["branch-overview"]]) {
+    void qc.invalidateQueries({ queryKey: key });
+  }
 }

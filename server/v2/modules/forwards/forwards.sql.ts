@@ -1,6 +1,6 @@
 import { and, gte, lte, sql, type SQL, type SQLWrapper } from "drizzle-orm";
 import { booking } from "@shared/schema";
-import { paidInFullExpr } from "../balances/balances.sql";
+import { legacyTickExpr, paidInFullExpr, paidInFullOf } from "../balances/balances.sql";
 import { totalBookingCommissionExpr } from "../../utils/commission-sql";
 import { bookingDealScopeConds } from "../agent-profile/agent-profile.sql";
 import { FORWARD_LEAD_DAYS } from "./forwards.types";
@@ -52,8 +52,9 @@ export function forwardSalesExpr(upsellSales: SQLWrapper): SQL<number> {
 
 /**
  * Balance paid: THE shared paid-in-full rule (balances.sql): payments reach the booking total, or the old Fully paid tick
- * still counts. Callers LEFT JOIN booking_departure_checks and booking_balance_state.
+ * still counts. Callers LEFT JOIN booking_departure_checks and booking_balance_state. Pass `money` (bookingMoneyOnce,
+ * joined by the caller) to read total and paid from it instead of running them again.
  */
-export function fullyPaidExpr(): SQL<boolean> {
-  return paidInFullExpr();
+export function fullyPaidExpr(money?: { total: SQL<number>; paid: SQL<number> }): SQL<boolean> {
+  return money ? paidInFullOf(money.total, money.paid, legacyTickExpr()) : paidInFullExpr();
 }

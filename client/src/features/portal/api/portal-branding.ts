@@ -1,4 +1,23 @@
+import { HEADING_FONTS, type HeadingFont } from "@shared/agency-profile/agency-profile.contract";
 import { normalizeOrgSlug } from "@/lib/portal-org-slug";
+
+/** The agency's own theme. A field is null when unset or invalid: the portal keeps its own value there. */
+export interface PortalTheme {
+  /** `#rrggbb` */
+  main: string | null;
+  button: string | null;
+  text: string | null;
+  headingFont: HeadingFont | null;
+}
+
+export const SOCIAL_KEYS = ["facebook", "instagram", "tiktok", "youtube", "linkedin", "reviews"] as const;
+export type PortalSocialLinks = Record<(typeof SOCIAL_KEYS)[number], string | null>;
+
+export interface PortalLegalLinks {
+  termsUrl: string | null;
+  privacyUrl: string | null;
+  bookingConditionsUrl: string | null;
+}
 
 /** What the server tells the portal about an agency (see server portal-branding.types.ts). */
 export interface PortalBranding {
@@ -9,6 +28,21 @@ export interface PortalBranding {
   phone: string | null;
   email: string | null;
   address: string | null;
+  logoDarkUrl: string | null;
+  /** null = Travana's default look. */
+  theme: PortalTheme | null;
+  whatsappNumber: string | null;
+  /** The number as wa.me wants it (country code, no +). */
+  whatsappDigits: string | null;
+  social: PortalSocialLinks;
+  legal: PortalLegalLinks;
+  quoteFooter: string | null;
+  iata: string | null;
+  registeredName: string | null;
+  companyNumber: string | null;
+  /** Signed-in Hub and public quote only. */
+  emergencyPhone?: string;
+  complaintsEmail?: string;
   atol?: string;
   abta?: string;
   /** Signed-in variant only. */
@@ -26,9 +60,43 @@ export const NEUTRAL_BRANDING: PortalBranding = {
   phone: null,
   email: null,
   address: null,
+  logoDarkUrl: null,
+  theme: null,
+  whatsappNumber: null,
+  whatsappDigits: null,
+  social: { facebook: null, instagram: null, tiktok: null, youtube: null, linkedin: null, reviews: null },
+  legal: { termsUrl: null, privacyUrl: null, bookingConditionsUrl: null },
+  quoteFooter: null,
+  iata: null,
+  registeredName: null,
+  companyNumber: null,
 };
 
 const str = (v: unknown): string | null => (typeof v === "string" && v.trim() ? v.trim() : null);
+
+const record = (v: unknown): Record<string, unknown> => (typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
+
+/** Links are only ever followed when they are https. */
+const httpsLink = (v: unknown): string | null => {
+  const s = str(v);
+  return s && /^https:\/\//i.test(s) ? s : null;
+};
+
+const hex = (v: unknown): string | null => {
+  const s = str(v);
+  return s && /^#[0-9a-f]{6}$/i.test(s) ? s : null;
+};
+
+function parseTheme(raw: unknown): PortalTheme | null {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return null;
+  const t = record(raw);
+  return {
+    main: hex(t.main),
+    button: hex(t.button),
+    text: hex(t.text),
+    headingFont: HEADING_FONTS.find((f) => f === t.headingFont) ?? null,
+  };
+}
 
 /** Defensive parse of a server response or a cached value: only known keys, only strings. */
 export function parseBranding(raw: unknown): PortalBranding {
@@ -42,7 +110,32 @@ export function parseBranding(raw: unknown): PortalBranding {
     phone: str(r.phone),
     email: str(r.email),
     address: str(r.address),
+    logoDarkUrl: str(r.logoDarkUrl),
+    theme: parseTheme(r.theme),
+    whatsappNumber: str(r.whatsappNumber),
+    whatsappDigits: str(r.whatsappDigits),
+    social: {
+      facebook: httpsLink(record(r.social).facebook),
+      instagram: httpsLink(record(r.social).instagram),
+      tiktok: httpsLink(record(r.social).tiktok),
+      youtube: httpsLink(record(r.social).youtube),
+      linkedin: httpsLink(record(r.social).linkedin),
+      reviews: httpsLink(record(r.social).reviews),
+    },
+    legal: {
+      termsUrl: httpsLink(record(r.legal).termsUrl),
+      privacyUrl: httpsLink(record(r.legal).privacyUrl),
+      bookingConditionsUrl: httpsLink(record(r.legal).bookingConditionsUrl),
+    },
+    quoteFooter: str(r.quoteFooter),
+    iata: str(r.iata),
+    registeredName: str(r.registeredName),
+    companyNumber: str(r.companyNumber),
   };
+  const emergencyPhone = str(r.emergencyPhone);
+  if (emergencyPhone) out.emergencyPhone = emergencyPhone;
+  const complaintsEmail = str(r.complaintsEmail);
+  if (complaintsEmail) out.complaintsEmail = complaintsEmail;
   const atol = str(r.atol);
   if (atol) out.atol = atol;
   const abta = str(r.abta);
@@ -76,11 +169,12 @@ interface CachedBranding {
 
 /**
  * Writes the branding without the agent's name: it is personal to one customer and the device may be shared.
+ * The emergency number and complaints email are left out too: they are for signed-in customers only.
  * The cache is filed under the visit's slug, or (signed in) the slug the server reported for the agency.
  */
 export function writeBrandingCache(storage: BrandingStorage, slug: string | null, branding: PortalBranding): void {
   if (isNeutralBranding(branding)) return;
-  const { agentName: _agentName, slug: brandingSlug, ...shared } = branding;
+  const { agentName: _agentName, slug: brandingSlug, emergencyPhone: _emergencyPhone, complaintsEmail: _complaintsEmail, ...shared } = branding;
   const value: CachedBranding = { slug: slug ?? brandingSlug ?? null, branding: shared };
   try {
     storage.setItem(PORTAL_BRANDING_CACHE_KEY, JSON.stringify(value));

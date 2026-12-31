@@ -94,6 +94,7 @@ vi.mock("../organization/organization.repository", () => ({
   organizationRepository: { findById: vi.fn() },
 }));
 
+vi.mock("../usage/usage.service", () => ({ usageService: { recordSendsevenSend: vi.fn() } }));
 vi.mock("./conversation-state.repository", () => ({
   conversationStateRepository: {
     find: vi.fn(async () => null),
@@ -171,6 +172,7 @@ import { adminAgent } from "./admin-agent.service";
 import { adminDataService } from "./admin-data.service";
 import { realtimeService } from "../../realtime/realtime.service";
 import { taskService } from "../task/task.service";
+import { usageService } from "../usage/usage.service";
 import type { SsWebhookEvent } from "./sendseven-webhook.types";
 import type { SendsevenConversationState } from "@shared/schema";
 
@@ -320,6 +322,9 @@ describe("handleInbound — general-route reply claim (Fix 1a)", () => {
     await replyWorker.handleInbound(ORG_ID, event);
 
     expect(messagesRepository.send).toHaveBeenCalledTimes(2);
+    // Only the send that went out is counted: as the AI's, with the channel that decides whether it is WhatsApp.
+    expect(usageService.recordSendsevenSend).toHaveBeenCalledTimes(1);
+    expect(usageService.recordSendsevenSend).toHaveBeenCalledWith({ orgId: ORG_ID, source: "ai" }, { type: "ai_reply", channelId: "chan-1" });
   });
 });
 

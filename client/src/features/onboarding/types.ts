@@ -10,9 +10,14 @@ export interface OnboardingBusiness {
 }
 
 export interface OnboardingOwner {
+  id: string;
   firstName: string | null;
   lastName: string | null;
   email: string | null;
+  /** Holds the Agent role, so can be given a target. */
+  sells: boolean;
+  /** The shop their targets sit under; null while there is none to name. */
+  shopName: string | null;
 }
 
 export interface OnboardingBranch {
@@ -63,6 +68,7 @@ export interface ShopInput {
   address: string;
   email: string;
   managerEmail: string;
+  managerAlsoSells?: boolean;
 }
 
 export type ManagerInviteStatus = "sent" | "skipped" | "error" | "not_attempted";
@@ -104,6 +110,8 @@ export interface PersonRow {
   shop: string;
   /** A role label ("Agent", "Branch Manager") or unrecognised spreadsheet text. */
   role: string;
+  /** Branch Manager rows only: they also sell. Absent in drafts saved before this existed. */
+  alsoSells?: boolean;
 }
 
 export interface ShopRow {
@@ -113,6 +121,7 @@ export interface ShopRow {
   address: string;
   email: string;
   managerEmail: string;
+  managerAlsoSells?: boolean;
 }
 
 export type ReviewState =

@@ -34,6 +34,7 @@ router.post("/images/presign", validate(presignQuoteImagesValidator), quoteImage
 
 router.get("/free", validate(freeQuotesQueryValidator), quoteController.listFreeQuotes);
 router.get("/free/status-counts", validate(freeQuoteStatusCountsValidator), quoteController.getFreeQuoteStatusCounts);
+router.get("/free/board-facets", validate(freeQuotesQueryValidator), quoteController.getFreeQuoteBoardFacets);
 router.get("/free/:id", validate(freeQuoteIdValidator), quoteController.getFreeQuoteCard);
 router.get("/engagement/recent", validate(recentEngagementQueryValidator), quoteController.listRecentClientEngagement);
 router.get("/", quoteController.listQuotes);

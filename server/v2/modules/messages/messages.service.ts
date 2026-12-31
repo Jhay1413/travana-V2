@@ -5,6 +5,8 @@ import { realtimeService } from "../../realtime/realtime.service";
 import { messagesRepository } from "./messages.repository";
 import { inboxNoteAuthorRepository, type InboxNoteAuthorRow } from "./inbox-note-author.repository";
 import { usageService } from "../usage/usage.service";
+import type { SendsevenSendDetail } from "../usage/usage.types";
+import { conversationsRepository } from "../conversations/conversations.repository";
 import type { ListMessagesParams, SsMessage, SsMessageList } from "./messages.types";
 import { activityLogService } from "../activity-log/activity-log.service";
 
@@ -86,6 +88,23 @@ async function stampSender(body: Record<string, unknown>, senderUserId?: string 
   }
 }
 
+// Records one staff send for usage. When neither the caller nor SendSeven named the channel, the conversation's own
+// channel type is read, so an email or Messenger reply is not counted as WhatsApp. Never throws.
+async function recordStaffSend(orgId: string, conversationId: string | null | undefined, detail: SendsevenSendDetail): Promise<void> {
+  try {
+    let channelType = detail.channelType;
+    if (!channelType && !detail.channelId && conversationId) {
+      channelType = await conversationsRepository
+        .getById(conversationId)
+        .then((c) => (c as { channel_type?: string | null } | null)?.channel_type)
+        .catch(() => null);
+    }
+    await usageService.recordSendsevenSend({ orgId, source: "manual" }, { ...detail, channelType });
+  } catch (err) {
+    console.warn("[messages] could not record usage for a staff send:", err);
+  }
+}
+
 // Thin orchestration over the repository. SendSeven owns message state; we proxy.
 
 export const messagesService = {
@@ -107,11 +126,18 @@ export const messagesService = {
   // process()), which remains the backstop for replies sent directly in
   // SendSeven's own UI. Best-effort: a state-write failure must never fail
   // (or appear to fail) the send the user is waiting on.
-  async send(orgId: string, body: Record<string, unknown>, senderUserId?: string | null): Promise<SsMessage> {
+  async send(
+    orgId: string,
+    body: Record<string, unknown>,
+    senderUserId?: string | null,
+    usage?: Pick<SendsevenSendDetail, "type" | "branchId" | "channelType">,
+  ): Promise<SsMessage> {
     body = await stampSender(body, senderUserId);
     const sent = await messagesRepository.send(body);
     const conversationId = typeof body.conversation_id === "string" ? body.conversation_id : sent.conversation_id;
-    await messagesService.afterStaffSend(orgId, conversationId, senderUserId);
+    const channelId = typeof body.channel_id === "string" ? body.channel_id : sent.channel_id;
+    // SendSeven can answer with a failed message instead of an error: that one is not a usage event.
+    await messagesService.afterStaffSend(orgId, conversationId, senderUserId, { ...usage, channelId, failed: Boolean(sent.status === "failed" || sent.error_message) });
     return sent;
   },
 
@@ -119,9 +145,14 @@ export const messagesService = {
   // text or as a template: records usage, auto-assigns an unassigned
   // conversation to the sender, tells other agents live, and pauses the AI.
   // Never throws: the message is already out.
-  async afterStaffSend(orgId: string, conversationId: string | null | undefined, senderUserId?: string | null): Promise<void> {
+  async afterStaffSend(
+    orgId: string,
+    conversationId: string | null | undefined,
+    senderUserId?: string | null,
+    usage?: SendsevenSendDetail,
+  ): Promise<void> {
     if (orgId) {
-      void usageService.recordSendsevenSend({ orgId, source: "manual" });
+      void recordStaffSend(orgId, conversationId, { ...usage, type: usage?.type ?? "inbox_reply", userId: senderUserId });
     }
     // Activity log: that a staff member replied in the Inbox, never what they wrote.
     if (orgId && senderUserId) {

@@ -22,7 +22,7 @@ vi.mock("./isell-check-request.repository", () => ({ isellCheckRequestRepository
 vi.mock("../balances/balances.service", () => ({ balancesService: {} }));
 vi.mock("../balances/balances.repository", () => ({ balancesRepository: mocks.balancesRepo }));
 vi.mock("../activity-log/activity-log.service", () => ({ activityLogService: { record: mocks.record } }));
-vi.mock("../booking/booking-access", () => ({ assertBookingReadable: vi.fn() }));
+vi.mock("../booking/booking-access", () => ({ assertBookingReadable: vi.fn(), assertBookingWritable: vi.fn() }));
 
 import type { IsellBookingRead } from "@shared/isell-check/isell-reader.contract";
 import { isellCheckService } from "./isell-check.service";
@@ -66,6 +66,14 @@ beforeEach(() => {
 });
 
 describe("submitFromReader: the check", () => {
+  it("stores iSell's Total Cost and Profit (which may be negative), or nulls when the Overview was not read", async () => {
+    await isellCheckService.submitFromReader("org-1", null, read({ totalCostPence: 240000, profitPence: -1250 }), NOW);
+    expect(mocks.checks.insertIfNewest).toHaveBeenLastCalledWith(expect.objectContaining({ isellTotalCost: "2400.00", isellProfit: "-12.50" }));
+    await isellCheckService.submitFromReader("org-1", null, read(), NOW);
+    expect(mocks.checks.insertIfNewest).toHaveBeenLastCalledWith(expect.objectContaining({ isellTotalCost: null, isellProfit: null }));
+    expect(mocks.balancesRepo.insertReceiptPayment).toHaveBeenCalled();
+  });
+
   it("stores a receipts check from the reader with iSell\u2019s figures, under the booking\u2019s money lock, and caches the iSell id", async () => {
     const out = await isellCheckService.submitFromReader("org-1", null, read(), NOW);
     expect(out).toMatchObject({ kind: "stored", created: 2, linked: 0, replaced: 0, result: { status: "created", checkId: "c1", bookingId: "b1" } });

@@ -2,8 +2,9 @@ import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { cn } from "@/lib/utils";
 import type { PortalBranding } from "../api/portal-branding";
 import { toRoman } from "../lib/quote-format";
+import { whatsappHref } from "../lib/whatsapp";
 import { usePortalOverlayContainer } from "../theme/PortalThemeProvider";
-import { AgencyMark, PortalButton } from "./brand";
+import { AgencyMark, PortalButton, portalButtonClass } from "./brand";
 
 export interface PortalMenuItem {
   key: string;
@@ -50,6 +51,7 @@ export function PortalMenu({
 }) {
   const container = usePortalOverlayContainer();
   const agentFull = branding.agentName;
+  const whatsapp = whatsappHref(branding.whatsappDigits);
   const go = (path: string) => {
     onOpenChange(false);
     onNavigate(path);
@@ -122,6 +124,11 @@ export function PortalMenu({
             >
               {agent === "your agent" ? "Message your agent" : `Message ${agent}`}
             </PortalButton>
+            {whatsapp && (
+              <a href={whatsapp} target="_blank" rel="noopener noreferrer" className={portalButtonClass("light", "w-full")} data-testid="portal-whatsapp-button">
+                Chat on WhatsApp
+              </a>
+            )}
             <PortalButton variant="link" className="self-center text-white/70 hover:text-white" onClick={onLogout} data-testid="menu-logout">
               Log out
             </PortalButton>

@@ -3,7 +3,8 @@ import { normaliseHaysRef } from "@shared/booking-refs";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
-import { checkedLine, costingsFigures, requestButtonState, useBookingIsellChecks, useRequestIsellCheck } from "@/features/isell-check";
+import { checkedLine, costingsFigures, pounds, requestButtonState, useBookingIsellChecks, useRequestIsellCheck } from "@/features/isell-check";
+import { IsellOverrideButton } from "./IsellOverrideButton";
 
 const TONE_TEXT = { paid: "text-status-scheduled-fg", due: "text-qp-muted", overdue: "text-status-failed-fg" } as const;
 
@@ -56,6 +57,20 @@ export function IsellCostingsRows({ bookingId, haysRef }: { bookingId: string; h
             </span>
             <b className="shrink-0 font-semibold tabular-nums">{figures.balanceAmount}</b>
           </div>
+          {data.latest && data.latest.profitPence !== null ? (
+            <>
+              {data.latest.totalCostPence !== null ? (
+                <div className="flex justify-between gap-2.5" data-testid="costings-isell-total">
+                  <span className="min-w-0 text-qp-muted">Total cost (iSell)</span>
+                  <b className="shrink-0 font-semibold tabular-nums">{pounds(data.latest.totalCostPence)}</b>
+                </div>
+              ) : null}
+              <div className="flex justify-between gap-2.5" data-testid="costings-isell-profit">
+                <span className="min-w-0 text-qp-muted">Profit (iSell)</span>
+                <b className="shrink-0 font-semibold tabular-nums">{pounds(data.latest.profitPence)}</b>
+              </div>
+            </>
+          ) : null}
         </>
       ) : null}
       {data.paidWarning ? (
@@ -63,6 +78,7 @@ export function IsellCostingsRows({ bookingId, haysRef }: { bookingId: string; h
           {data.paidWarning.message}
         </p>
       ) : null}
+      <IsellOverrideButton bookingId={bookingId} override={data.override} />
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="text-[11px] text-qp-muted" data-testid="costings-isell-checked">
           {checkedLine(data.latest, data.requests, now)}

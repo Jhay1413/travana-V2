@@ -8,6 +8,7 @@ import { neonClientService } from "../neon-client/neon-client.service";
 import { organizationRepository } from "../organization/organization.repository";
 import { quoteShareService } from "../quote-share/quote-share.service";
 import { buildPublicQuoteMessage, isSmsConfigured, normalisePhone, resolveQuoteToken, sendSms } from "../sms/sms.service";
+import { usageService } from "../usage/usage.service";
 import { userRepository } from "../user/user.repository";
 import { whatsappSettingsService } from "../whatsapp-templates/whatsapp-settings.service";
 import { whatsappTemplatesService } from "../whatsapp-templates/whatsapp-templates.service";
@@ -187,6 +188,7 @@ export const quoteMessageService = {
       console.warn("[quote-message] test send failed", err instanceof Error ? err.message : err);
       return notSent("The test message could not be sent. Please try again in a moment.");
     }
+    await usageService.recordUsage({ orgId, metric: "sms", type: "test", source: "manual", userId, channel: "sms" });
     testGuard.record(guardKey);
     return { status: "sent", channel: "sms", message: `Test sent to your mobile number ending ${phone.slice(-4)}.` };
   },

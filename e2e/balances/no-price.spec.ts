@@ -34,7 +34,7 @@ test.describe("no price set is never owing", () => {
     expect(nRow).toMatchObject({ status: "no_total", totalPence: 0, stillToPayPence: 0, pctPaid: 0 });
     expect(all.rows.find((x) => x.bookingId === p.bookingId)?.status).toBe("overdue");
     // It is not in any bucket filter.
-    for (const f of ["overdue", "week", "month", "later"]) expect((await list(r, `filter=${f}`)).rows.map((x) => x.bookingId)).not.toContain(n.bookingId);
+    for (const f of ["due", "overdue", "week", "month"]) expect((await list(r, `filter=${f}`)).rows.map((x) => x.bookingId)).not.toContain(n.bookingId);
     // No reminder can be sent for it, and no payment taken.
     expect((await r.post(`/api/v2/balances/${n.bookingId}/reminders`, { data: { stage: 1 } })).status()).toBe(409);
     expect((await r.post(`/api/v2/balances/${n.bookingId}/payments`, { data: { amountPence: 100, method: "card" } })).status()).toBeGreaterThanOrEqual(400);

@@ -178,6 +178,36 @@ export const isellCheckRequestRepository = {
     return found;
   },
 
+  /** Of these bookings, the ones with a request still waiting to be answered (not fulfilled, not given up on). */
+  async openRequestBookingIds(bookingIds: string[]): Promise<Set<string>> {
+    const found = new Set<string>();
+    for (const part of chunk(bookingIds)) {
+      const rows = await db
+        .selectDistinct({ bookingId: bookingIsellCheckRequests.bookingId })
+        .from(bookingIsellCheckRequests)
+        .where(and(inArray(bookingIsellCheckRequests.bookingId, part), openCond));
+      for (const r of rows) found.add(r.bookingId);
+    }
+    return found;
+  },
+
+  /**
+   * How many bookings of the agency had a check requested on this London day, from any source (bulk press, single press,
+   * automatic). A booking counts once. created_at moves to "now" when a request is pressed again, so it counts that day.
+   */
+  async countRequestedOnDay(orgId: string, todayYmd: string): Promise<number> {
+    const [row] = await db
+      .select({ n: sql<number>`COUNT(DISTINCT ${bookingIsellCheckRequests.bookingId})::int` })
+      .from(bookingIsellCheckRequests)
+      .where(and(eq(bookingIsellCheckRequests.orgId, orgId), sql`((${bookingIsellCheckRequests.createdAt}) AT TIME ZONE 'Europe/London')::date = ${todayYmd}::date`));
+    return Number(row?.n ?? 0);
+  },
+
+  /** Makes two bulk presses of one agency take turns (held until the surrounding transaction ends), so both cannot use the same room. */
+  async lockBulkPress(orgId: string): Promise<void> {
+    await db.execute(sql`select pg_advisory_xact_lock(hashtext(${`isell-check-all:${orgId}`}))`);
+  },
+
   /**
    * upsertManual for many bookings of one agency at once (same reopen rule as the single one), in batches of 500 rows. Returns how many
    * rows were written.

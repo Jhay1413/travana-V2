@@ -19,21 +19,11 @@ import {
   copyCommunityImage,
   copyCommunityImages,
   deleteCommunityImages,
-  sniffImageMime,
 } from "./community-post-ingest.images";
 
 const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0]);
 
 beforeEach(() => vi.clearAllMocks());
-
-describe("sniffImageMime", () => {
-  it("recognises the allowed types by their first bytes", () => {
-    expect(sniffImageMime(JPEG)).toBe("image/jpeg");
-    expect(sniffImageMime(Buffer.from("GIF89a"))).toBe("image/gif");
-    expect(sniffImageMime(Buffer.from("RIFF\0\0\0\0WEBPVP8 "))).toBe("image/webp");
-    expect(sniffImageMime(Buffer.from("<svg></svg>"))).toBeNull();
-  });
-});
 
 describe("copyCommunityImage", () => {
   it("stores a valid image under community-posts/<id>, with redirects off, the size cap, a 5 s timeout and pinned agents", async () => {

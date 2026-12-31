@@ -2,7 +2,15 @@ import { and, eq, inArray, lt, or, sql, type SQL } from "drizzle-orm";
 import { AppError } from "../../utils/error-handler";
 import { db } from "../../config/database";
 import { booking, bookingBalanceState, bookingDepartureChecks, clientTable, org_tour_operator, tour_operator, transaction, user } from "@shared/schema";
-import { effectiveDueDateExpr, owingExpr, paidInFullExpr, paidViaExpr, ymdText } from "../balances/balances.sql";
+import {
+  bookingMoneyOnce,
+  effectiveDueDateExpr,
+  legacyTickExpr,
+  owingOf,
+  paidInFullOf,
+  paidViaOf,
+  ymdText,
+} from "../balances/balances.sql";
 import { departureConds, departureWhere, destinationExpr, dueNowExpr, ticketsConds, travelThenNameOrder } from "./departures.sql";
 import type {
   BalanceCandidate, CheckStamp, ChecksPatch, ChecksState, DepartureAccess, DepartureChecks, DepartureFilter,
@@ -50,8 +58,15 @@ async function guardMigrated<T>(run: () => Promise<T>): Promise<T> {
   }
 }
 
+/** The paid rules over money computed once per row; every query using them must join `join` (see bookingMoneyOnce). */
+function moneyRules() {
+  const { join, total, paid } = bookingMoneyOnce();
+  const tick = legacyTickExpr();
+  return { join, fullyPaid: paidInFullOf(total, paid, tick), owing: owingOf(total, paid, tick), paidVia: paidViaOf(total, paid, tick) };
+}
+
 /** The columns of one list row (shared by the bare list and the paged lists). */
-function rowColumns() {
+function rowColumns(money: ReturnType<typeof moneyRules>) {
   return {
     bookingId: booking.id,
     transactionId: transaction.id,
@@ -73,16 +88,16 @@ function rowColumns() {
     ticketsPickUp: bookingDepartureChecks.ticketsPickUp,
     completed: bookingDepartureChecks.completed,
     // The shared paid-in-full rule (payments reach the total, or the old tick counts), never the raw tick.
-    fullyPaid: paidInFullExpr(),
+    fullyPaid: money.fullyPaid,
     // Owing = not paid in full AND a total above 0 (a booking with no price is never owing).
-    owing: owingExpr(),
+    owing: money.owing,
     lastChangeBy: bookingDepartureChecks.lastChangeBy,
     lastChangeByName: bookingDepartureChecks.lastChangeByName,
     lastChangeAt: bookingDepartureChecks.lastChangeAt,
     lastChangeWhat: bookingDepartureChecks.lastChangeWhat,
     balanceDueWeeks: org_tour_operator.balance_due_weeks,
     effectiveDue: ymdText(effectiveDueDateExpr()),
-    paidVia: paidViaExpr(),
+    paidVia: money.paidVia,
   };
 }
 
@@ -96,8 +111,9 @@ interface PageSpec {
 
 /** One page plus the size of the whole filtered set from the same query; counts separately only for an empty later page. */
 async function selectPage(p: PageSpec): Promise<RawPage> {
+  const money = moneyRules();
   const result = await guardMigrated(() => db
-    .select({ ...rowColumns(), totalCount: sql<number>`COUNT(*) OVER()::int` })
+    .select({ ...rowColumns(money), totalCount: sql<number>`COUNT(*) OVER()::int` })
     .from(booking)
     .innerJoin(transaction, eq(booking.transaction_id, transaction.id))
     .innerJoin(clientTable, eq(transaction.client_id, clientTable.id))
@@ -108,6 +124,7 @@ async function selectPage(p: PageSpec): Promise<RawPage> {
       org_tour_operator,
       and(eq(org_tour_operator.tour_operator_id, booking.main_tour_operator_id), eq(org_tour_operator.org_id, p.orgId)),
     )
+    .leftJoin(money.join, sql`true`)
     .where(p.where)
     .orderBy(...p.orderBy)
     .limit(p.limit)
@@ -135,8 +152,9 @@ async function selectPage(p: PageSpec): Promise<RawPage> {
 export const departuresRepository = {
   /** Live bookings in the filter, soonest first then by client name. A booking with no checks row reads as nulls. */
   async listRows(f: DepartureFilter): Promise<DepartureRawRow[]> {
+    const money = moneyRules();
     const query = db
-      .select(rowColumns())
+      .select(rowColumns(money))
       .from(booking)
       .innerJoin(transaction, eq(booking.transaction_id, transaction.id))
       .innerJoin(clientTable, eq(transaction.client_id, clientTable.id))
@@ -147,6 +165,7 @@ export const departuresRepository = {
         org_tour_operator,
         and(eq(org_tour_operator.tour_operator_id, booking.main_tour_operator_id), eq(org_tour_operator.org_id, f.orgId)),
       )
+      .leftJoin(money.join, sql`true`)
       .where(departureWhere(f))
       .orderBy(...travelThenNameOrder());
     return guardMigrated(() => (f.limit ? query.limit(f.limit) : query));
@@ -159,15 +178,16 @@ export const departuresRepository = {
    */
   async listBriefRows(f: DepartureAccess & { fromYmd: string; toExclYmd: string; balanceDueByYmd: string }): Promise<DepartureRawRow[]> {
     const conds = departureConds({ orgId: f.orgId, branchId: f.branchId, fromYmd: f.fromYmd, toExclYmd: null });
+    const money = moneyRules();
     const where = and(
       ...conds,
       or(
         lt(booking.travel_date, f.toExclYmd),
-        and(owingExpr(), sql`${effectiveDueDateExpr()} <= ${f.balanceDueByYmd}::date`),
+        and(money.owing, sql`${effectiveDueDateExpr()} <= ${f.balanceDueByYmd}::date`),
       ),
     ) as SQL;
     return guardMigrated(() => db
-      .select(rowColumns())
+      .select(rowColumns(money))
       .from(booking)
       .innerJoin(transaction, eq(booking.transaction_id, transaction.id))
       .innerJoin(clientTable, eq(transaction.client_id, clientTable.id))
@@ -178,6 +198,7 @@ export const departuresRepository = {
         org_tour_operator,
         and(eq(org_tour_operator.tour_operator_id, booking.main_tour_operator_id), eq(org_tour_operator.org_id, f.orgId)),
       )
+      .leftJoin(money.join, sql`true`)
       .where(where)
       .orderBy(...travelThenNameOrder()));
   },
@@ -187,6 +208,7 @@ export const departuresRepository = {
    * operator in this organisation (null when there is no operator or no org_tour_operator row).
    */
   async listBalanceCandidates(f: DepartureFilter): Promise<BalanceCandidate[]> {
+    const money = moneyRules();
     return guardMigrated(() => db
       .select({ travelDate: booking.travel_date, effectiveDue: ymdText(effectiveDueDateExpr()) })
       .from(booking)
@@ -198,7 +220,8 @@ export const departuresRepository = {
         org_tour_operator,
         and(eq(org_tour_operator.tour_operator_id, booking.main_tour_operator_id), eq(org_tour_operator.org_id, f.orgId)),
       )
-      .where(and(departureWhere(f), owingExpr())));
+      .leftJoin(money.join, sql`true`)
+      .where(and(departureWhere(f), money.owing)));
   },
 
   /** One page of the Tickets list: filtered and searched in SQL, travel date then name then booking id. */
@@ -230,14 +253,15 @@ export const departuresRepository = {
   async findFacets(f: DepartureAccess & { todayYmd: string }): Promise<FacetsRaw> {
     const where = departureWhere({ orgId: f.orgId, branchId: f.branchId, fromYmd: f.todayYmd, toExclYmd: null });
     const completed = bookingDepartureChecks.completed;
-    const dueNow = dueNowExpr(f.todayYmd);
+    const money = moneyRules();
+    const dueNow = dueNowExpr(f.todayYmd, money.owing);
     const [counts] = await guardMigrated(() => db
       .select({
         total: sql<number>`COUNT(*)::int`,
         done: sql<number>`(COUNT(*) FILTER (WHERE ${completed} IS TRUE))::int`,
         noPassport: sql<number>`(COUNT(*) FILTER (WHERE ${completed} IS NOT TRUE AND ${bookingDepartureChecks.passportInfo} IS NOT TRUE))::int`,
         leavingSoon: sql<number>`(COUNT(*) FILTER (WHERE ${completed} IS NOT TRUE AND ${booking.travel_date} <= (${f.todayYmd}::date + 3)))::int`,
-        paid: sql<number>`(COUNT(*) FILTER (WHERE ${paidInFullExpr()}))::int`,
+        paid: sql<number>`(COUNT(*) FILTER (WHERE ${money.fullyPaid}))::int`,
         dueNow: sql<number>`(COUNT(*) FILTER (WHERE ${dueNow}))::int`,
       })
       .from(booking)
@@ -249,6 +273,7 @@ export const departuresRepository = {
         org_tour_operator,
         and(eq(org_tour_operator.tour_operator_id, booking.main_tour_operator_id), eq(org_tour_operator.org_id, f.orgId)),
       )
+      .leftJoin(money.join, sql`true`)
       .where(where));
     const names = await guardMigrated(() => db
       .selectDistinct({ name: tour_operator.name })

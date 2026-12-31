@@ -1,9 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
+vi.mock("../whatsapp-templates/whatsapp-recipient.service", () => ({ resolveWhatsappRecipient: vi.fn() }));
 vi.mock("./quote-share.service", () => ({ quoteShareService: { verifyAccess: vi.fn() } }));
 vi.mock("../activity-log/activity-log.service", () => ({ activityLogService: { recordEntity: vi.fn() } }));
 vi.mock("../neon-client/neon-client.service", () => ({ neonClientService: { getNeonClientById: vi.fn() } }));
-vi.mock("../contact-link/contact-link.service", () => ({ contactLinkService: { getByClient: vi.fn(), linkIfUnlinked: vi.fn() } }));
+vi.mock("../contact-link/contact-link.service", () => ({ contactLinkService: { linkIfUnlinked: vi.fn() } }));
 vi.mock("../channels/channels.service", () => ({ channelsService: { listChannels: vi.fn() } }));
 vi.mock("../conversations/conversations.service", () => ({
   conversationsService: { checkExisting: vi.fn(), openOrCreate: vi.fn(), getById: vi.fn() },
@@ -41,6 +42,7 @@ import { isSendSevenConfigured } from "../../utils/sendseven";
 import { buildPublicQuoteMessage, resolveQuoteToken } from "../sms/sms.service";
 import { AppError } from "../../utils/error-handler";
 import type { Scope } from "../../utils/scope";
+import { resolveWhatsappRecipient } from "../whatsapp-templates/whatsapp-recipient.service";
 
 const scope = (over: Partial<Scope> = {}): Scope => ({
   orgId: "o1", branchId: null, orgRole: "agent", orgRoles: ["agent"], userId: "u1",
@@ -63,7 +65,7 @@ beforeEach(() => {
   vi.mocked(resolveQuoteToken).mockResolvedValue({ id: "q1", token: "tok" });
   vi.mocked(buildPublicQuoteMessage).mockReturnValue(MSG);
   vi.mocked(isSendSevenConfigured).mockReturnValue(true);
-  vi.mocked(contactLinkService.getByClient).mockResolvedValue({ clientId: "c1", contactId: "k1", linkedAt: null });
+  vi.mocked(resolveWhatsappRecipient).mockResolvedValue({ contactId: "k1", replacesContactId: null });
   vi.mocked(channelsService.listChannels).mockResolvedValue([WA] as never);
   vi.mocked(conversationsService.checkExisting).mockResolvedValue({
     has_existing_open: true, existing_open_conversation_id: "conv1", window_status: { in_window: true },
@@ -144,7 +146,7 @@ describe("quoteWhatsappService.send - closed window template", () => {
   });
 
   it("with no linked contact sends the template to the client's phone number alone", async () => {
-    vi.mocked(contactLinkService.getByClient).mockResolvedValue({ clientId: "c1", contactId: null, linkedAt: null });
+    vi.mocked(resolveWhatsappRecipient).mockResolvedValue({ contactId: null, replacesContactId: null });
     vi.mocked(neonClientService.getNeonClientById).mockResolvedValue({ id: "c1", firstName: "Ann", phoneNumber: "07700 900123" } as never);
     vi.mocked(whatsappSettingsService.getQuote).mockResolvedValue({
       templateName: "quote_ready", templateLanguage: "en_GB", channelId: null, variables: { "1": { source: "client_first_name" } },
@@ -160,7 +162,7 @@ describe("quoteWhatsappService.send - closed window template", () => {
   });
 
   it("with no linked contact, links the client to the contact SendSeven created (best-effort)", async () => {
-    vi.mocked(contactLinkService.getByClient).mockResolvedValue({ clientId: "c1", contactId: null, linkedAt: null });
+    vi.mocked(resolveWhatsappRecipient).mockResolvedValue({ contactId: null, replacesContactId: null });
     vi.mocked(neonClientService.getNeonClientById).mockResolvedValue({ id: "c1", firstName: "Ann", phoneNumber: "07700 900123" } as never);
     vi.mocked(conversationsService.getById).mockResolvedValue({ id: "conv9", contact_id: "k9" } as never);
     vi.mocked(whatsappSettingsService.getQuote).mockResolvedValue(NEW_TEMPLATE_SETTINGS);
@@ -172,7 +174,7 @@ describe("quoteWhatsappService.send - closed window template", () => {
 
   it("still reports sent when the auto-link fails", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => undefined);
-    vi.mocked(contactLinkService.getByClient).mockResolvedValue({ clientId: "c1", contactId: null, linkedAt: null });
+    vi.mocked(resolveWhatsappRecipient).mockResolvedValue({ contactId: null, replacesContactId: null });
     vi.mocked(neonClientService.getNeonClientById).mockResolvedValue({ id: "c1", firstName: "Ann", phoneNumber: "07700 900123" } as never);
     vi.mocked(conversationsService.getById).mockResolvedValue({ id: "conv9", contact_id: "k9" } as never);
     vi.mocked(contactLinkService.linkIfUnlinked).mockRejectedValue(new Error("already linked"));
@@ -186,7 +188,7 @@ describe("quoteWhatsappService.send - closed window template", () => {
   });
 
   it("with no linked contact and no client phone falls back no_contact without sending", async () => {
-    vi.mocked(contactLinkService.getByClient).mockResolvedValue({ clientId: "c1", contactId: null, linkedAt: null });
+    vi.mocked(resolveWhatsappRecipient).mockResolvedValue({ contactId: null, replacesContactId: null });
     vi.mocked(neonClientService.getNeonClientById).mockResolvedValue({ id: "c1", firstName: "Ann", phoneNumber: "" } as never);
     await expect(send()).resolves.toEqual({ status: "fallback", reason: "no_contact", ...MSG });
     expect(whatsappTemplatesRepository.send).not.toHaveBeenCalled();
@@ -219,7 +221,7 @@ describe("quoteWhatsappService.send - closed window template", () => {
 
   it("runs the staff-send side effects after a template send (it used to skip them)", async () => {
     await send();
-    expect(messagesService.afterStaffSend).toHaveBeenCalledWith("o1", "conv9", "u1");
+    expect(messagesService.afterStaffSend).toHaveBeenCalledWith("o1", "conv9", "u1", expect.objectContaining({ type: "quote_link", channelId: "ch1", channelType: "whatsapp" }));
   });
 
   it("does not run them when the template was rejected", async () => {
@@ -341,6 +343,7 @@ describe("quoteWhatsappService.send", () => {
       "o1",
       { conversation_id: "conv1", channel_id: "ch1", message_type: "text", text: MSG.text },
       "u1",
+      expect.objectContaining({ type: "quote_link", channelType: "whatsapp" }),
     );
     expect(conversationsService.openOrCreate).not.toHaveBeenCalled();
   });
@@ -355,7 +358,7 @@ describe("quoteWhatsappService.send", () => {
   it("rejects a quote that is not the client's, before touching SendSeven", async () => {
     vi.mocked(resolveQuoteToken).mockRejectedValue(new AppError("Quote does not belong to this client", 400));
     await expect(send()).rejects.toMatchObject({ statusCode: 400 });
-    expect(contactLinkService.getByClient).not.toHaveBeenCalled();
+    expect(resolveWhatsappRecipient).not.toHaveBeenCalled();
     expect(messagesService.send).not.toHaveBeenCalled();
   });
 
@@ -373,7 +376,7 @@ describe("quoteWhatsappService.send", () => {
       await expect(send(s)).resolves.toEqual({ status: "fallback", reason: "not_allowed", ...MSG });
     }
     expect(isSendSevenConfigured).not.toHaveBeenCalled();
-    expect(contactLinkService.getByClient).not.toHaveBeenCalled();
+    expect(resolveWhatsappRecipient).not.toHaveBeenCalled();
     expect(channelsService.listChannels).not.toHaveBeenCalled();
     expect(messagesService.send).not.toHaveBeenCalled();
   });
@@ -385,7 +388,7 @@ describe("quoteWhatsappService.send", () => {
   });
 
   it("falls back no_contact when the client has no linked contact and no template is configured", async () => {
-    vi.mocked(contactLinkService.getByClient).mockResolvedValue({ clientId: "c1", contactId: null, linkedAt: null });
+    vi.mocked(resolveWhatsappRecipient).mockResolvedValue({ contactId: null, replacesContactId: null });
     vi.mocked(neonClientService.getNeonClientById).mockResolvedValue({ id: "c1", firstName: "Ann", phoneNumber: "07700 900123" } as never);
     await expect(send()).resolves.toEqual({ status: "fallback", reason: "no_contact", ...MSG });
     expect(whatsappTemplatesRepository.send).not.toHaveBeenCalled();
@@ -500,5 +503,39 @@ describe("quoteWhatsappService.sendAndLog - activity log", () => {
     await expect(quoteWhatsappService.sendAndLog("q9", "c1", "u1", scope())).rejects.toMatchObject({ statusCode: 502 });
     expect(activityLogService.recordEntity).not.toHaveBeenCalled();
     spy.mockRestore();
+  });
+});
+
+describe("quoteWhatsappService.send - linked contact is not the profile number", () => {
+  beforeEach(() => {
+    vi.mocked(neonClientService.getNeonClientById).mockResolvedValue({ id: "c1", firstName: "Ann", phoneNumber: "07700 900123" } as never);
+    vi.mocked(resolveWhatsappRecipient).mockResolvedValue({ contactId: null, replacesContactId: "k1" });
+  });
+
+  it("sends the template to the profile number and re-links the client", async () => {
+    vi.mocked(whatsappSettingsService.getQuote).mockResolvedValue(NEW_TEMPLATE_SETTINGS);
+    vi.mocked(whatsappTemplatesRepository.send).mockResolvedValue(OK_TEMPLATE);
+    vi.mocked(conversationsService.getById).mockResolvedValue({ contact_id: "k9" } as never);
+    expect((await send()).status).toBe("sent");
+    expect(resolveWhatsappRecipient).toHaveBeenCalledWith({ orgId: "o1", clientId: "c1", profilePhone: "07700 900123" });
+    expect(vi.mocked(whatsappTemplatesRepository.send).mock.calls[0][1]).toMatchObject({ whatsapp_id: "447700900123" });
+    expect(vi.mocked(whatsappTemplatesRepository.send).mock.calls[0][1]).not.toHaveProperty("contact_id");
+    expect(conversationsService.checkExisting).not.toHaveBeenCalled();
+    expect(contactLinkService.linkIfUnlinked).toHaveBeenCalledWith("k9", "c1", expect.anything());
+  });
+
+  it("no template: falls back to the staff member's phone and never uses the old chat", async () => {
+    expect(await send()).toMatchObject({ status: "fallback", reason: "window_closed" });
+    expect(conversationsService.checkExisting).not.toHaveBeenCalled();
+    expect(messagesService.send).not.toHaveBeenCalled();
+    expect(contactLinkService.linkIfUnlinked).not.toHaveBeenCalled();
+  });
+
+  it("an open chat on the profile number takes a plain text, then the client is re-linked", async () => {
+    vi.mocked(resolveWhatsappRecipient).mockResolvedValue({ contactId: "k9", replacesContactId: "k1" });
+    vi.mocked(conversationsService.getById).mockResolvedValue({ contact_id: "k9" } as never);
+    expect((await send()).status).toBe("sent");
+    expect(conversationsService.checkExisting).toHaveBeenCalledWith({ contact_id: "k9", channel_id: "ch1" });
+    expect(contactLinkService.linkIfUnlinked).toHaveBeenCalledWith("k9", "c1", expect.anything());
   });
 });

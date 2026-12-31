@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { NEUTRAL_BRANDING } from "@/features/portal/api/portal-branding";
 import type { PublicQuoteData } from "@/features/quote/api/use-quote-public-queries";
 import { ENDED_MESSAGE, ENDED_TITLE, blockedVariant, agencyToBranding, buildPublicJourney, formatTotal, interestConfirmation, interestedHref, placeLine, publicDetails, publicPhotos, quoteTitle, returnDay, starLine, telHref } from "./public-quote";
 
@@ -40,7 +41,28 @@ const quote = (over: Partial<PublicQuoteData> = {}): PublicQuoteData => ({
   ],
   destinationGuru: null,
   agent: { name: "Sam Jones", avatar: null },
-  agency: { name: "Sunny Travel", phone: "0161 000 0000", logoUrl: "https://cdn.example/logo.png", iconUrl: null, email: "hi@sunny.example", address: "1 High St" },
+  agency: {
+    name: "Sunny Travel",
+    phone: "0161 000 0000",
+    logoUrl: "https://cdn.example/logo.png",
+    iconUrl: null,
+    email: "hi@sunny.example",
+    address: "1 High St",
+    logoDarkUrl: null,
+    theme: null,
+    whatsappNumber: null,
+    whatsappDigits: null,
+    social: { facebook: null, instagram: null, tiktok: null, youtube: null, linkedin: null, reviews: null },
+    legal: { termsUrl: null, privacyUrl: null, bookingConditionsUrl: null },
+    quoteFooter: null,
+    atol: null,
+    abta: null,
+    iata: null,
+    registeredName: null,
+    companyNumber: null,
+    emergencyPhone: null,
+    complaintsEmail: null,
+  },
   expired: false,
   expiredOn: null,
   ...over,
@@ -49,6 +71,7 @@ const quote = (over: Partial<PublicQuoteData> = {}): PublicQuoteData => ({
 describe("public quote helpers", () => {
   it("builds the page branding from the agency block and nothing else", () => {
     expect(agencyToBranding(quote().agency)).toEqual({
+      ...NEUTRAL_BRANDING,
       name: "Sunny Travel",
       logoUrl: "https://cdn.example/logo.png",
       iconUrl: null,
@@ -57,6 +80,18 @@ describe("public quote helpers", () => {
       email: "hi@sunny.example",
       address: "1 High St",
     });
+  });
+
+  it("carries the agency's theme, contacts and licences through, never a brand colour", () => {
+    const out = agencyToBranding({
+      ...quote().agency,
+      theme: { main: "#123456", button: null, text: null, headingFont: null },
+      atol: "1234",
+      whatsappDigits: "447700900123",
+      emergencyPhone: "0800 1",
+      quoteFooter: "Small print",
+    });
+    expect(out).toMatchObject({ theme: { main: "#123456" }, atol: "1234", whatsappDigits: "447700900123", emergencyPhone: "0800 1", quoteFooter: "Small print", brandColor: null });
   });
 
   it("sends 'I'm interested' to the portal sign-in with this quote as the destination", () => {

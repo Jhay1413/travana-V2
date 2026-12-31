@@ -7,6 +7,7 @@ import { userRepository } from '../user/user.repository';
 import { userAccessService } from '../user/user-access.service';
 import { homeworkerService } from '../homeworker/homeworker.service';
 import { userOrgRolesRepository } from '../user-org-roles/user-org-roles.repository';
+import { userOrgRolesService } from '../user-org-roles/user-org-roles.service';
 import { organizationRepository } from './organization.repository';
 import { organizationAuditService } from './organization-audit.service';
 import { organizationSeatService } from './organization-seat.service';
@@ -58,6 +59,9 @@ async function isCurrentlySuspended(userId: string): Promise<boolean> {
   const standing = await branchMemberRepository.findStandingByUserId(userId);
   return standing.total > 0 && standing.active === 0;
 }
+
+/** Main roles that may take the Agent role on top. */
+const CAN_ALSO_SELL: ReadonlySet<string> = new Set(['org_admin', 'branch_manager']);
 
 export const LAST_SHOP_MESSAGE = 'Everyone except an owner works from at least one shop. Add another shop first.';
 
@@ -138,6 +142,33 @@ export const orgMemberService = {
       metadata: suspended ? { notified: notify, sessionsDeleted } : {},
     });
     return { userId, suspended };
+  },
+
+  /**
+   * Adds or removes the Agent role on top of an owner's or manager's main role. Allowed on yourself, and on a
+   * Branch Manager who has not accepted their invite yet (only the role row changes; they stay inactive).
+   */
+  async setSells(orgId: string, userId: string, sells: boolean, actor: RequestActor) {
+    const target = await findMemberInOrg(userId, orgId);
+    assertNotPlatformAdmin(target);
+    assertNotRemoved(target);
+    const mainRole = target.orgRole ?? '';
+    if (!CAN_ALSO_SELL.has(mainRole)) {
+      throw new AppError('Only owners and managers can also sell', 400);
+    }
+    const pending = Boolean(target.inviteToken);
+    if (pending && mainRole !== 'branch_manager') {
+      throw new AppError('This person has not accepted their invite yet', 400);
+    }
+    // A pending invite's memberships are all inactive, which is not the same as suspended.
+    if (!pending && (await isCurrentlySuspended(userId))) {
+      throw new AppError('Restore access before changing whether they sell', 400);
+    }
+
+    // Both are no-ops when nothing changes, and write the audit row shown in Recent changes.
+    if (sells) await userOrgRolesService.addRole(userId, orgId, 'agent', actor);
+    else await userOrgRolesService.removeRole(userId, orgId, 'agent', actor);
+    return { userId, sells };
   },
 
   async assignToBranch(orgId: string, userId: string, branchId: string, role: string | undefined, actor: RequestActor) {

@@ -19,7 +19,8 @@
 import type { Page } from "@playwright/test";
 import { dataOf, signIn } from "../helpers/deals";
 import { expect, expectLoginOk, test } from "../helpers/fixtures";
-import { queryRows, seedPlatformAdmin, TEST_PASSWORD } from "../helpers/seed";
+import { acceptInviteViaApi, inviteViaApi } from "../helpers/flows";
+import { queryRows, seedAgency, seedPlatformAdmin, TEST_PASSWORD, uniqueEmail } from "../helpers/seed";
 import { sharedWorld } from "../helpers/shared-world";
 import {
   BE_SHOP1_MONTH,
@@ -1708,3 +1709,34 @@ test.describe("break-even per shop: who has it and who may set it (shared world:
   });
 });
 
+
+/* ======================================================================================= */
+
+test.describe("an invited agent who hasn't accepted yet", () => {
+  test("is listed as Pending, can be given a target, and keeps it after accepting", async ({ page, request }) => {
+    const agency = await seedAgency();
+    await expectLoginOk(page.request, agency.adminEmail);
+    const email = uniqueEmail("pending");
+    const sent = await inviteViaApi(page.request, { email, orgRole: "agent", branchId: agency.branchId });
+    expect(sent.status, sent.raw).toBe(201);
+    const key = `agent:${agency.branchId}:${sent.data?.userId}`;
+
+    await openTargets(page);
+    await expect(page.getByTestId(`targets-row-${key}`)).toContainText(email);
+    await expect(page.getByTestId(`targets-pending-${key}`)).toHaveText("Pending");
+
+    await editRow(page, key);
+    await expect(page.getByTestId("targets-editor-pending")).toBeVisible();
+    await typeInto(page, "targets-annual", "12000");
+    await page.getByTestId("targets-save").click();
+    await expect(page.getByTestId("targets-saved")).toHaveText(SAVED_TEXT);
+
+    // Accepted from a separate request context, so the admin stays signed in.
+    expect(await acceptInviteViaApi(request, email)).toBe(200);
+    await openTargets(page);
+    await expect(page.getByTestId(`targets-row-${key}`)).toContainText("Ivy Invited");
+    await expect(page.getByTestId(`targets-pending-${key}`)).toHaveCount(0);
+    await editRow(page, key);
+    await expect(page.getByTestId("targets-annual")).toHaveValue("12000");
+  });
+});

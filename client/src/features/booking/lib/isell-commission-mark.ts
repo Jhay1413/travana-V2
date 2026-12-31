@@ -30,5 +30,31 @@ export function createCommissionMark(): CommissionMark {
   };
 }
 
+export interface PriceInputs {
+  tourOperatorId: string;
+  price: number;
+  discount: number;
+  serviceCharge: number;
+}
+
+/**
+ * A SAVED booking keeps its stored commission (which may be iSell's Profit) when its form is opened and saved: the
+ * auto-calculation only starts once the operator, price, discount or service charge differs from what was loaded, and then
+ * stays on.
+ */
+export function createSavedCommissionGuard(loaded: PriceInputs | null): (current: PriceInputs) => boolean {
+  let open = loaded === null;
+  return (current) => {
+    open =
+      open ||
+      loaded === null ||
+      current.tourOperatorId !== loaded.tourOperatorId ||
+      current.price !== loaded.price ||
+      current.discount !== loaded.discount ||
+      current.serviceCharge !== loaded.serviceCharge;
+    return open;
+  };
+}
+
 /** Whether the auto-commission effect may write the commission now. */
 export const mayAutoCalculateCommission = (mark: CommissionMark): boolean => !mark.isSet();

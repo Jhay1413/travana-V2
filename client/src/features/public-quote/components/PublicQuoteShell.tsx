@@ -19,7 +19,7 @@ function PublicHeader({ branding, staffPreview }: { branding: PortalBranding; st
 }
 
 /**
- * The portal's themed wrapper (cream, navy and amber tokens, Jost and Cormorant, overlays mounted inside it) around a
+ * The portal's themed wrapper (cream, navy and amber tokens unless the agency has a saved theme, Jost and Cormorant, overlays mounted inside it) around a
  * public page: the agency's mark on top, the design's footer at the bottom. Nothing in it is a fixed brand.
  */
 export function PublicQuoteShell({ branding, staffPreview = false, children }: { branding: PortalBranding; staffPreview?: boolean; children: ReactNode }) {
@@ -27,12 +27,12 @@ export function PublicQuoteShell({ branding, staffPreview = false, children }: {
     loadPortalFonts();
   }, []);
   return (
-    <PortalThemeScope className="relative flex flex-col bg-background text-foreground">
+    <PortalThemeScope className="relative flex flex-col bg-background text-foreground" theme={branding.theme}>
       <PublicHeader branding={branding} staffPreview={staffPreview} />
       <main className="flex flex-1 flex-col" data-testid="public-quote-main">
         {children}
       </main>
-      <PortalFooter branding={branding} />
+      <PortalFooter branding={branding} smallPrint={branding.quoteFooter} showUrgentContacts={false} />
     </PortalThemeScope>
   );
 }

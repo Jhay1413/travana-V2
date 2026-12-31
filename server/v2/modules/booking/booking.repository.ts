@@ -18,6 +18,9 @@ import type {
 } from "@shared/schema";
 import { eq, asc, desc, sql, and, inArray, ilike } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
+import { bookingExtrasTotalExpr, totalBookingCommissionExpr, totalUpsellSalesExpr } from "../../utils/commission-sql";
+import { toPence } from "../balances/balances.math";
+import type { BookingMoneyParts } from "../isell-check/isell-check.override";
 import { lostAtPatch } from "../../utils/lost-at";
 import type { BookingChildKind } from "./booking.types";
 import { upsellWithOperatorColumns } from "./booking-upsell.repository";
@@ -246,6 +249,39 @@ export const bookingRepository = {
 
   async remove(id: string): Promise<void> {
     await db.delete(booking).where(eq(booking.id, id));
+  },
+
+  /**
+   * The money of one booking of this agency, part by part, in pence: what iSell's figures are compared with and written over.
+   * The joins are needed: without them drizzle drops the table name from the correlated sub-queries' booking id.
+   */
+  async findMoneyParts(orgId: string, id: string): Promise<BookingMoneyParts | null> {
+    const [row] = await db
+      .select({
+        sales: booking.sales_price,
+        discounts: booking.discounts,
+        serviceCharge: booking.service_charge,
+        packageCommission: booking.package_commission,
+        totalCommission: totalBookingCommissionExpr(booking.id),
+        extras: bookingExtrasTotalExpr(booking.id),
+        upsells: totalUpsellSalesExpr(booking.id),
+      })
+      .from(booking)
+      .innerJoin(transaction, eq(booking.transaction_id, transaction.id))
+      .innerJoin(clientTable, eq(transaction.client_id, clientTable.id))
+      .where(and(eq(booking.id, id), eq(clientTable.orgId, orgId)))
+      .limit(1);
+    if (!row) return null;
+    const packageCommissionPence = toPence(row.packageCommission);
+    return {
+      salesPence: toPence(row.sales),
+      discountPence: toPence(row.discounts),
+      serviceChargePence: toPence(row.serviceCharge),
+      packageCommissionPence,
+      lineCommissionPence: toPence(row.totalCommission) - packageCommissionPence,
+      extrasPence: toPence(row.extras),
+      upsellsPence: toPence(row.upsells),
+    };
   },
 
   /** Sum of the line-item commissions for one booking (same maps as the transaction list). */

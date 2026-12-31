@@ -6,6 +6,8 @@ vi.mock("../organization/organization.repository", () => ({
 vi.mock("../branch/branch.repository", () => ({
   branchRepository: { findAllByOrg: vi.fn(), update: vi.fn() },
 }));
+vi.mock("../branch-member/branch-member.repository", () => ({ branchMemberRepository: { listActiveShopBranchIds: vi.fn() } }));
+vi.mock("../user-org-roles/user-org-roles.repository", () => ({ userOrgRolesRepository: { findRolesByUserAndOrg: vi.fn() } }));
 vi.mock("../branch/branch.service", () => ({ branchService: { create: vi.fn() } }));
 vi.mock("../invite/invite.service", () => ({ inviteService: { send: vi.fn() } }));
 vi.mock("../activity-log/activity-log.service", () => ({ activityLogService: { recordFromRequest: vi.fn() } }));
@@ -30,6 +32,8 @@ import { branchService } from "../branch/branch.service";
 import { inviteService } from "../invite/invite.service";
 import { activityLogService } from "../activity-log/activity-log.service";
 import { onboardingSetupRepository } from "./onboarding-setup.repository";
+import { branchMemberRepository } from "../branch-member/branch-member.repository";
+import { userOrgRolesRepository } from "../user-org-roles/user-org-roles.repository";
 import { AppError } from "../../utils/error-handler";
 
 const actor = { orgId: "org1", userId: "someone-else", orgRole: "org_admin", branchId: null };
@@ -56,6 +60,8 @@ function lockedOnboarding(onboarding: unknown) {
 
 beforeEach(() => {
   vi.resetAllMocks();
+  vi.mocked(userOrgRolesRepository.findRolesByUserAndOrg).mockResolvedValue(["org_admin"]);
+  vi.mocked(branchMemberRepository.listActiveShopBranchIds).mockResolvedValue(["b0"]);
   vi.mocked(organizationRepository.findById).mockResolvedValue(org(pending));
   vi.mocked(organizationRepository.update).mockResolvedValue(org(pending));
   vi.mocked(onboardingSetupRepository.findOwner).mockResolvedValue({
@@ -97,7 +103,9 @@ describe("getState", () => {
     expect(state.checklist).toEqual({ account: true, business: true, invites: true, targets: true, enquiry: true });
     // the owner is the org's admin, never the requester
     expect(onboardingSetupRepository.countOtherUsers).toHaveBeenCalledWith("org1", "owner1");
-    expect(state.owner).toEqual({ firstName: "Ada", lastName: "Lovelace", email: "Ada@acme.com" });
+    expect(state.owner).toEqual({
+      id: "owner1", firstName: "Ada", lastName: "Lovelace", email: "Ada@acme.com", sells: false, shopName: "Acme Travel",
+    });
   });
 
   it("business is false unless both phone and address are saved; everything else false by default", async () => {
@@ -434,5 +442,48 @@ describe("saveShop - activity log", () => {
     vi.mocked(branchService.create).mockRejectedValue(new Error("plan limit"));
     await expect(onboardingSetupService.saveShop("org1", fields)).rejects.toThrow("plan limit");
     expect(activityLogService.recordFromRequest).not.toHaveBeenCalled();
+  });
+});
+
+describe("getState owner sells and shopName", () => {
+  const owner = async () => (await onboardingSetupService.getState("org1")).owner;
+  const multi = (over: Record<string, unknown> = {}) =>
+    vi.mocked(organizationRepository.findById).mockResolvedValue(org({ onboarding: { ...pendingOnb, businessType: "multi", ...over } }));
+
+  it("sells follows the agent role", async () => {
+    vi.mocked(userOrgRolesRepository.findRolesByUserAndOrg).mockResolvedValue(["org_admin", "agent"]);
+    expect((await owner()).sells).toBe(true);
+    expect(userOrgRolesRepository.findRolesByUserAndOrg).toHaveBeenCalledWith("owner1", "org1");
+  });
+
+  it("names no shop while a multi-shop owner is only in the unclaimed placeholder", async () => {
+    multi();
+    expect((await owner()).shopName).toBeNull();
+  });
+
+  it("names the shop once the placeholder has become the first one", async () => {
+    multi({ defaultBranchClaimed: true });
+    vi.mocked(branchRepository.findAllByOrg).mockResolvedValue([branch("b0", "Leeds", true), branch("b1", "York")]);
+    expect((await owner()).shopName).toBe("Leeds");
+  });
+
+  it("names no shop when the owner has no active membership", async () => {
+    vi.mocked(branchMemberRepository.listActiveShopBranchIds).mockResolvedValue([]);
+    expect((await owner()).shopName).toBeNull();
+  });
+});
+
+describe("addShops managerAlsoSells", () => {
+  const send = async (over: Record<string, unknown>) => {
+    await onboardingSetupService.addShops(actor, [shop({ managerEmail: "m@x.com", ...over })] as never);
+    return vi.mocked(inviteService.send).mock.calls[0]![0];
+  };
+
+  it("passes the tick to the manager invite", async () => {
+    expect(await send({ managerAlsoSells: true })).toMatchObject({ orgRole: "branch_manager", alsoSells: true });
+  });
+
+  it.each([false, undefined])("leaves it off when %s", async (managerAlsoSells) => {
+    expect(await send({ managerAlsoSells })).not.toHaveProperty("alsoSells");
   });
 });

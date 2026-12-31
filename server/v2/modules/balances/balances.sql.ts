@@ -43,6 +43,18 @@ export function bookingPaidPenceExpr(): SQL<number> {
   )`;
 }
 
+/**
+ * Total and paid computed ONCE per booking row (see utils/money-once): `.leftJoin(join, sql`true`)`, then feed
+ * `total` / `paid` to the "...Of" rules. Use it whenever a query reads the money rules more than once.
+ */
+export function bookingMoneyOnce(): { join: SQL; total: SQL<number>; paid: SQL<number> } {
+  return {
+    join: sql`LATERAL (SELECT ${bookingTotalPenceExpr()} AS total_pence, ${bookingPaidPenceExpr()} AS paid_pence OFFSET 0) AS money`,
+    total: sql<number>`money.total_pence`,
+    paid: sql<number>`money.paid_pence`,
+  };
+}
+
 /** The old "Fully paid" tick counts: it is set and an admin has not undone it. */
 export function legacyTickExpr(): SQL<boolean> {
   return sql<boolean>`(${bookingDepartureChecks.fullyPaid} IS TRUE AND ${bookingBalanceState.legacyPaidClearedAt} IS NULL)`;

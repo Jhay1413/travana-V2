@@ -78,7 +78,7 @@ import { referencedPendingEntries } from "@shared/isell-import/isell-pending-cat
 import { PendingCatalogueProvider } from "@/features/lookups";
 import { FillFromIsellButton, FillFromIsellNotice, ReplaceDetailsDialog } from "@/features/booking/components/booking-isell-fill";
 import { useFillFromIsell } from "@/features/booking/components/hooks/use-fill-from-isell";
-import { createCommissionMark, mayAutoCalculateCommission } from "@/features/booking/lib/isell-commission-mark";
+import { createCommissionMark, createSavedCommissionGuard, mayAutoCalculateCommission } from "@/features/booking/lib/isell-commission-mark";
 
 const formatGbp = (n: number): string =>
   `${n < 0 ? "−" : ""}£${Math.abs(n).toLocaleString("en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -258,12 +258,27 @@ export function BookingRHFForm({
 
   // After Fill from iSell the commission is iSell's Profit and the effect below must not touch it (see isell-commission-mark).
   const [commissionMark] = useState(createCommissionMark);
+  // Opening a saved booking never rewrites its commission (see createSavedCommissionGuard).
+  const [savedCommissionMayChange] = useState(() =>
+    createSavedCommissionGuard(
+      isExisting
+        ? {
+            tourOperatorId: form.getValues("tourOperatorId") || "",
+            price: Number(form.getValues("price")) || 0,
+            discount: Number(form.getValues("discount")) || 0,
+            serviceCharge: Number(form.getValues("serviceCharge")) || 0,
+          }
+        : null,
+    ),
+  );
 
   // ── Commission auto-calculation ───────────────────────────────────────────
   // Commission = price × operator % − discount + service charge. The discount is
   // taken off the commission (not the price) and the service charge is added to it.
   useEffect(() => {
     if (!mayAutoCalculateCommission(commissionMark)) return;
+    const inputs = { tourOperatorId: tourOperatorId || "", price: Number(price) || 0, discount: Number(discount) || 0, serviceCharge: Number(serviceCharge) || 0 };
+    if (!savedCommissionMayChange(inputs)) return;
     if (tourOperatorId && tourOperatorsData) {
       const currentPrice = Number(price) || 0;
       const currentDiscount = Number(discount) || 0;

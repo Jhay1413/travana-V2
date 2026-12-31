@@ -69,6 +69,7 @@ export function IsellCheckAllButton() {
           ) : summary ? (
             <div className="flex flex-col gap-1.5 text-[14px]" data-testid="isell-check-all-summary">
               <p className="m-0 font-semibold" data-testid="text-isell-check-all-headline">{summary.headline}</p>
+              {summary.limit ? <p className="m-0 text-[#4B5563]" data-testid="text-isell-check-all-limit">{summary.limit}</p> : null}
               {summary.skipped ? <p className="m-0 text-[#4B5563]" data-testid="text-isell-check-all-skipped">{summary.skipped}</p> : null}
               {summary.time ? <p className="m-0 text-[#4B5563]" data-testid="text-isell-check-all-time">{summary.time}</p> : null}
             </div>

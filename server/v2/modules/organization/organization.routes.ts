@@ -9,6 +9,7 @@ import {
   assignMemberBranchSchema,
   memberUserIdParams,
   removeMemberSchema,
+  setMemberSellsSchema,
   setMemberSuspendedSchema,
   teamHistoryQuerySchema,
   unassignMemberBranchSchema,
@@ -36,6 +37,7 @@ router.get('/me/team-history',      isAuthenticated, orgBranchScope, adminOnly, 
 router.get('/me/seats',             isAuthenticated, orgBranchScope, teamReadRoles, orgMemberController.seats);
 router.patch('/me/members/:userId/role',      isAuthenticated, orgBranchScope, adminOnly, validate(updateMemberRoleSchema), orgMemberController.updateRole);
 router.patch('/me/members/:userId/suspended', isAuthenticated, orgBranchScope, adminOnly, validate(setMemberSuspendedSchema), orgMemberController.setSuspended);
+router.put('/me/members/:userId/sells',       isAuthenticated, orgBranchScope, adminOnly, validate(setMemberSellsSchema), orgMemberController.setSells);
 router.patch('/me/members/:userId/profile',   isAuthenticated, orgBranchScope, adminOnly, validate(updateMemberProfileSchema), orgMemberController.updateProfile);
 router.get('/me/members/:userId/workload',    isAuthenticated, orgBranchScope, adminOnly, validate(memberUserIdParams), orgMemberController.workload);
 router.post('/me/members/:userId/remove',     isAuthenticated, orgBranchScope, adminOnly, validate(removeMemberSchema), orgMemberController.remove);

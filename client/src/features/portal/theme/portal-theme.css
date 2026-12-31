@@ -7,7 +7,10 @@
  * `@theme inline` block turns into utilities, which is what lets the portal reuse
  * `bg-background`, `text-primary`, `border-border` and the shadcn primitives.
  *
- * The colours are the design's own and are the same for every agency: the agency's brand colour is never applied here.
+ * The colours below are the design's own and are what every agency gets by default. An agency that has saved a theme on
+ * its Business profile page has some of these variables overridden inline on its wrapper (portal-theme-vars.ts), which
+ * also marks it data-portal-main / data-portal-button for the rules at the end of this file. The legacy brand colour is
+ * never applied.
  */
 /* Same order the app declares (Tailwind v4), so these rules sit in the layers they name and Tailwind utilities always win over them. */
 @layer theme, base, components, utilities;
@@ -239,5 +242,34 @@
   }
   @media (prefers-reduced-motion: reduce) {
     .portal-scan-line { animation: none; }
+  }
+}
+
+/*
+ * A saved agency theme: the few places the design writes a colour out rather than through a variable. Scoped to the
+ * data attributes, so a portal without a theme is untouched.
+ */
+@layer utilities {
+  .portal-theme[data-portal-main] .bg-\[\#0D2A4E\],
+  .portal-theme[data-portal-main] .bg-\[\#001A3A\] {
+    background-color: hsl(var(--portal-navy-deep));
+  }
+  .portal-theme[data-portal-main] .portal-hero-fade {
+    background: linear-gradient(
+      to bottom,
+      hsl(var(--portal-navy-deep) / 0.55) 0%,
+      hsl(var(--portal-navy-deep) / 0) 22%,
+      hsl(var(--portal-navy-deep) / 0) 38%,
+      hsl(var(--portal-navy-deep) / 0.88) 72%,
+      hsl(var(--portal-navy-deep) / 0.96) 100%
+    );
+  }
+  .portal-theme[data-portal-button] .hover\:bg-\[\#E8873A\]:hover {
+    background-color: hsl(var(--accent));
+    filter: brightness(1.08);
+  }
+  /* Accent text only ever sits on the dark panels, so it takes the shade that reads there. */
+  .portal-theme[data-portal-button] .text-accent {
+    color: hsl(var(--portal-amber-soft));
   }
 }

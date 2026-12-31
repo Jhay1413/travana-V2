@@ -30,6 +30,7 @@ import type { AutoChannel } from "../customer-messaging/customer-messaging.types
 import { organizationRepository } from "../organization/organization.repository";
 import { addDaysToIsoDate, ukDateString } from "../sms/sms.schedule";
 import { consumeSmsCredit, isSmsConfigured, mergeTemplate, normalisePhone, sendSms } from "../sms/sms.service";
+import { usageService } from "../usage/usage.service";
 import { userRepository } from "../user/user.repository";
 import { pickWhatsappChannel, resolveVariableValues, sendTemplate, templateRecipient } from "../whatsapp-templates/whatsapp-delivery.service";
 import { whatsappSettingsService } from "../whatsapp-templates/whatsapp-settings.service";
@@ -115,8 +116,8 @@ async function openConnection(orgId: string, preferredChannelId: string | null):
     const integration = await conversationIntegrationService.resolveConfig(orgId);
     if (!integration) return { kind: "down", reason: "not_connected" };
     return await runWithSendSevenConfigAsync(integration, async (): Promise<Connection> => {
-      const channels = await channelsService.listChannels(true);
-      const health = await channelsService.channelHealth().catch(() => null);
+      // Both are independent SendSeven calls, so they are asked for together. Health stays optional.
+      const [channels, health] = await Promise.all([channelsService.listChannels(true), channelsService.channelHealth().catch(() => null)]);
       const whatsapp = channels.filter((c) => c.channel_type === "whatsapp");
       const picked = pickWhatsappChannel(channels, preferredChannelId);
       if (!picked) return { kind: "down", reason: whatsapp.some((c) => channelNeedsReconnect(c, health)) ? "needs_reconnect" : "not_connected" };
@@ -143,7 +144,8 @@ export function rulesByPurpose(rules: AutoMessageRule[]): Map<string, AutoMessag
   return map;
 }
 
-async function loadContext(orgId: string): Promise<Context> {
+/** `connect: false` skips the SendSeven calls, for a write that neither checks nor sends anything on WhatsApp. */
+async function loadContext(orgId: string, { connect = true }: { connect?: boolean } = {}): Promise<Context> {
   let channel: AutoChannel;
   try {
     channel = await customerMessagingService.getAutoChannel(orgId);
@@ -175,7 +177,7 @@ async function loadContext(orgId: string): Promise<Context> {
     sent,
     templateLists: new Map(),
   };
-  if (channel === "whatsapp") ctx.connection = await openConnection(orgId, preferredChannelId(ctx));
+  if (connect && channel === "whatsapp") ctx.connection = await openConnection(orgId, preferredChannelId(ctx));
   return ctx;
 }
 
@@ -513,7 +515,9 @@ async function applyTemplate(ctx: Context, def: AutoMessageDefinition, tpl: Temp
 async function updateAutoMessage(orgId: string, key: AutoMessageKey, update: AutoMessageUpdate, userId: string | null): Promise<AutoMessageItem> {
   const def = getAutoMessageDefinition(key);
   if (!def.available) throw unavailable();
-  const ctx = await loadContext(orgId);
+  // Saving only the agency's channel has nothing to check with SendSeven (and the page reads the list again after).
+  const channelOnly = update.channel !== undefined && Object.entries(update).every(([field, value]) => field === "channel" || value === undefined);
+  const ctx = await loadContext(orgId, { connect: !channelOnly });
   const rulePatch: RulePatch = {};
   const smsRows = matchingSmsRows(ctx, key);
   const daysBefore = effectiveDays(ctx, def);
@@ -618,7 +622,7 @@ async function testSend(orgId: string, userId: string | null, key: AutoMessageKe
       ? await def.testSend({ orgId, userId, phone, channel, rule: ctx.rules.get(key) ?? null })
       : notSent(channel, "A test send isn't available for this message yet.");
   } else if (channel === "sms") {
-    result = await testBySms(ctx, def, me?.firstName ?? null, phone);
+    result = await testBySms(ctx, def, me?.firstName ?? null, userId, phone);
   } else {
     result = await testByWhatsapp(ctx, def, me?.firstName ?? null, userId, phone);
   }
@@ -626,7 +630,7 @@ async function testSend(orgId: string, userId: string | null, key: AutoMessageKe
   return result;
 }
 
-async function testBySms(ctx: Context, def: AutoMessageDefinition, firstName: string | null, phone: string): Promise<TestSendResult> {
+async function testBySms(ctx: Context, def: AutoMessageDefinition, firstName: string | null, userId: string, phone: string): Promise<TestSendResult> {
   const body = smsBodyOf(ctx, def);
   if (!body) return notSent("sms", REASON_TEXT.pick_template);
   const org = await organizationRepository.findById(ctx.orgId);
@@ -642,6 +646,7 @@ async function testBySms(ctx: Context, def: AutoMessageDefinition, firstName: st
   try {
     await consumeSmsCredit(ctx.orgId);
     await sendSms({ to: phone, body: text });
+    void usageService.recordUsage({ orgId: ctx.orgId, metric: "sms", type: "test", source: "manual", userId });
     return { status: "sent", channel: "sms", message: "Test text sent to your mobile." };
   } catch (err) {
     console.warn("[auto-messages] test text failed:", err instanceof Error ? err.message : err);
@@ -675,9 +680,12 @@ async function testByWhatsapp(ctx: Context, def: AutoMessageDefinition, firstNam
         recipient: templateRecipient({ conversationId: null, contactId: null, phone }),
         variableValues,
       });
-      return res.success === true
-        ? { status: "sent", channel: "whatsapp", message: "Test message sent to your WhatsApp." }
-        : notSent("whatsapp", "WhatsApp could not send the test message.");
+      if (res.success !== true) return notSent("whatsapp", "WhatsApp could not send the test message.");
+      void usageService.recordSendsevenSend(
+        { orgId: ctx.orgId, source: "manual" },
+        { type: "test", userId, channelId: channel.id, channelType: "whatsapp" },
+      );
+      return { status: "sent", channel: "whatsapp", message: "Test message sent to your WhatsApp." };
     });
   } catch (err) {
     console.warn("[auto-messages] test WhatsApp failed:", err instanceof AppError ? err.message : err);

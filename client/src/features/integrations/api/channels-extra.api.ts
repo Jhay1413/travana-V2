@@ -1,5 +1,5 @@
 import axiosClient from "@/api/client/axios-client";
-import { CHANNEL_ACTIVITY_ENDPOINTS } from "@/api/endpoints";
+import { CHANNEL_ACTIVITY_ENDPOINTS, CHANNEL_WORKSPACE_ENDPOINTS } from "@/api/endpoints";
 import type { IntegrationsActivity } from "@shared/integrations/integrations-activity.contract";
 import type { ChannelHealth, ChannelWorkspaceStatus, DelegateConnectInput, DelegateConnectResult } from "../types";
 
@@ -9,6 +9,10 @@ export const channelsExtraApi = {
   status: async (): Promise<ChannelWorkspaceStatus> => {
     const { data } = await axiosClient.get<ChannelWorkspaceStatus>(`${BASE}/status`);
     return { provisioned: data.provisioned === true };
+  },
+  setUpWorkspace: async (): Promise<ChannelWorkspaceStatus> => {
+    const { data } = await axiosClient.post<ChannelWorkspaceStatus>(CHANNEL_WORKSPACE_ENDPOINTS.create);
+    return data;
   },
   health: async (): Promise<ChannelHealth> => {
     const { data } = await axiosClient.get<ChannelHealth>(`${BASE}/health`);

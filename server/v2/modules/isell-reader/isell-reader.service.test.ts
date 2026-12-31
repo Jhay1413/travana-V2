@@ -109,6 +109,47 @@ describe("isellReaderService.readBooking", () => {
   });
 });
 
+describe("isellReaderService.readBooking: Total Cost and Profit from the Overview", () => {
+  const withOverview = (overview: () => Promise<string>) => {
+    const { client, deps } = setup({ receipts: { "10000001": fixture("receipts-single.html") } });
+    const getOverviewHtml = vi.fn(overview);
+    Object.assign(client, { getOverviewHtml });
+    return { getOverviewHtml, deps };
+  };
+
+  it("reads them in the same session, with one request for the booking's Overview", async () => {
+    const { getOverviewHtml, deps } = withOverview(async () => fixture("overview-package.html"));
+    const out = await isellReaderService.readBooking("org", "HAY-1000001", null, deps);
+    expect(out).toMatchObject({ totalCostPence: 240000, profitPence: 30000 });
+    expect(getOverviewHtml).toHaveBeenCalledOnce();
+    expect(getOverviewHtml).toHaveBeenCalledWith("10000001");
+  });
+
+  it("does not depend on the passenger or element layout", async () => {
+    const { deps } = withOverview(async () => fixture("overview-no-passenger-section.html"));
+    await expect(isellReaderService.readBooking("org", "HAY-1000001", null, deps)).resolves.toMatchObject({ totalCostPence: expect.any(Number) });
+  });
+
+  it("any failure of the Overview still returns the receipts, with both values null", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    for (const code of ["rate_limited", "timeout", "http_5xx", "site_changed", "not_found", "no_access"] as const) {
+      const { deps } = withOverview(async () => {
+        throw new IsellReaderError(code);
+      });
+      const out = await isellReaderService.readBooking("org", "HAY-1000001", null, deps);
+      expect(out).toMatchObject({ totalCostPence: null, profitPence: null });
+      expect(out.receipts).toHaveLength(1);
+    }
+  });
+
+  it("an Overview of another booking or agency is ignored", async () => {
+    for (const html of [fixture("overview-package.html").replace("HAY-1000001", "HAY-9999999"), fixture("overview-package.html").replace(/Test Travel Deals/g, "Other Travel Co")]) {
+      const { deps } = withOverview(async () => html);
+      await expect(isellReaderService.readBooking("org", "HAY-1000001", null, deps)).resolves.toMatchObject({ totalCostPence: null, profitPence: null });
+    }
+  });
+});
+
 describe("isellReaderService.readBookingForImport", () => {
   function setupImport(overviewHtml: string, receiptsHtml: string, settings: Partial<OrgIsellSettingsRow> | null = CONFIRMED) {
     const client = {

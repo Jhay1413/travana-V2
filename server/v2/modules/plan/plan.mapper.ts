@@ -16,6 +16,7 @@ export function toCatalogueEntry(row: Plan): PlanCatalogueEntry {
     seatLimit: row.seatLimit,
     branchLimit: row.branchLimit,
     allowances: row.allowances ?? {},
+    extraPrices: row.extraPrices ?? {},
     features: (row.features as Record<string, unknown> | null) ?? null,
     isPublic: row.isPublic,
     isActive: row.isActive,

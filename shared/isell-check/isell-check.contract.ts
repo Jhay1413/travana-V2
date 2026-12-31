@@ -14,8 +14,13 @@ export const ISELL_LIMITS = {
   maxFlagLength: 200,
   /** "Check iSell now": the same booking cannot be requested again within this many minutes. */
   manualCooldownMinutes: 10,
-  /** "Check unpaid in iSell": the most bookings one press may queue. */
-  bulkMaxPerPress: 2000,
+  /** "Check unpaid in iSell": the most bookings one press queues (Super Admin "unlimited" lifts it). */
+  bulkMaxPerPress: 200,
+  /**
+   * The most bookings per agency per London day when its plan sets no figure (plans.allowances.isellDaily). Every check
+   * requested that day counts; Super Admin "unlimited" lifts it.
+   */
+  defaultChecksPerDay: 500,
   /** The reader works this many bookings per agency per run, one run every 2 minutes (the basis of the time estimate). */
   readerBookingsPerRun: 50,
   readerRunMinutes: 2,
@@ -27,13 +32,17 @@ export const ISELL_ERROR_CODES = {
   ambiguous: "ISELL_BOOKING_AMBIGUOUS",
   noCheck: "ISELL_NO_CHECK",
   invalid: "ISELL_INVALID",
+  /** "Update from iSell": a newer check arrived since the figures were shown. */
+  overrideStale: "ISELL_OVERRIDE_STALE",
+  /** "Update from iSell": not possible for this booking (not live, no profit, extras exceed iSell, nothing differs). */
+  overrideRefused: "ISELL_OVERRIDE_REFUSED",
   /** "Check iSell now": the booking cannot be checked (not live, or no canonical HAY reference). */
   notCheckable: "ISELL_NOT_CHECKABLE",
   /** The agency has no unrevoked iSell token and no enabled Grok routine. */
   notSetUp: "ISELL_NOT_SET_UP",
   recentlyRequested: "ISELL_RECENTLY_REQUESTED",
-  /** "Check unpaid in iSell": more bookings than one press may queue. */
-  tooManyToQueue: "ISELL_TOO_MANY_TO_QUEUE",
+  /** "Check unpaid in iSell": today's limit of checks is used up. */
+  dailyLimit: "ISELL_DAILY_LIMIT",
   /** Platform mode: the agency's iSell is not connected yet, or paused (see isell-settings.contract). */
   platformNotConnected: "ISELL_PLATFORM_NOT_CONNECTED",
   platformPaused: "ISELL_PLATFORM_PAUSED",
@@ -94,6 +103,9 @@ export interface IsellCheckView {
   /** Null on an overview check unless the Overview tab showed a total. */
   grossTotalPence: number | null;
   grossPackagePence: number | null;
+  /** iSell's Overview "Total Cost" and "Profit" (profit can be negative); null when the Overview was not read. */
+  totalCostPence: number | null;
+  profitPence: number | null;
   depositPaidPence: number;
   depositMethod: string | null;
   depositDate: string | null;
@@ -117,14 +129,37 @@ export interface IsellCheckView {
 }
 
 export interface IsellComparisonLine {
-  field: "total" | "paid" | "stillToPay" | "dueDate";
+  field: "total" | "commission" | "paid" | "stillToPay" | "dueDate";
   label: string;
   ours: number | string | null;
   theirs: number | string | null;
   /** Pence for money lines, YYYY-MM-DD for the date line. */
   unit: "pence" | "date";
   differs: boolean;
+  /** A short explanation shown under the line (the total leaves upsells out). */
+  note?: string;
 }
+
+/** Why "Update from iSell" is not offered. */
+export type IsellOverrideBlock = "no_check" | "no_access" | "not_live" | "no_profit" | "no_total" | "extras_exceed" | "matches";
+
+/** What "Update from iSell" would change on a booking, worked out by the server from the latest stored check. */
+export interface IsellOverrideView {
+  available: boolean;
+  /** The check that would be applied (sent back on apply). Null when not available. */
+  checkId: string | null;
+  /** Total without upsells, total commission (no upsells), balance due date, and what becomes zero. */
+  before: { totalPence: number; commissionPence: number; dueDate: string; discountPence: number; serviceChargePence: number } | null;
+  after: { totalPence: number; commissionPence: number; dueDate: string } | null;
+  /** iSell's due date is after the travel date, so it is left alone. */
+  dueDateNote: string | null;
+  block: IsellOverrideBlock | null;
+  /** The plain-words reason when not available. */
+  reason: string | null;
+}
+
+/** POST /bookings/:id/isell-checks/override */
+export type IsellOverrideResult = BookingIsellChecksView & { notice: string | null };
 
 export interface IsellRequestView {
   id: string;
@@ -150,6 +185,8 @@ export interface BookingIsellChecksView {
   history: IsellCheckView[];
   /** Our figures against iSell's latest; null when there is no check yet. */
   comparison: IsellComparisonLine[] | null;
+  /** "Update from iSell": whether it can be pressed and what it would change. */
+  override: IsellOverrideView;
   requests: IsellRequestView[];
   /** The agency has an unrevoked iSell token or an enabled routine: "Check iSell now" works. */
   grokSetUp: boolean;
@@ -166,18 +203,25 @@ export interface BookingIsellChecksView {
 }
 
 /**
- * GET (preview, queues nothing) and POST (queues) /balances/isell-check-all. `queued` is how many were (POST) or would be (GET) queued.
+ * GET (preview, queues nothing) and POST (queues) /balances/isell-check-all. Bookings go in order of balance due date, soonest (overdue first).
  * `estimatedMinutes` is an estimate only: ceil(queued / 50) * 2 (the reader works 50 bookings per agency every 2 minutes).
  */
 export interface IsellCheckAllResult {
+  /** How many are (POST) or would be (GET) queued now, within the limits. */
   queued: number;
-  skipped: { noHaysRef: number; notLive: number; checkedToday: number; recentlyRequested: number };
+  /** Bookings that need a check but are over a limit: press again later or tomorrow. */
+  leftForLater: number;
+  skipped: { noHaysRef: number; notLive: number; checkedToday: number; recentlyRequested: number; alreadyWaiting: number };
   /** Every unpaid booking the caller can see, before any skipping. */
   total: number;
   estimatedMinutes: number;
-  /** More than `maxPerPress` would be queued: the preview says so, the POST refuses. */
-  overCap: boolean;
-  maxPerPress: number;
+  /** null = the agency is unlimited. */
+  maxPerPress: number | null;
+  dailyLimit: number | null;
+  /** Bookings of the agency already requested today (London day), from any source, before this press. */
+  usedToday: number;
+  /** Today's limit is used up: nothing can be queued and the POST refuses. */
+  dailyLimitReached: boolean;
 }
 
 /** POST /bookings/:id/isell-checks/request */

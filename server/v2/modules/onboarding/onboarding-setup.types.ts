@@ -27,7 +27,16 @@ export interface OnboardingState {
   status: OnboardingStatus;
   businessType: BusinessType | null;
   business: { name: string; phone: string; address: string; website: string; email: string };
-  owner: { firstName: string; lastName: string; email: string };
+  owner: {
+    id: string;
+    firstName: string;
+    lastName: string;
+    email: string;
+    /** Holds the Agent role in this org, so can be given a target. */
+    sells: boolean;
+    /** The shop their targets sit under; null while there is none to name. */
+    shopName: string | null;
+  };
   branches: Array<{ id: string; name: string; phone: string; address: string; email: string; isDefault: boolean; isPlaceholder: boolean }>;
   homeworkerCommission: number | null;
   checklist: OnboardingChecklist;
@@ -48,6 +57,8 @@ export interface ShopInput {
   address: string;
   email: string;
   managerEmail: string;
+  /** The invited manager also takes the Agent role. */
+  managerAlsoSells?: boolean;
 }
 
 export type ManagerInviteOutcome = "sent" | "skipped" | "error" | "not_attempted";

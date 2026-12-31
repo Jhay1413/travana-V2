@@ -35,11 +35,22 @@ function snapshot(p: Plan) {
     seatLimit: p.seatLimit,
     branchLimit: p.branchLimit,
     allowances: p.allowances,
+    extraPrices: p.extraPrices,
     features: p.features,
     isPublic: p.isPublic,
     isActive: p.isActive,
     sortOrder: p.sortOrder,
   };
+}
+
+/** The stored keys with the sent ones applied: a number sets, null removes, a key not sent is kept. */
+function mergeNumbers(stored: unknown, sent: Record<string, number | null | undefined>): Record<string, number> {
+  const merged: Record<string, number> = { ...((stored as Record<string, number> | null) ?? {}) };
+  for (const [key, value] of Object.entries(sent)) {
+    if (value === null) delete merged[key];
+    else if (value !== undefined) merged[key] = value;
+  }
+  return merged;
 }
 
 async function requirePlan(code: string): Promise<Plan> {
@@ -138,6 +149,7 @@ export const platformAdminPlansService = {
       seatLimit: input.seatLimit ?? null,
       branchLimit: input.branchLimit ?? null,
       allowances: input.allowances ?? {},
+      extraPrices: input.extraPrices ?? {},
       features: input.features ?? {},
       isPublic: input.isPublic ?? true,
       sortOrder: input.sortOrder ?? 0,
@@ -148,9 +160,13 @@ export const platformAdminPlansService = {
 
   async update(code: string, input: UpdatePlanInput, actor: RequestActor): Promise<PlanCatalogueEntry> {
     const before = await requirePlan(code);
-    const patch: PlanPatch = { ...input };
-    // Switches are merged into what the plan already carries (a switch the form does not know about is kept).
+    const { allowances, extraPrices, ...fields } = input;
+    const patch: PlanPatch = { ...fields };
+    // Switches, allowances and prices per extra are merged into what the plan already carries (a key the form does not
+    // know about is kept).
     if (input.features) patch.features = { ...((before.features as Record<string, unknown> | null) ?? {}), ...input.features };
+    if (allowances) patch.allowances = mergeNumbers(before.allowances, allowances);
+    if (extraPrices) patch.extraPrices = mergeNumbers(before.extraPrices, extraPrices);
     const row = await planRepository.update(code, patch);
     if (!row) throw new AppError(`Plan "${code}" not found`, 404);
     await recordAudit(actor, 'plan.update', { code, from: snapshot(before), to: snapshot(row) });

@@ -5,7 +5,8 @@ import { asyncHandler } from "../../utils/async-handler";
 import { getUserId } from "../../utils/get-user-id";
 import { getScope } from "../../utils/scope";
 import { uploadImageToS3 } from "../../utils/image-storage";
-import { ENGAGEMENT_PERIODS, SOCIAL_STATUSES, type PortalStatus, type SocialStatus } from "./quote.types";
+import { ENGAGEMENT_PERIODS, SOCIAL_STATUSES, type FreeQuoteBoardQuery, type PortalStatus, type SocialStatus } from "./quote.types";
+import { parseFreeQuoteBoardFilters } from "./quote.validator";
 
 const QUOTE_STATUS_MAP: Record<string, string> = {
   // New-enum identity pass-through
@@ -55,6 +56,28 @@ function parseTagsParam(value: unknown): string[] {
   return raw.split(",").map((t) => t.trim()).filter(Boolean);
 }
 
+/** The filters of GET /quotes/free (paging aside), shared with its board facets. */
+function parseFreeQuoteQuery(query: Request["query"]): FreeQuoteBoardQuery {
+  const portalStatusParam = query.portalStatus as string;
+  const portalStatus: PortalStatus =
+    portalStatusParam === "active" || portalStatusParam === "expired" ? portalStatusParam : "all";
+  const socialStatusParam = query.socialStatus as string | undefined;
+  return {
+    scheduledOnly: (query.scheduledOnly as string) === "true",
+    scheduleFilter: (query.scheduleFilter as string) || "none",
+    rangeStart: (query.rangeStart as string) || "",
+    rangeEnd: (query.rangeEnd as string) || "",
+    search: (query.search as string) || "",
+    unscheduledOnly: (query.unscheduledOnly as string) === "true",
+    showOnPortal: (query.showOnPortal as string) === "true",
+    portalStatus,
+    // Comma-separated tag names, e.g. ?tags=Summer,Beach. Empty/absent ⇒ no tag filtering.
+    tags: parseTagsParam(query.tags),
+    socialStatus: SOCIAL_STATUSES.find((st): st is SocialStatus => st === socialStatusParam),
+    board: parseFreeQuoteBoardFilters(query),
+  };
+}
+
 export const quoteController = {
   listQuotes: asyncHandler(async (req: Request, res: Response) => {
     const scope = getScope(req);
@@ -79,25 +102,17 @@ export const quoteController = {
     const scope = getScope(req);
     const page = parseInt(req.query.page as string) || 0;
     const pageSize = parseInt(req.query.pageSize as string) || 12;
-    const scheduledOnly = (req.query.scheduledOnly as string) === "true";
-    const scheduleFilter = (req.query.scheduleFilter as string) || "none";
-    const rangeStart = (req.query.rangeStart as string) || "";
-    const rangeEnd = (req.query.rangeEnd as string) || "";
-    const search = (req.query.search as string) || "";
-    const unscheduledOnly = (req.query.unscheduledOnly as string) === "true";
-    const showOnPortal = (req.query.showOnPortal as string) === "true";
-    const portalStatusParam = req.query.portalStatus as string;
-    const portalStatus: PortalStatus =
-      portalStatusParam === "active" || portalStatusParam === "expired" ? portalStatusParam : "all";
-    // Comma-separated tag names, e.g. ?tags=Summer,Beach. Empty/absent ⇒ no tag filtering.
-    const tags = parseTagsParam(req.query.tags);
+    const q = parseFreeQuoteQuery(req.query);
 
-    const socialStatusParam = req.query.socialStatus as string | undefined;
-    const socialStatus = SOCIAL_STATUSES.find((st): st is SocialStatus => st === socialStatusParam);
-
-    const quotes = await newQuoteService.listFreeQuotesPaginated(page, pageSize, scheduledOnly, scheduleFilter, search, rangeStart, rangeEnd, scope, unscheduledOnly, showOnPortal, portalStatus, tags, socialStatus);
+    const quotes = await newQuoteService.listFreeQuotesPaginated(page, pageSize, q.scheduledOnly, q.scheduleFilter, q.search, q.rangeStart, q.rangeEnd, scope, q.unscheduledOnly, q.showOnPortal, q.portalStatus, q.tags, q.socialStatus, q.board);
 
     return successResponse(res, { quotes, page, pageSize, hasMore: quotes.length === pageSize }, "Free quotes retrieved successfully");
+  }),
+
+  // GET /quotes/free/board-facets - the Social posts board's status, holiday type and destination counts.
+  getFreeQuoteBoardFacets: asyncHandler(async (req: Request, res: Response) => {
+    const facets = await newQuoteService.getFreeQuoteBoardFacets(parseFreeQuoteQuery(req.query), getScope(req));
+    return successResponse(res, facets, "Free quote board facets retrieved successfully");
   }),
 
   // GET /quotes/free/status-counts - derived social-status counts, honouring search + tags.

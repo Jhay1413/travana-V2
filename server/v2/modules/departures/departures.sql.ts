@@ -44,8 +44,8 @@ export function finalBalanceDateExpr(): SQL<string> {
  * the final-balance date). The same rule as math.isDueOn plus the paid rule (toDepartureRow). Callers also join
  * booking_balance_state.
  */
-export function dueNowExpr(todayYmd: string): SQL<boolean> {
-  return sql<boolean>`(${owingExpr()} AND ${booking.travel_date} >= ${todayYmd}::date AND ${todayYmd}::date >= ${effectiveDueDateExpr()})`;
+export function dueNowExpr(todayYmd: string, owing: SQL<boolean> = owingExpr()): SQL<boolean> {
+  return sql<boolean>`(${owing} AND ${booking.travel_date} >= ${todayYmd}::date AND ${todayYmd}::date >= ${effectiveDueDateExpr()})`;
 }
 
 /** Case-insensitive "contains" over any of the fields (wildcards in the text are literal); no text = no condition. */

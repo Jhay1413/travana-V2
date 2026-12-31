@@ -333,3 +333,9 @@ export const checkRefParamsValidator = z.object({
 export const bookingIsellParamsValidator = z.object({
   params: z.object({ bookingId: z.string().uuid("bookingId must be a valid id") }),
 });
+
+/** "Update from iSell": only the check being applied; every figure comes from the stored check, never from the request. */
+export const isellOverrideValidator = z.object({
+  params: z.object({ bookingId: z.string().uuid("bookingId must be a valid id") }),
+  body: z.object({ checkId: z.string().uuid("checkId must be a valid id") }).strict(),
+});

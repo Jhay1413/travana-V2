@@ -9,6 +9,7 @@ import { INVITE_TTL_MS, newInviteCredentials, sendInviteEmail } from './invite-e
 import type { RequestActor } from '../../utils/request-actor';
 import { organizationSeatService } from '../organization/organization-seat.service';
 import { organizationAuditService, type OrgAuditAction } from '../organization/organization-audit.service';
+import { userOrgRolesService } from '../user-org-roles/user-org-roles.service';
 
 export { INVITE_TTL_MS };
 const ALLOWED_ROLES = ['branch_manager', 'agent', 'homeworker', 'referral_agent', 'social_media_manager'] as const;
@@ -25,10 +26,14 @@ export interface BranchInvitePayload {
   orgRole:  BranchInviteRole;
   firstName?: string;
   lastName?:  string;
+  /** Branch managers only: they also take the Agent role. Owner-only. */
+  alsoSells?: boolean;
 }
 
 export interface HomeworkerInvitePayload extends InviteHomeworkerInput {
   orgRole: 'homeworker';
+  /** Never allowed: refused below. */
+  alsoSells?: boolean;
 }
 
 export type SendInvitePayload = BranchInvitePayload | HomeworkerInvitePayload;
@@ -67,6 +72,20 @@ function assertManagerCanInvite(actor: ActorContext, payload: BranchInvitePayloa
   }
 }
 
+/** The extra Agent role is for branch manager invites only, and only the owner may give it. */
+function assertCanSetAlsoSells(actor: ActorContext, orgRole: AllowedRole) {
+  if (orgRole !== 'branch_manager') {
+    throw new AppError('Only a branch manager can also sell', 400);
+  }
+  if (actor.orgRole !== 'org_admin' && actor.orgRole !== 'platform_admin') {
+    throw new AppError('Only the owner can change roles', 403);
+  }
+}
+
+function roleChangeActor(actor: ActorContext) {
+  return actor.requestActor ?? { userId: actor.userId ?? '', ipAddress: null, userAgent: null };
+}
+
 function assertManagerCanActOnInvite(actor: ActorContext, invite: PendingInviteRow | { branchId?: string | null }) {
   if (!isBranchManager(actor)) return;
   if (!actor.branchId) {
@@ -100,12 +119,15 @@ export const inviteService = {
       if (isBranchManager(actor)) {
         throw new AppError('Only organisation admins can invite homeworkers', 403);
       }
-      const { orgRole: _role, ...input } = payload;
+      if (payload.alsoSells) assertCanSetAlsoSells(actor, payload.orgRole);
+      const { orgRole: _role, alsoSells: _alsoSells, ...input } = payload;
       // The homeworker service checks seats and writes the audit row itself.
       return homeworkerService.invite(input, actor, requestOrigin);
     }
 
     assertManagerCanInvite(actor, payload);
+    const alsoSells = payload.alsoSells === true;
+    if (alsoSells) assertCanSetAlsoSells(actor, payload.orgRole);
 
     const branch = await branchRepository.findById(payload.branchId, actor.orgId);
     if (!branch) throw new AppError('Branch not found', 404);
@@ -121,6 +143,8 @@ export const inviteService = {
       if (existing.orgRole !== payload.orgRole) {
         throw new AppError('This email already has a pending invite for a different role; revoke it first', 409);
       }
+      // A tick on a repeat invite adds the role if it is missing; leaving it off takes nothing away.
+      if (alsoSells) await userOrgRolesService.addRole(existing.id, actor.orgId, 'agent', roleChangeActor(actor));
       // Re-issue token for an existing pending invite (acts like resend)
       return this.resend(existing.id, actor, requestOrigin);
     }
@@ -163,10 +187,16 @@ export const inviteService = {
         orgRole: payload.orgRole,
         isActive: false,
       },
+      alsoSells ? ['agent'] : [],
     );
 
     await this.sendInviteEmail(email, orgName, token, requestOrigin);
-    await audit(actor, 'invite.send', created.id, { email, orgRole: payload.orgRole, branchId: payload.branchId });
+    await audit(actor, 'invite.send', created.id, {
+      email,
+      orgRole: payload.orgRole,
+      branchId: payload.branchId,
+      ...(alsoSells ? { alsoSells } : {}),
+    });
 
     return { userId: created.id, email, branchId: payload.branchId, expiresAt: expiry };
   },

@@ -7,6 +7,7 @@ import { conversationIntegrationService } from "../conversation-integration/conv
 import { buildContextForClient, normalisePhone } from "../sms/sms.service";
 import { usageService } from "../usage/usage.service";
 import { pickWhatsappChannel, resolveVariableValues, sendTemplate, templateRecipient, type VariableContext } from "../whatsapp-templates/whatsapp-delivery.service";
+import { relinkAfterPhoneSend } from "../whatsapp-templates/whatsapp-recipient.service";
 import { whatsappSettingsService } from "../whatsapp-templates/whatsapp-settings.service";
 import { autoMessagesGate } from "../auto-messages/auto-messages-gate.service";
 import { customerMessagingRepository, LogUnavailableError, type MessagingClient } from "./customer-messaging.repository";
@@ -15,7 +16,8 @@ import type { WhatsappTemplateVariable } from "@shared/schema";
 import type { DispatchInput, ScheduledPurpose, SkipReason } from "./customer-messaging.types";
 
 // The WhatsApp branch of automatic customer messages. Always the agency's approved template for the message
-// type, always to the customer's own phone on file (never a linked contact's other number), and never an SMS.
+// type, always to the customer's own phone on file (never a linked contact's other number), and never an SMS. A customer
+// linked to a contact with a different number is re-linked to the number just messaged.
 // Anything that cannot go is skipped with a reason; nothing falls back to another channel.
 
 /** `reservationId` is set once the send was reserved in the log (pending); the dispatcher then settles that row. */
@@ -211,7 +213,11 @@ async function sendWhatsappTemplate(input: CoreInput, scheduled: ScheduledTempla
         console.warn(`[customer-messaging] template "${templateName}" rejected: ${res.error_details ?? res.error ?? "unknown error"}`);
         return skip("send_failed", templateName, reservationId);
       }
-      void usageService.recordSendsevenSend({ orgId, source: AUTO_USAGE_SOURCE });
+      void usageService.recordSendsevenSend(
+        { orgId, source: AUTO_USAGE_SOURCE },
+        { type: purpose, channelId: channel.id, channelType: "whatsapp", dedupeKey: `reservation:${reservationId}` },
+      );
+      await relinkAfterPhoneSend({ orgId, clientId, profilePhone: phone, conversationId: res.conversation_id, userId: input.actorId ?? null });
       return { status: "sent", templateName, providerMessageId: res.message_id ?? res.external_id ?? null, ...(reservationId ? { reservationId } : {}) };
     } catch (err) {
       console.warn(`[customer-messaging] WhatsApp send failed for org ${orgId}:`, err instanceof AppError ? err.message : err);

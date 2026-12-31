@@ -5,20 +5,26 @@ import {
   startOfMonthUtc,
   type ChargeFilters,
 } from './platform-admin-credits.repository';
+import { usageAllowanceService } from '../usage/usage-allowance.service';
 import { platformAdminAuditRepository } from './platform-admin-audit.repository';
 import type { AdminActor } from './platform-admin.service';
 import type { SmsCreditUsage, SmsCreditCharge } from '@shared/schema';
 
 export interface CreditSummary {
   enabled:           boolean;
-  monthlyLimit:      number;
+  /** The effective allowance before granted credits. */
+  monthlyLimit:      number | null;
+  /** The agency's own figure; null = follows the plan. */
+  limitOverride:     number | null;
+  /** The plan's text figure; null when the plan sets none. */
+  planLimit:         number | null;
   overagePriceCents: number;
   currentPeriod: {
     periodStart:    string;        // ISO date
     creditsUsed:    number;
     creditsGranted: number;
-    allowance:      number;
-    remaining:      number;
+    allowance:      number | null;
+    remaining:      number | null;
     overageCredits: number;
   };
   pendingChargesCents: number;
@@ -59,26 +65,30 @@ export const platformAdminCreditsService = {
 
     const creditsUsed    = usage?.creditsUsed    ?? 0;
     const creditsGranted = usage?.creditsGranted ?? 0;
-    const allowance      = cfg.monthlySmsCreditLimit + creditsGranted;
+    const limit          = await usageAllowanceService.getTextAllowance(orgId);
+    // null = unlimited: no allowance, nothing remaining to count down and never over.
+    const allowance      = limit.allowance === null ? null : limit.allowance + creditsGranted;
 
     return {
       enabled:           cfg.smsCreditsEnabled,
-      monthlyLimit:      cfg.monthlySmsCreditLimit,
+      monthlyLimit:      limit.allowance,
+      limitOverride:     limit.override,
+      planLimit:         limit.planAllowance,
       overagePriceCents: cfg.smsOveragePriceCents,
       currentPeriod: {
         periodStart,
         creditsUsed,
         creditsGranted,
         allowance,
-        remaining:      Math.max(0, allowance - creditsUsed),
-        overageCredits: Math.max(0, creditsUsed - allowance),
+        remaining:      allowance === null ? null : Math.max(0, allowance - creditsUsed),
+        overageCredits: allowance === null ? 0 : Math.max(0, creditsUsed - allowance),
       },
       pendingChargesCents: pending,
     };
   },
 
-  async updateLimit(orgId: string, limit: number, enabled: boolean | undefined, actor: AdminActor): Promise<void> {
-    if (!Number.isInteger(limit) || limit < 0) throw new AppError('Limit must be a non-negative integer', 400);
+  async updateLimit(orgId: string, limit: number | null, enabled: boolean | undefined, actor: AdminActor): Promise<void> {
+    if (limit !== null && (!Number.isInteger(limit) || limit < 0)) throw new AppError('Limit must be a non-negative integer', 400);
     const cfg = await platformAdminCreditsRepository.findOrgCreditConfig(orgId);
     if (!cfg) throw new AppError('Organization not found', 404);
     await platformAdminCreditsRepository.setMonthlyLimit(orgId, limit, enabled);

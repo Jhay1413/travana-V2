@@ -1,11 +1,9 @@
 import { Link } from "wouter";
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
+import { CARD_BUTTON as BUTTON, FOCUS } from "@/components/shared/post-board/classes";
 import { addDisabledReason, addedOpenLink } from "../lib/add-result";
 import type { FeedCardPost } from "./community-post-card";
-
-const BUTTON = "flex min-h-[38px] flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-[10px] px-3 text-[12px] font-bold";
-const FOCUS = "focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-[#F59E0B]";
 
 export interface StaffCardActionProps {
   post: FeedCardPost;

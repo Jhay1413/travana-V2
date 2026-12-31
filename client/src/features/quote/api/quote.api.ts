@@ -1,3 +1,5 @@
+import { joinListParam } from "@shared/community/community-list-param";
+import { SOCIAL_BOARD_PARAMS, type SocialBoardFacets } from "@shared/social/social-board.contract";
 import axiosClient from "@/api/client/axios-client";
 import { QUOTE_ENDPOINTS } from "@/api/endpoints";
 import type { Quote, CreateQuoteData, QuoteFilters, PortalStatus, EnrichedQuote } from "@/features/quote/types";
@@ -20,6 +22,32 @@ export interface FreeQuoteStatusCounts {
   posted: number;
 }
 
+/** Type, destination and featured filters of the Social posts board. */
+export interface BoardListFilters {
+  types?: string[];
+  dests?: string[];
+  featured?: boolean;
+}
+
+/** The board facets take the free-quote list's filters. */
+export interface BoardFacetParams extends BoardListFilters {
+  search?: string;
+  tags?: string[];
+  socialStatus?: SocialStatusFilter;
+  /** True only for a date filter; the schedule params are sent with it. */
+  scheduledOnly?: boolean;
+  scheduleFilter?: string;
+  rangeStart?: string;
+  rangeEnd?: string;
+  showOnPortal?: boolean;
+}
+
+function setBoardFilters(params: URLSearchParams, { types, dests, featured }: BoardListFilters): void {
+  if (types?.length) params.set(SOCIAL_BOARD_PARAMS.types, joinListParam(types));
+  if (dests?.length) params.set(SOCIAL_BOARD_PARAMS.dests, joinListParam(dests));
+  if (featured) params.set(SOCIAL_BOARD_PARAMS.featured, "true");
+}
+
 export const quoteApi = {
   getAll: async (filters?: QuoteFilters): Promise<Quote[]> => {
     const params = new URLSearchParams();
@@ -30,7 +58,7 @@ export const quoteApi = {
     return data;
   },
 
-  getFreeQuotes: async (page: number = 0, pageSize: number = 12, scheduledOnly = false, scheduleFilter = "none", search = "", rangeStart = "", rangeEnd = "", unscheduledOnly = false, showOnPortal = false, portalStatus: PortalStatus = "all", tags: string[] = [], socialStatus?: SocialStatusFilter): Promise<FreeQuotesResponse> => {
+  getFreeQuotes: async (page: number = 0, pageSize: number = 12, scheduledOnly = false, scheduleFilter = "none", search = "", rangeStart = "", rangeEnd = "", unscheduledOnly = false, showOnPortal = false, portalStatus: PortalStatus = "all", tags: string[] = [], socialStatus?: SocialStatusFilter, boardFilters: BoardListFilters = {}): Promise<FreeQuotesResponse> => {
     const params = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
     if (scheduledOnly) params.set("scheduledOnly", "true");
     if (scheduledOnly && scheduleFilter !== "none") params.set("scheduleFilter", scheduleFilter);
@@ -42,6 +70,7 @@ export const quoteApi = {
     if (search) params.set("search", search);
     if (tags.length > 0) params.set("tags", tags.join(","));
     if (socialStatus) params.set("socialStatus", socialStatus);
+    setBoardFilters(params, boardFilters);
     const { data } = await axiosClient.get<FreeQuotesResponse>(`/api/v2/quotes/free?${params}`);
     return data;
   },
@@ -51,6 +80,23 @@ export const quoteApi = {
     if (search) params.set("search", search);
     if (tags.length > 0) params.set("tags", tags.join(","));
     const { data } = await axiosClient.get<FreeQuoteStatusCounts>(`/api/v2/quotes/free/status-counts?${params}`);
+    return data;
+  },
+
+  getFreeQuoteBoardFacets: async (filters: BoardFacetParams): Promise<SocialBoardFacets> => {
+    const params = new URLSearchParams();
+    if (filters.search) params.set("search", filters.search);
+    if (filters.tags?.length) params.set("tags", filters.tags.join(","));
+    if (filters.socialStatus) params.set("socialStatus", filters.socialStatus);
+    if (filters.scheduledOnly) {
+      params.set("scheduledOnly", "true");
+      if (filters.scheduleFilter && filters.scheduleFilter !== "none") params.set("scheduleFilter", filters.scheduleFilter);
+      if (filters.rangeStart) params.set("rangeStart", filters.rangeStart);
+      if (filters.rangeEnd) params.set("rangeEnd", filters.rangeEnd);
+    }
+    if (filters.showOnPortal) params.set("showOnPortal", "true");
+    setBoardFilters(params, filters);
+    const { data } = await axiosClient.get<SocialBoardFacets>(`${QUOTE_ENDPOINTS.freeBoardFacets}?${params}`);
     return data;
   },
 

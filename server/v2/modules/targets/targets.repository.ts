@@ -14,7 +14,7 @@ import {
   booking_upsell,
   transaction,
 } from "@shared/schema";
-import { eq, and, inArray, sql, gte, gt, type AnyColumn } from "drizzle-orm";
+import { eq, and, or, inArray, isNotNull, sql, gte, gt, type AnyColumn } from "drizzle-orm";
 import type {
   AgentInfo,
   BranchRecord,
@@ -40,6 +40,16 @@ import { ukStartOfYear, ukStartOfNextYear } from "../../utils/london-dates";
 import { liveBookingConds } from "../../utils/live-booking";
 import { pickSellers } from "./targets.math";
 import { userOrgRolesRepository } from "../user-org-roles/user-org-roles.repository";
+
+/**
+ * An admin sets targets for current members and for people invited who haven't accepted yet (their membership stays
+ * inactive until they do). A removed or suspended member is inactive with no invite token, so is neither.
+ * Both need `user` joined to `branch_members`. The token itself is never selected.
+ */
+const activeOrInvited = () => or(eq(branchMembers.isActive, true), isNotNull(user.inviteToken));
+const pendingInvite = () => sql<boolean>`(${user.inviteToken} IS NOT NULL AND ${branchMembers.isActive} = false)`;
+/** "First Last", or the email when both are blank (an invite can be sent with no name). */
+const memberName = () => sql<string>`COALESCE(NULLIF(TRIM(CONCAT_WS(' ', ${user.firstName}, ${user.lastName})), ''), ${user.email})`;
 
 export async function getAllShopTargets(branchId: string) {
   return await db
@@ -97,10 +107,11 @@ export async function userBelongsToBranch(userId: string, branchId: string): Pro
   const [row] = await db
     .select({ id: branchMembers.id })
     .from(branchMembers)
+    .innerJoin(user, eq(user.id, branchMembers.userId))
     .where(and(
       eq(branchMembers.userId, userId),
       eq(branchMembers.branchId, branchId),
-      eq(branchMembers.isActive, true),
+      activeOrInvited(),
     ))
     .limit(1);
   return !!row;
@@ -135,9 +146,10 @@ export async function getActiveBranchMemberIds(branchId: string, userIds: string
   const rows = await db
     .select({ userId: branchMembers.userId })
     .from(branchMembers)
+    .innerJoin(user, eq(user.id, branchMembers.userId))
     .where(and(
       eq(branchMembers.branchId, branchId),
-      eq(branchMembers.isActive, true),
+      activeOrInvited(),
       inArray(branchMembers.userId, userIds),
     ));
   return new Set(rows.map(r => r.userId));
@@ -264,8 +276,9 @@ export async function listMembers(orgId: string, branchIds: string[], userId?: s
     .select({
       branchId: branchMembers.branchId,
       userId: user.id,
-      name: sql<string>`${user.firstName} || ' ' || ${user.lastName}`,
+      name: memberName(),
       isActive: branchMembers.isActive,
+      pending: pendingInvite(),
     })
     .from(branchMembers)
     .innerJoin(user, eq(user.id, branchMembers.userId))
@@ -274,13 +287,13 @@ export async function listMembers(orgId: string, branchIds: string[], userId?: s
   const socialOnly = new Set(await userOrgRolesRepository.findSocialOnlyUserIds({ orgId }));
   return rows
     .filter((r) => !socialOnly.has(r.userId))
-    .map((r) => ({ branchId: r.branchId, userId: r.userId, name: r.name, isActive: r.isActive !== false }));
+    .map((r) => ({ branchId: r.branchId, userId: r.userId, name: r.name, isActive: r.isActive !== false, ...(r.pending ? { pending: true as const } : {}) }));
 }
 
 /**
- * The people who sell in each shop: ACTIVE members whose membership role or org role is "agent". That covers a
+ * The people who sell in each shop: ACTIVE members and pending invites whose membership role or org role is "agent". That covers a
  * manager or owner who also sells; someone who only holds branch_manager / org_admin / social_media_manager /
- * referral roles, a removed or suspended member (not active) and a pending invite (not a member yet) are out.
+ * referral roles and a removed or suspended member (not active, no invite) are out.
  * A person in two shops is a seller in each.
  */
 export async function listSellers(orgId: string, branchIds: string[], exec: TargetsExecutor = db): Promise<SellerRecord[]> {
@@ -289,12 +302,13 @@ export async function listSellers(orgId: string, branchIds: string[], exec: Targ
     .select({
       branchId: branchMembers.branchId,
       userId: user.id,
-      name: sql<string>`${user.firstName} || ' ' || ${user.lastName}`,
+      name: memberName(),
       orgRole: branchMembers.orgRole,
+      pending: pendingInvite(),
     })
     .from(branchMembers)
     .innerJoin(user, eq(user.id, branchMembers.userId))
-    .where(and(eq(branchMembers.orgId, orgId), inArray(branchMembers.branchId, branchIds), eq(branchMembers.isActive, true)));
+    .where(and(eq(branchMembers.orgId, orgId), inArray(branchMembers.branchId, branchIds), activeOrInvited()));
   if (members.length === 0) return [];
   const userIds = Array.from(new Set(members.map((m) => m.userId)));
   const extra = await exec

@@ -1,6 +1,7 @@
 // Public surface of the customer-portal feature: import it from here, not from deep paths.
 export { PortalThemeProvider, PortalThemeScope, usePortalTheme, usePortalBrandingValue, usePortalOverlayContainer } from "./theme/PortalThemeProvider";
-export { loadPortalFonts } from "./theme/portal-fonts";
+export { loadHeadingFont, loadPortalFonts } from "./theme/portal-fonts";
+export { whatsappHref } from "./lib/whatsapp";
 
 export { PORTAL_ENDPOINTS } from "./api/portal-endpoints";
 export { NEUTRAL_BRANDING, displayName, parseBranding, resolvePortalSlug } from "./api/portal-branding";
@@ -13,6 +14,8 @@ export { usePortalFaceId, findThisDevice, FACE_ID_REAUTH_MESSAGE } from "./api/u
 export { signOutPortal } from "./api/portal-session";
 
 export { PORTAL_TABS, portalTabs, activeTabForPath, menuKeyForPath, portalRedirectTarget, portalNextTarget, portalLoginTarget, withoutParams, interestsRedirectTarget } from "./portal-nav";
+export { shouldForceInterests } from "./lib/interests";
+export { useOfferInterests } from "./api/use-offer-interests";
 export type { PortalTab, PortalTabKey } from "./portal-nav";
 
 export { AgencyMark, ShareIcon, Eyebrow, FactList, PortalButton, PortalHero, PortalSection, SplitHeading, portalButtonClass } from "./components/brand";

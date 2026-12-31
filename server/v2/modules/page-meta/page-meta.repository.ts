@@ -20,6 +20,7 @@ export const pageMetaRepository = {
         dateExpiry: quote.date_expiry,
         agencyName: organization.name,
         agencyLogoUrl: organization.logoUrl,
+        agencyBrandColor: organization.brandColor,
         agencySettings: organization.settings,
       })
       .from(quote)

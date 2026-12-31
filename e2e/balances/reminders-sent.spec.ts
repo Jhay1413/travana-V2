@@ -28,6 +28,12 @@ test.afterAll(async () => {
   await disconnectAll();
 });
 
+/** The fake SendSeven contact behind each linked client carries that client's own number, so sends use the link. */
+async function linkedNumbers(...clientIds: string[]): Promise<void> {
+  const rows = await queryRows<{ id: string; phone: string }>(`select id, "phoneNumber" as phone from client_table where id = any($1)`, [clientIds]);
+  await fakeProviders.configure({ contactPhones: Object.fromEntries(rows.map((r) => [`${FAKE_OPEN_WINDOW_CONTACT_PREFIX}${r.id.slice(0, 8)}`, r.phone])) });
+}
+
 async function connected(page: Page): Promise<{ w: WorkWorld; b: SeededBalance }> {
   const w = await workWorld(page);
   await connectFakeWhatsapp(w.agency.orgId);
@@ -39,6 +45,7 @@ async function connected(page: Page): Promise<{ w: WorkWorld; b: SeededBalance }
     `${FAKE_OPEN_WINDOW_CONTACT_PREFIX}${b.clientId.slice(0, 8)}`,
     b.clientId,
   ]);
+  await linkedNumbers(b.clientId);
   await signIn(page, w.admin.email);
   return { w, b };
 }
@@ -109,6 +116,7 @@ test.describe("reminders through the fake WhatsApp", () => {
       `${FAKE_OPEN_WINDOW_CONTACT_PREFIX}${second.clientId.slice(0, 8)}`,
       second.clientId,
     ]);
+    await linkedNumbers(b.clientId, second.clientId);
     await signIn(page, w.admin.email);
     const s = await summary(page.request);
     expect(s.bulkEligibleCount).toBe(2);

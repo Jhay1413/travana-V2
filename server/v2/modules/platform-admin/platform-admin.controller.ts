@@ -171,7 +171,7 @@ export const platformAdminController = {
   updateCreditLimit: asyncHandler(async (req: Request, res: Response) => {
     const actor = buildActor(req);
     const orgId = getStrParam(req, 'id');
-    const { limit, enabled } = req.body as { limit: number; enabled?: boolean };
+    const { limit, enabled } = req.body as { limit: number | null; enabled?: boolean };
     await platformAdminCreditsService.updateLimit(orgId, limit, enabled, actor);
     successResponse(res, null, 'Credit limit updated');
   }),
@@ -237,6 +237,16 @@ export const platformAdminController = {
     const patch = req.body as UsageLimitsPatch;
     const data = await platformAdminUsageService.updateUsageLimits(orgId, patch, actor);
     successResponse(res, data, 'Usage limits updated');
+  }),
+
+  getUnlimited: asyncHandler(async (req: Request, res: Response) => {
+    successResponse(res, await platformAdminUsageService.getUnlimited(getStrParam(req, 'id')));
+  }),
+
+  updateUnlimited: asyncHandler(async (req: Request, res: Response) => {
+    const patch = req.body as { isellChecks?: boolean; whatsapp?: boolean; sms?: boolean };
+    const data = await platformAdminUsageService.updateUnlimited(getStrParam(req, 'id'), patch, buildActor(req));
+    successResponse(res, data, 'Limits updated');
   }),
 
   getSocialAccounts: asyncHandler(async (req: Request, res: Response) => {

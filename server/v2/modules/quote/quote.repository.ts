@@ -28,10 +28,20 @@ import { communitySourceWarningSql, type CommunitySourceWarning } from "../../ut
 import { lostAtPatch } from "../../utils/lost-at";
 import { buildTransactionScopeConds, buildTransactionRecordScopeConds, buildTransactionWriteScopeConds, type ScopeOrTrusted } from "../../utils/scope-conditions";
 import type { QuoteEmbeddingDetails } from "./quote-embedding";
+import { COMMUNITY_REGION_KEYS, type CommunityRegion } from "@shared/community/community-region";
+import {
+  boardDestinationExpr,
+  boardDestinationKeyExpr,
+  boardDestsCond,
+  boardTypeCond,
+  boardTypesCond,
+  groupCountryIdsByRegion,
+  type CountryIdsByRegion,
+} from "./quote-board.sql";
 import { portalDealActiveWhere } from "../portal/portal.repository";
 import { fetchServiceCommissionMaps } from "../transaction/service-commission.repository";
 import { fetchExtrasTotalMaps } from "../transaction/extras-total.repository";
-import { PORTAL_ACTIVE_WINDOW_DAYS, type QuoteChildKind, type PortalStatus, type SocialStatus, type SocialStatusCounts } from "./quote.types";
+import { PORTAL_ACTIVE_WINDOW_DAYS, type QuoteChildKind, type PortalStatus, type SocialStatus, type SocialStatusCounts, type FreeQuoteBoardCounts, type FreeQuoteBoardFilters, type FreeQuoteBoardQuery } from "./quote.types";
 
 function toDateOrNull(value: unknown): Date | null {
   if (value == null) return null;
@@ -102,6 +112,77 @@ function buildFreeQuoteTagCondition(tagNames: string[]): SQL | undefined {
       .where(and(eq(quoteTags.quoteId, quote.id), inArray(tags.name, tagNames)))
   );
 }
+
+interface FreeQuoteListFilters {
+  search: string;
+  tags: string[];
+  scope: ScopeOrTrusted;
+  unscheduledOnly?: boolean;
+  showOnPortal?: boolean;
+  portalStatus?: PortalStatus;
+  featured?: boolean;
+}
+
+// THE conditions of the free-quote list, apart from social status, holiday type, destination and the scheduled date range
+// (each a facet dimension or a join). Shared by the list, the status counts and the board facets so they never disagree.
+// Callers must join `transaction`.
+function buildFreeQuoteListConditions(f: FreeQuoteListFilters): SQL[] {
+  const searchCondition = buildFreeQuoteSearchCondition(f.search);
+  // Tag filter: OR semantics - a quote matches if it carries ANY of the requested tag names. EXISTS (rather than a join)
+  // so it never multiplies rows and corrupts the pagination/count.
+  const tagCondition = buildFreeQuoteTagCondition(f.tags);
+  return [
+    eq(quote.isFreeQuote, true),
+    eq(quote.is_active, true),
+    notTestDealCond(),
+    eq(quote.not_for_social, false),
+    ...buildTransactionScopeConds(f.scope),
+    ...(searchCondition ? [searchCondition] : []),
+    ...(f.unscheduledOnly
+      ? [sql`NOT EXISTS (SELECT 1 FROM ${travel_deal} WHERE ${travel_deal.quote_id} = ${quote.id} AND ${travel_deal.onlySocialsId} IS NOT NULL)`]
+      : []),
+    ...(f.showOnPortal ? [eq(quote.show_on_portal, true)] : []),
+    // Portal age bucket. A post is "active" for PORTAL_ACTIVE_WINDOW_DAYS from
+    // portal_added_at (stamped by setPortalVisibility) and "expired" after that.
+    // An unstamped row counts as expired — it can't be inside the window, which
+    // matches how the portal's own recency query treats a NULL portal_added_at.
+    // Only meaningful alongside showOnPortal, so it's ignored otherwise.
+    // Parenthesised explicitly: drizzle's and() concatenates raw sql`` fragments
+    // without wrapping them, so a bare OR here would bind looser than the AND.
+    ...(f.showOnPortal && f.portalStatus === "active"
+      ? [sql`(${quote.portal_added_at} IS NOT NULL AND ${quote.portal_added_at} >= now() - make_interval(days => ${PORTAL_ACTIVE_WINDOW_DAYS}))`]
+      : []),
+    ...(f.showOnPortal && f.portalStatus === "expired"
+      ? [sql`(${quote.portal_added_at} IS NULL OR ${quote.portal_added_at} < now() - make_interval(days => ${PORTAL_ACTIVE_WINDOW_DAYS}))`]
+      : []),
+    ...(f.featured ? [eq(quote.is_featured, true)] : []),
+    ...(tagCondition ? [tagCondition] : []),
+  ];
+}
+
+/** The date range of the scheduled view: client-supplied UTC bounds, else the server-computed range. */
+function resolveScheduleRange(scheduleFilter: string, rangeStart: string, rangeEnd: string): { start: Date; end: Date } | null {
+  const clientRange = rangeStart && rangeEnd ? { start: new Date(rangeStart), end: new Date(rangeEnd) } : null;
+  return clientRange ?? getScheduleDateRange(scheduleFilter);
+}
+
+/** The deal a quote needs in the scheduled view (correlated on the outer quote). */
+function scheduledDealConds(range: { start: Date; end: Date } | null): SQL[] {
+  return [
+    eq(travel_deal.quote_id, quote.id),
+    isNotNull(travel_deal.onlySocialsId),
+    ...(range ? [gte(travel_deal.postSchedule, range.start), lte(travel_deal.postSchedule, range.end)] : []),
+  ];
+}
+
+/** The (small) country table grouped by the board's regions. */
+async function loadCountryIdsByRegion(): Promise<CountryIdsByRegion> {
+  const rows = await db.select({ id: country.id, name: country.country_name }).from(country);
+  return groupCountryIdsByRegion(rows);
+}
+
+/** Cruises and Lodges need no country lookup; every other tile does. */
+const needsCountries = (types: readonly CommunityRegion[]): boolean => types.some((t) => t !== "cruise" && t !== "lodge");
 
 const QUOTE_CHILD_TABLES = {
   flight: quote_flights,
@@ -537,17 +618,7 @@ export const newQuoteRepository = {
   // One-query status counts over the same base set the free list uses (minus the
   // scheduling/portal params). Honours `search` and `tags` so counts match the visible filter.
   async countFreeQuotesBySocialStatus(search: string = "", tagNames: string[] = [], scope: ScopeOrTrusted): Promise<SocialStatusCounts> {
-    const conds: SQL[] = [
-      eq(quote.isFreeQuote, true),
-      eq(quote.is_active, true),
-      notTestDealCond(),
-      eq(quote.not_for_social, false),
-      ...buildTransactionScopeConds(scope),
-    ];
-    const searchCondition = buildFreeQuoteSearchCondition(search);
-    if (searchCondition) conds.push(searchCondition);
-    const tagCondition = buildFreeQuoteTagCondition(tagNames);
-    if (tagCondition) conds.push(tagCondition);
+    const conds = buildFreeQuoteListConditions({ search, tags: tagNames, scope });
 
     const [row] = await db
       .select({
@@ -569,73 +640,34 @@ export const newQuoteRepository = {
     };
   },
 
-  async findFreeQuotesPaginated(page: number = 0, pageSize: number = 12, scheduledOnly = false, scheduleFilter = "none", search = "", rangeStart = "", rangeEnd = "", scope: ScopeOrTrusted, unscheduledOnly = false, showOnPortal = false, portalStatus: PortalStatus = "all", tagNames: string[] = [], socialStatus?: SocialStatus): Promise<FreeQuoteCardRow[]> {
-    const scopeConds = buildTransactionScopeConds(scope);
+  async findFreeQuotesPaginated(page: number = 0, pageSize: number = 12, scheduledOnly = false, scheduleFilter = "none", search = "", rangeStart = "", rangeEnd = "", scope: ScopeOrTrusted, unscheduledOnly = false, showOnPortal = false, portalStatus: PortalStatus = "all", tagNames: string[] = [], socialStatus?: SocialStatus, board?: FreeQuoteBoardFilters): Promise<FreeQuoteCardRow[]> {
     const offset = page * pageSize;
-
-    // Resolve the date range: prefer client-supplied UTC bounds, fall back to server-computed range
-    const clientRange = rangeStart && rangeEnd
-      ? { start: new Date(rangeStart), end: new Date(rangeEnd) }
-      : null;
-    const resolvedRange = clientRange ?? getScheduleDateRange(scheduleFilter);
+    const resolvedRange = resolveScheduleRange(scheduleFilter, rangeStart, rangeEnd);
 
     // Step 1: Get paginated quote IDs using a single query.
     // For scheduledOnly, INNER JOIN travel_deal so the pagination OFFSET is always
     // applied over exactly the filtered set — avoids the pre-filter + inArray drift bug.
-    const searchCondition = buildFreeQuoteSearchCondition(search);
+    const types = board?.types ?? [];
+    const countries: CountryIdsByRegion = needsCountries(types) ? await loadCountryIdsByRegion() : new Map();
+    const typesCondition = boardTypesCond(types, countries);
+    const destsCondition = boardDestsCond(board?.dests ?? []);
 
-    const tagCondition = buildFreeQuoteTagCondition(tagNames);
-
-    const baseWhereConditions: any[] = [
-      eq(quote.isFreeQuote, true),
-      eq(quote.is_active, true),
-      notTestDealCond(),
-      eq(quote.not_for_social, false),
-      ...scopeConds,
-      ...(searchCondition ? [searchCondition] : []),
-      ...(unscheduledOnly
-        ? [sql`NOT EXISTS (SELECT 1 FROM ${travel_deal} WHERE ${travel_deal.quote_id} = ${quote.id} AND ${travel_deal.onlySocialsId} IS NOT NULL)`]
-        : []),
-      ...(showOnPortal ? [eq(quote.show_on_portal, true)] : []),
-      // Portal age bucket. A post is "active" for PORTAL_ACTIVE_WINDOW_DAYS from
-      // portal_added_at (stamped by setPortalVisibility) and "expired" after that.
-      // An unstamped row counts as expired — it can't be inside the window, which
-      // matches how the portal's own recency query treats a NULL portal_added_at.
-      // Only meaningful alongside showOnPortal, so it's ignored otherwise.
-      // Parenthesised explicitly: drizzle's and() concatenates raw sql`` fragments
-      // without wrapping them, so a bare OR here would bind looser than the AND.
-      ...(showOnPortal && portalStatus === "active"
-        ? [sql`(${quote.portal_added_at} IS NOT NULL AND ${quote.portal_added_at} >= now() - make_interval(days => ${PORTAL_ACTIVE_WINDOW_DAYS}))`]
-        : []),
-      ...(showOnPortal && portalStatus === "expired"
-        ? [sql`(${quote.portal_added_at} IS NULL OR ${quote.portal_added_at} < now() - make_interval(days => ${PORTAL_ACTIVE_WINDOW_DAYS}))`]
-        : []),
-      // Tag filter: OR semantics — a quote matches if it carries ANY of the
-      // requested tag names. EXISTS (rather than a join) so this composes with
-      // the other conditions above without multiplying rows and corrupting the
-      // pagination/count. Applied here (the id-selection phase), NOT in the
-      // hydration select below, so it actually restricts which quotes are paged.
-      ...(tagCondition ? [tagCondition] : []),
+    // Applied here (the id-selection phase), NOT in the hydration select below, so they restrict which quotes are paged.
+    const baseWhereConditions: SQL[] = [
+      ...buildFreeQuoteListConditions({ search, tags: tagNames, scope, unscheduledOnly, showOnPortal, portalStatus, featured: board?.featured }),
       ...(socialStatus ? [buildSocialStatusCondition(socialStatus)] : []),
+      ...(typesCondition ? [typesCondition] : []),
+      ...(destsCondition ? [destsCondition] : []),
     ];
 
     let ids: string[];
 
     if (scheduledOnly) {
-      const dealJoinConditions: any[] = [
-        eq(travel_deal.quote_id, quote.id),
-        isNotNull(travel_deal.onlySocialsId),
-        ...(resolvedRange ? [
-          gte(travel_deal.postSchedule, resolvedRange.start),
-          lte(travel_deal.postSchedule, resolvedRange.end),
-        ] : []),
-      ];
-
       const pagedRows = await db
         .selectDistinct({ id: quote.id, date_created: quote.date_created })
         .from(quote)
         .innerJoin(transaction, eq(quote.transaction_id, transaction.id))
-        .innerJoin(travel_deal, and(...dealJoinConditions))
+        .innerJoin(travel_deal, and(...scheduledDealConds(resolvedRange)))
         .where(and(...baseWhereConditions))
         .orderBy(desc(quote.date_created))
         .limit(pageSize)
@@ -656,6 +688,65 @@ export const newQuoteRepository = {
     }
 
     return newQuoteRepository.hydrateFreeQuoteCards(ids, scheduledOnly, resolvedRange);
+  },
+
+  /**
+   * The board's facet counts. Each dimension (status, holiday type, destination) counts with every OTHER active filter
+   * applied, not its own; `total` applies them all. Three queries: the countries, one aggregate, one grouped destinations.
+   */
+  async countFreeQuoteBoardFacets(query: FreeQuoteBoardQuery, scope: ScopeOrTrusted): Promise<FreeQuoteBoardCounts> {
+    const { board, socialStatus } = query;
+    const countries = await loadCountryIdsByRegion();
+    const range = resolveScheduleRange(query.scheduleFilter, query.rangeStart, query.rangeEnd);
+    const common: SQL[] = [
+      ...buildFreeQuoteListConditions({ ...query, scope, featured: board.featured }),
+      ...(query.scheduledOnly ? [sql`EXISTS (SELECT 1 FROM ${travel_deal} WHERE ${and(...scheduledDealConds(range))})`] : []),
+    ];
+    const statusCond = socialStatus ? buildSocialStatusCondition(socialStatus) : undefined;
+    const typesCond = boardTypesCond(board.types, countries);
+    const destsCond = boardDestsCond(board.dests);
+
+    const countWhere = (...parts: (SQL | undefined)[]) => sql<number>`(count(*) FILTER (WHERE ${and(...parts) ?? sql`true`}))::int`;
+    const statusCount = (status: SocialStatus) => countWhere(typesCond, destsCond, buildSocialStatusCondition(status));
+    const typeKeys: CommunityRegion[] = [...COMMUNITY_REGION_KEYS, "other"];
+    const typeColumns = Object.fromEntries(
+      typeKeys.map((key) => [`type_${key}`, countWhere(statusCond, destsCond, boardTypeCond(key, countries))]),
+    ) as Record<`type_${CommunityRegion}`, SQL<number>>;
+
+    const [[row], destRows] = await Promise.all([
+      db
+        .select({
+          total: countWhere(statusCond, typesCond, destsCond),
+          all: countWhere(typesCond, destsCond),
+          not_generated: statusCount("not_generated"),
+          draft: statusCount("draft"),
+          scheduled: statusCount("scheduled"),
+          posted: statusCount("posted"),
+          ...typeColumns,
+        })
+        .from(quote)
+        .innerJoin(transaction, eq(quote.transaction_id, transaction.id))
+        .where(and(...common)),
+      db
+        .select({ value: sql<string>`min(${boardDestinationExpr})`, n: sql<number>`count(*)::int` })
+        .from(quote)
+        .innerJoin(transaction, eq(quote.transaction_id, transaction.id))
+        .where(and(...common, statusCond, typesCond, sql`${boardDestinationKeyExpr} <> ''`))
+        .groupBy(boardDestinationKeyExpr),
+    ]);
+
+    return {
+      total: Number(row?.total ?? 0),
+      statuses: {
+        all: Number(row?.all ?? 0),
+        not_generated: Number(row?.not_generated ?? 0),
+        draft: Number(row?.draft ?? 0),
+        scheduled: Number(row?.scheduled ?? 0),
+        posted: Number(row?.posted ?? 0),
+      },
+      types: Object.fromEntries(typeKeys.map((key) => [key, Number(row?.[`type_${key}`] ?? 0)])) as Record<CommunityRegion, number>,
+      dests: destRows.map((r) => ({ value: r.value, count: Number(r.n) })),
+    };
   },
 
   /**

@@ -8,10 +8,23 @@ const branchInviteBody = z.object({
   orgRole:  z.enum(['branch_manager', 'agent', 'referral_agent', 'social_media_manager']),
   firstName: z.string().trim().max(60).optional(),
   lastName:  z.string().trim().max(60).optional(),
+  // A manager who sells too: takes the Agent role on top. Branch managers only.
+  alsoSells: z.boolean().optional(),
+});
+
+export const ALSO_SELLS_MANAGER_ONLY = 'Only a branch manager can also sell';
+
+// Kept on the homeworker branch so a tick is refused rather than silently stripped.
+const homeworkerBody = homeworkerRoleInviteBody.extend({
+  alsoSells: z.literal(false, { errorMap: () => ({ message: ALSO_SELLS_MANAGER_ONLY }) }).optional(),
 });
 
 export const sendInviteSchema = z.object({
-  body: z.discriminatedUnion('orgRole', [homeworkerRoleInviteBody, branchInviteBody]),
+  body: z.discriminatedUnion('orgRole', [homeworkerBody, branchInviteBody]).superRefine((body, ctx) => {
+    if (body.alsoSells && body.orgRole !== 'branch_manager') {
+      ctx.addIssue({ code: 'custom', path: ['alsoSells'], message: ALSO_SELLS_MANAGER_ONLY });
+    }
+  }),
 });
 
 export const inviteUserIdParams = z.object({

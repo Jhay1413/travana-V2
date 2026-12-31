@@ -2,13 +2,14 @@ import { and, eq, inArray, isNull, sql, type SQL } from "drizzle-orm";
 import { db } from "../../config/database";
 import { booking, bookingBalanceState, bookingDepartureChecks, clientTable, org_tour_operator, tour_operator, transaction } from "@shared/schema";
 import { liveBookingConds } from "../../utils/live-booking";
-import { effectiveDueDateExpr, owingExpr, paidInFullExpr, ymdText } from "../balances/balances.sql";
+import { bookingMoneyOnce, effectiveDueDateExpr, legacyTickExpr, owingOf, paidInFullOf, ymdText } from "../balances/balances.sql";
 import { buildTransactionScopeConds } from "../../utils/scope-conditions";
 import type { Scope } from "../../utils/scope";
 import { destinationExpr } from "../departures/departures.sql";
 import type { BookingFacts } from "./booking-checklist.types";
 
-const FACT_COLUMNS = {
+/** The fact columns over money computed once per row: the query must join `money.join` (see bookingMoneyOnce). */
+const factColumns = (money: ReturnType<typeof bookingMoneyOnce>) => ({
   bookingId: booking.id,
   transactionId: transaction.id,
   clientId: clientTable.id,
@@ -23,14 +24,14 @@ const FACT_COLUMNS = {
   infant: booking.infant,
   operatorName: tour_operator.name,
   effectiveDue: ymdText(effectiveDueDateExpr()),
-  paidInFull: paidInFullExpr(),
-  owing: owingExpr(),
+  paidInFull: paidInFullOf(money.total, money.paid, legacyTickExpr()),
+  owing: owingOf(money.total, money.paid, legacyTickExpr()),
   clientTitle: clientTable.title,
   clientFirstName: clientTable.firstName,
   clientSurname: clientTable.surename,
   clientDob: clientTable.DOB,
   clientDeleted: sql<boolean>`(${clientTable.deletedAt} IS NOT NULL)`,
-};
+});
 
 /** Reads of a booking's own facts for the checklist. Money columns are never selected. */
 export const bookingChecklistRepository = {
@@ -39,8 +40,9 @@ export const bookingChecklistRepository = {
    * weeks for the balance date. Callers add the scope.
    */
   async findFacts(where: SQL[]): Promise<BookingFacts[]> {
+    const money = bookingMoneyOnce();
     const rows = await db
-      .select(FACT_COLUMNS)
+      .select(factColumns(money))
       .from(booking)
       .innerJoin(transaction, eq(booking.transaction_id, transaction.id))
       .innerJoin(clientTable, eq(transaction.client_id, clientTable.id))
@@ -51,6 +53,7 @@ export const bookingChecklistRepository = {
         org_tour_operator,
         and(eq(org_tour_operator.tour_operator_id, booking.main_tour_operator_id), eq(org_tour_operator.org_id, clientTable.orgId)),
       )
+      .leftJoin(money.join, sql`true`)
       .where(and(...liveBookingConds(), ...where));
     return rows.map((r) => ({ ...r, orgId: r.orgId ?? "", nights: r.nights ?? 0, adult: r.adult ?? 0, child: r.child ?? 0, infant: r.infant ?? 0 }));
   },

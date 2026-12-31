@@ -16,6 +16,9 @@ vi.mock("./platform-admin-credits.repository", () => ({
     markWrittenOff: vi.fn(),
   },
 }));
+vi.mock("../usage/usage-allowance.service", () => ({
+  usageAllowanceService: { getTextAllowance: vi.fn() },
+}));
 vi.mock("./platform-admin-audit.repository", () => ({
   platformAdminAuditRepository: { create: vi.fn() },
 }));
@@ -23,6 +26,7 @@ vi.mock("./platform-admin-audit.repository", () => ({
 import { platformAdminCreditsService } from "./platform-admin-credits.service";
 import { platformAdminRepository } from "./platform-admin.repository";
 import { platformAdminCreditsRepository } from "./platform-admin-credits.repository";
+import { usageAllowanceService } from "../usage/usage-allowance.service";
 
 const ACTOR = { userId: "admin1", ipAddress: null, userAgent: null } as never;
 
@@ -47,6 +51,8 @@ describe("platformAdminCreditsService.getSummary", () => {
     vi.mocked(platformAdminCreditsRepository.findCurrentUsage).mockResolvedValue({ creditsUsed: 120, creditsGranted: 10 } as never);
     vi.mocked(platformAdminCreditsRepository.sumPendingCharges).mockResolvedValue(0 as never);
 
+    vi.mocked(usageAllowanceService.getTextAllowance).mockResolvedValue({ allowance: 100, source: "plan", override: null, planAllowance: 100 });
+
     const summary = await platformAdminCreditsService.getSummary("o1");
 
     // allowance = 100 + 10 = 110; remaining = max(0, 110 − 120) = 0; overage = 120 − 110 = 10
@@ -54,7 +60,30 @@ describe("platformAdminCreditsService.getSummary", () => {
   });
 });
 
+describe("platformAdminCreditsService.getSummary allowance", () => {
+  it("reports the effective allowance with the override and the plan figure behind it", async () => {
+    vi.mocked(platformAdminRepository.findOrgByIdWithCounts).mockResolvedValue({ id: "o1" } as never);
+    vi.mocked(platformAdminCreditsRepository.findOrgCreditConfig).mockResolvedValue({ smsCreditsEnabled: true, monthlySmsCreditLimit: null, smsOveragePriceCents: 5 } as never);
+    vi.mocked(platformAdminCreditsRepository.findCurrentUsage).mockResolvedValue({ creditsUsed: 300, creditsGranted: 0 } as never);
+    vi.mocked(platformAdminCreditsRepository.sumPendingCharges).mockResolvedValue(0 as never);
+    vi.mocked(usageAllowanceService.getTextAllowance).mockResolvedValue({ allowance: 500, source: "plan", override: null, planAllowance: 500 });
+
+    const summary = await platformAdminCreditsService.getSummary("o1");
+
+    expect(summary).toMatchObject({ monthlyLimit: 500, limitOverride: null, planLimit: 500 });
+    expect(summary.currentPeriod).toMatchObject({ allowance: 500, remaining: 200, overageCredits: 0 });
+  });
+});
+
 describe("platformAdminCreditsService.updateLimit", () => {
+  it("clears the override so the agency follows the plan", async () => {
+    vi.mocked(platformAdminCreditsRepository.findOrgCreditConfig).mockResolvedValue({ monthlySmsCreditLimit: 50, smsCreditsEnabled: true } as never);
+
+    await platformAdminCreditsService.updateLimit("o1", null, undefined, ACTOR);
+
+    expect(platformAdminCreditsRepository.setMonthlyLimit).toHaveBeenCalledWith("o1", null, undefined);
+  });
+
   it("rejects a negative limit", async () => {
     await expect(platformAdminCreditsService.updateLimit("o1", -1, undefined, ACTOR)).rejects.toMatchObject({
       statusCode: 400,

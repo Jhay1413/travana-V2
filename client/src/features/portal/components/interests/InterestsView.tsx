@@ -4,7 +4,7 @@ import { Check } from "lucide-react";
 import { usePortalAllTags, usePortalMyTags, useSavePortalTags } from "@/hooks/use-portal-api";
 import { cn } from "@/lib/utils";
 import { portalNextTarget } from "../../portal-nav";
-import { canSaveInterests, selectionText, toggleId } from "../../lib/interests";
+import { canContinueInterests, selectionText, toggleId } from "../../lib/interests";
 import { usePortalBrandingValue } from "../../theme/PortalThemeProvider";
 import { AgencyMark, Eyebrow, PortalButton, PortalHero } from "../brand";
 
@@ -33,11 +33,14 @@ export function InterestsView() {
 
   async function handleContinue() {
     setSaveFailed(false);
-    try {
-      await saveTags.mutateAsync(Array.from(selected));
-    } catch {
-      setSaveFailed(true);
-      return;
+    // With no interests to choose from there is nothing to save: just move on.
+    if (allTags.length > 0) {
+      try {
+        await saveTags.mutateAsync(Array.from(selected));
+      } catch {
+        setSaveFailed(true);
+        return;
+      }
     }
     // A forced visit can carry a pending destination (e.g. the new-PIN form from a reset link).
     setLocation(portalNextTarget(window.location.search));
@@ -108,15 +111,17 @@ export function InterestsView() {
 
       <div className="sticky bottom-0 border-t border-border bg-background pb-[max(16px,env(safe-area-inset-bottom))]">
         <div className="mx-auto flex max-w-3xl flex-col gap-3 px-7 pt-4">
-          <p className="text-center text-[15px] text-muted-foreground" aria-live="polite" data-testid="text-interests-count">
-            {selectionText(selected.size)}
-          </p>
+          {allTags.length > 0 && (
+            <p className="text-center text-[15px] text-muted-foreground" aria-live="polite" data-testid="text-interests-count">
+              {selectionText(selected.size)}
+            </p>
+          )}
           {saveFailed && (
             <p role="alert" className="portal-text-danger text-center text-[15px]" data-testid="text-interests-error">
               We couldn&apos;t save your interests. Please try again.
             </p>
           )}
-          <PortalButton size="lg" className="w-full" onClick={handleContinue} disabled={!canSaveInterests(selected.size, saveTags.isPending)} data-testid="button-save-interests">
+          <PortalButton size="lg" className="w-full" onClick={handleContinue} disabled={isLoading || !canContinueInterests(allTags.length, selected.size, saveTags.isPending)} data-testid="button-save-interests">
             {saveTags.isPending ? "Saving…" : isEditMode ? "Save interests" : "Continue"}
           </PortalButton>
         </div>

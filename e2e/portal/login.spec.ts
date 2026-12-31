@@ -346,7 +346,12 @@ test.describe("customer portal: agency branding", () => {
     expect(body.name).toBe(c.orgName);
     expect(body.atol).toBe("ATOL 4321");
     expect("agentName" in body).toBe(false);
-    expect(Object.keys(body).sort()).toEqual(["address", "atol", "brandColor", "email", "iconUrl", "logoUrl", "name", "phone"]);
+    // Public audience: no emergencyPhone, complaintsEmail, agentName or slug.
+    expect(Object.keys(body).sort()).toEqual([
+      "address", "atol", "brandColor", "companyNumber", "email", "iata", "iconUrl", "legal", "logoDarkUrl", "logoUrl",
+      "name", "phone", "quoteFooter", "registeredName", "social", "theme", "whatsappDigits", "whatsappNumber",
+    ]);
+    for (const key of ["emergencyPhone", "complaintsEmail", "agentName", "slug"]) expect(key in body, key).toBe(false);
   });
 });
 

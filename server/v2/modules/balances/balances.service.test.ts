@@ -99,6 +99,20 @@ describe("scope: every write is org-bound and shop-bound (fail closed)", () => {
   });
 });
 
+describe("list", () => {
+  beforeEach(() => vi.mocked(repo.listPage).mockResolvedValue({ rows: [], total: 0 }));
+
+  it("opens on Balances due with no dates", async () => {
+    await svc.list(admin, {}, NOW);
+    expect(repo.listPage).toHaveBeenCalledWith({ orgId: "o1", branchId: null }, "2026-12-17", { filter: "due", agentId: null, q: null, dueFrom: null, dueTo: null, page: 1, pageSize: 25 });
+  });
+
+  it("passes the due dates on with the other filters, inside the manager's shop", async () => {
+    await svc.list(manager, { filter: "all", agentId: "a1", q: " lee ", dueFrom: "2027-03-01", dueTo: "2027-03-31", page: "2" }, NOW);
+    expect(repo.listPage).toHaveBeenCalledWith({ orgId: "o1", branchId: "b1" }, "2026-12-17", { filter: "all", agentId: "a1", q: "lee", dueFrom: "2027-03-01", dueTo: "2027-03-31", page: 2, pageSize: 25 });
+  });
+});
+
 describe("recordPayment", () => {
   it("records under the booking lock, stamps who, and logs", async () => {
     await svc.recordPayment(admin, "bk1", { ...rec, note: " deposit " }, NOW);

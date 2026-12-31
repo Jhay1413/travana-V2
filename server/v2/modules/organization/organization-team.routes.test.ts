@@ -24,7 +24,7 @@ vi.mock("../../middlewares/org-branch-scope", () => ({
   },
 }));
 vi.mock("./organization.controller", () => ({ organizationController: new Proxy({}, { get: () => (_q: unknown, r: Response) => r.json({}) }) }));
-vi.mock("./organization-member.service", () => ({ orgMemberService: {} }));
+vi.mock("./organization-member.service", () => ({ orgMemberService: { setSells: vi.fn() } }));
 vi.mock("./organization-member-removal.service", () => ({ organizationMemberRemovalService: {} }));
 vi.mock("./organization-seat.service", () => ({ organizationSeatService: {} }));
 vi.mock("./organization-team.service", () => ({
@@ -35,6 +35,7 @@ vi.mock("./organization-team.service", () => ({
 import { errorHandler } from "../../middlewares/error.middleware";
 import { organizationTeamService } from "./organization-team.service";
 import organizationRouter from "./organization.routes";
+import { orgMemberService } from "./organization-member.service";
 
 const OVERVIEW = { today: "2026-12-08", members: [{ userId: "u1", lastActiveAt: null, leaveUntil: null }], shops: [] };
 const HISTORY = { items: [] };
@@ -134,5 +135,26 @@ describe("GET /me/team-history guards", () => {
   it("accepts the 1 and 50 boundaries", async () => {
     expect((await get("/me/team-history?limit=1", { "x-role": "org_admin" })).status).toBe(200);
     expect((await get("/me/team-history?limit=50", { "x-role": "org_admin" })).status).toBe(200);
+  });
+});
+
+describe("PUT /me/members/:userId/sells", () => {
+  async function put(body: unknown, role: string) {
+    const res = await fetch(`${base}/me/members/u2/sells`, {
+      method: "PUT",
+      headers: { "content-type": "application/json", "x-role": role },
+      body: JSON.stringify(body),
+    });
+    return { status: res.status, body: (await res.json()) as Record<string, unknown> };
+  }
+
+  it.each(["branch_manager", "agent", "homeworker", "social_media_manager", "referral_agent", ""])("%s gets 403 and the service is not called", async (role) => {
+    expect((await put({ sells: true }, role)).status).toBe(403);
+    expect(orgMemberService.setSells).not.toHaveBeenCalled();
+  });
+
+  it.each([{}, { sells: "yes" }, { sells: 1 }, { sells: true, orgRole: "org_admin" }])("400s the body %j", async (body) => {
+    expect((await put(body, "org_admin")).status).toBe(400);
+    expect(orgMemberService.setSells).not.toHaveBeenCalled();
   });
 });

@@ -2,9 +2,10 @@
 // Every money figure is an integer number of pence (`*Pence`); the client formats it. Dates are YYYY-MM-DD (London days).
 // Responses use the standard successResponse envelope.
 
-export const BALANCE_FILTERS = ["all", "overdue", "week", "month", "later", "paid"] as const;
+/** "due" (Balances due) = owing and overdue or due within BALANCE_LIMITS.monthDays. "later" is a bucket only, not a filter. */
+export const BALANCE_FILTERS = ["due", "all", "overdue", "week", "month", "paid"] as const;
 export type BalanceFilter = (typeof BALANCE_FILTERS)[number];
-export const DEFAULT_BALANCE_FILTER: BalanceFilter = "all";
+export const DEFAULT_BALANCE_FILTER: BalanceFilter = "due";
 
 /** The buckets an owing booking falls in, by days to its due date (see bucketOf in balances.math). */
 export const BALANCE_BUCKETS = ["overdue", "week", "month", "later"] as const;
@@ -62,6 +63,7 @@ export const BALANCE_ERRORS = {
   dueAfterToday: "Pick a new date after today.",
   dueTooLate: (latest: string) => `The balance must be paid by ${latest}, 2 weeks before they travel.`,
   dueSame: "That is already the due date.",
+  dueRange: "The From date must be on or before the To date.",
   dueTooLateToMove: "It is too late to move the due date: it cannot be later than 2 weeks before they travel.",
   staleStage: "This reminder has already moved on. Refresh and try again.",
   nothingOwed: "Nothing is owed on this booking, so there is no balance due date to move.",

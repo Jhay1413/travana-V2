@@ -6,6 +6,7 @@ import { restrictReferralAgent } from '../middlewares/auth/referral-gate';
 import { errorHandler } from '../middlewares/error.middleware';
 
 import onboardingRoutes from '../modules/onboarding/onboarding.routes';
+import agencyProfileRoutes from '../modules/agency-profile/agency-profile.routes';
 import userRoutes from '../modules/user/user.routes';
 import clientRoutes from '../modules/client/client.routes';
 import clientFileRoutes from '../modules/client/client-file.routes';
@@ -141,6 +142,7 @@ router.use('/users',              ...auth, userRoutes);
 router.use('/branches',           ...auth, branchRoutes);
 router.use('/homeworkers',        ...auth, homeworkerRoutes);
 router.use('/organizations',      organizationRoutes);
+router.use('/agency-profile',     agencyProfileRoutes);
 router.use('/plans',              ...auth, planRoutes);
 router.use('/invites',            inviteRoutes);
 router.use('/clients',            ...auth, clientRoutes);

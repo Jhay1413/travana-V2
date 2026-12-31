@@ -1,5 +1,5 @@
 import { AppError } from "../../utils/error-handler";
-import { isSendSevenConfigured, sendSevenRequest, useSampleData } from "../../utils/sendseven";
+import { isSendSevenConfigured, sendSevenRequest } from "../../utils/sendseven";
 import type {
   ConnectTokenCreate,
   ConnectTokenResponse,
@@ -15,7 +15,8 @@ import type {
 // requires the org's SendSeven workspace to be provisioned first (by a platform
 // admin), so the connect/disconnect ops error clearly when it isn't.
 
-const SAMPLE_TYPES: SsChannelTypes = {
+// What can be connected, answered when the org has no workspace to ask.
+const DEFAULT_TYPES: SsChannelTypes = {
   available: ["whatsapp", "messenger", "instagram", "telegram"],
   coming_soon: ["gmail"],
   all_types: [
@@ -40,32 +41,32 @@ export const channelsRepository = {
   },
 
   listChannels(forCompose?: boolean): Promise<SsChannel[]> {
-    if (useSampleData()) return Promise.resolve([]);
+    if (!isSendSevenConfigured()) return Promise.resolve([]);
     return sendSevenRequest("GET", "/channels", { query: { for_compose: forCompose } });
   },
 
   channelTypes(): Promise<SsChannelTypes> {
-    if (useSampleData()) return Promise.resolve(SAMPLE_TYPES);
+    if (!isSendSevenConfigured()) return Promise.resolve(DEFAULT_TYPES);
     return sendSevenRequest("GET", "/channels/types", {});
   },
 
   createConnectToken(body: ConnectTokenCreate): Promise<ConnectTokenResponse> {
-    if (useSampleData()) return Promise.reject(notConnected());
+    if (!isSendSevenConfigured()) return Promise.reject(notConnected());
     return sendSevenRequest("POST", "/channel-connect-tokens", { body });
   },
 
   channelHealth(): Promise<SsChannelHealth> {
-    if (useSampleData()) return Promise.resolve({ has_errors: false, error_count: 0, integrations: [] });
+    if (!isSendSevenConfigured()) return Promise.resolve({ has_errors: false, error_count: 0, integrations: [] });
     return sendSevenRequest("GET", "/channels/health", {});
   },
 
   delegateConnect(body: DelegateConnectCreate): Promise<DelegateConnectResponse> {
-    if (useSampleData()) return Promise.reject(notConnected());
+    if (!isSendSevenConfigured()) return Promise.reject(notConnected());
     return sendSevenRequest("POST", "/channel-connect-tokens/delegate", { body });
   },
 
   deleteChannel(id: string): Promise<unknown> {
-    if (useSampleData()) return Promise.reject(notConnected());
+    if (!isSendSevenConfigured()) return Promise.reject(notConnected());
     return sendSevenRequest("DELETE", `/channels/${encodeURIComponent(id)}`, {});
   },
 

@@ -2,7 +2,6 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 
 vi.mock("../../utils/sendseven", () => ({
   isSendSevenConfigured: vi.fn(() => true),
-  useSampleData: vi.fn(() => false),
   sendSevenRequest: vi.fn(),
 }));
 

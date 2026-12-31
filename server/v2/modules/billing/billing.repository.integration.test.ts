@@ -153,12 +153,13 @@ describe("findOrganizationProfile", () => {
 });
 
 describe("applyOrganizationPlan", () => {
-  it("sets plan and seats; the SMS allowance only when given", async () => {
+  it("sets plan and seats and leaves the agency's text override alone", async () => {
     await repo.applyOrganizationPlan(orgA.id, { plan: "growth", seatLimit: 20 });
     let [org] = await db.select().from(organization).where(eq(organization.id, orgA.id));
-    expect(org).toMatchObject({ plan: "growth", seatLimit: 20, monthlySmsCreditLimit: 100 });
+    expect(org).toMatchObject({ plan: "growth", seatLimit: 20, monthlySmsCreditLimit: null });
 
-    await repo.applyOrganizationPlan(orgA.id, { plan: "scale", seatLimit: null, monthlySmsCreditLimit: 750 });
+    await db.update(organization).set({ monthlySmsCreditLimit: 750 }).where(eq(organization.id, orgA.id));
+    await repo.applyOrganizationPlan(orgA.id, { plan: "scale", seatLimit: null });
     [org] = await db.select().from(organization).where(eq(organization.id, orgA.id));
     expect(org).toMatchObject({ plan: "scale", seatLimit: null, monthlySmsCreditLimit: 750 });
 

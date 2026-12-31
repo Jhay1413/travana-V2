@@ -1,3 +1,4 @@
+import type { PortalLegalLinks, PortalSocialLinks, PortalTheme } from "@/features/portal/api/portal-branding";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import axiosClient from "@/api/client/axios-client";
 import { PUBLIC_QUOTE_INTERESTED_ENDPOINT, QUOTE_PREVIEW_ENDPOINT } from "@/api/endpoints";
@@ -99,6 +100,22 @@ export interface AgencyContact {
   iconUrl: string | null;
   email: string | null;
   address: string | null;
+  logoDarkUrl: string | null;
+  /** null = Travana's default look. */
+  theme: PortalTheme | null;
+  whatsappNumber: string | null;
+  whatsappDigits: string | null;
+  social: PortalSocialLinks;
+  legal: PortalLegalLinks;
+  quoteFooter: string | null;
+  atol: string | null;
+  abta: string | null;
+  iata: string | null;
+  registeredName: string | null;
+  companyNumber: string | null;
+  /** Open quotes and the staff preview only: null on a blocked link. */
+  emergencyPhone: string | null;
+  complaintsEmail: string | null;
 }
 
 export type PublicQuoteBlockCode = "BOOKED" | "UNAVAILABLE" | "ENDED";

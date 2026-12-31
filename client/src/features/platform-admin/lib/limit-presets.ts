@@ -55,7 +55,7 @@ export const LIMIT_PRESETS: LimitPreset[] = [
     monthlyAiTokenLimit: null,
     monthlyAiMessageLimit: null,
     monthlySendsevenMsgLimit: null,
-    description: "No monthly caps on AI usage or SendSeven messages.",
+    description: "No monthly caps on AI usage. SendSeven messages follow the plan.",
   },
 ];
 

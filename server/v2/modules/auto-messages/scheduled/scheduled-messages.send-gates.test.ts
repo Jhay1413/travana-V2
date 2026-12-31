@@ -36,6 +36,7 @@ vi.mock("../../usage/usage.service", () => ({ usageService: { recordSendsevenSen
 vi.mock("../../whatsapp-templates/whatsapp-templates.repository", () => ({ whatsappTemplatesRepository: { send: vi.fn() } }));
 vi.mock("../../organization/organization.repository", () => ({ organizationRepository: { findById: vi.fn() } }));
 vi.mock("../../user/user.repository", () => ({ userRepository: { findById: vi.fn() } }));
+vi.mock("../../whatsapp-templates/whatsapp-recipient.service", () => ({ relinkAfterPhoneSend: vi.fn() }));
 vi.mock("../../contact-link/contact-link.service", () => ({ contactLinkService: {} }));
 vi.mock("../../conversations/conversations.service", () => ({ conversationsService: {} }));
 

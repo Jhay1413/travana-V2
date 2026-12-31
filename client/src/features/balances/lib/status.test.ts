@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   STATUS_META,
-  agentChips,
+  agentOptions,
   bucketTiles,
   bulkButton,
   chaseButton,
@@ -53,30 +53,34 @@ describe("bucketTiles", () => {
     expect(tiles[3]).toMatchObject({ sub: "None", value: "£0" });
   });
 
+  it("leaves Due later as a figure with no filter behind it", () => {
+    expect(bucketTiles(summary(), "due").map((t) => t.filter)).toEqual(["overdue", "week", "month", null]);
+  });
+
   it("marks the pressed tile", () => {
     const tiles = bucketTiles(summary(), "week");
     expect(tiles.map((t) => t.pressed)).toEqual([false, true, false, false]);
   });
 
-  it("clears back to All owing when the active tile is pressed again", () => {
-    expect(toggleBucket("week", "week")).toBe("all");
+  it("clears back to Balances due when the active tile is pressed again", () => {
+    expect(toggleBucket("week", "week")).toBe("due");
     expect(toggleBucket("all", "week")).toBe("week");
     expect(toggleBucket("paid", "overdue")).toBe("overdue");
   });
 });
 
-describe("filterChips and agentChips", () => {
-  it("has six filters with their counts", () => {
+describe("filterChips and agentOptions", () => {
+  it("has six filters in order with their counts; Balances due is overdue + week + month", () => {
     const chips = filterChips(summary(), "overdue");
-    expect(chips.map((c) => c.label)).toEqual(["All owing 13", "Overdue 3", "This week 2", "Within a month 5", "Later 0", "Paid in full 4"]);
+    expect(chips.map((c) => c.label)).toEqual(["Balances due 10", "Overdue 3", "This week 2", "Within a month 5", "All owing 13", "Paid in full 4"]);
+    expect(chips.map((c) => c.value)).toEqual(["due", "overdue", "week", "month", "all", "paid"]);
     expect(chips.filter((c) => c.pressed).map((c) => c.value)).toEqual(["overdue"]);
   });
 
-  it("puts Every agent first, then agents by name", () => {
-    const chips = agentChips(summary().agents, "u2");
-    expect(chips.map((c) => c.label)).toEqual(["Every agent", "Priya", "Sam"]);
-    expect(chips.map((c) => c.pressed)).toEqual([false, false, true]);
-    expect(agentChips([], null)).toEqual([{ id: null, label: "Every agent", pressed: true }]);
+  it("sorts the agents by name without changing the summary", () => {
+    const s = summary();
+    expect(agentOptions(s.agents).map((a) => a.name)).toEqual(["Priya", "Sam"]);
+    expect(s.agents[0]?.name).toBe("Sam");
   });
 });
 
@@ -123,6 +127,7 @@ describe("hero text", () => {
 
 describe("list wording", () => {
   it("titles each filter", () => {
+    expect(listTitle("due")).toBe("Balances due");
     expect(listTitle("all")).toBe("Every balance still owing");
     expect(listTitle("overdue")).toBe("Overdue");
     expect(listTitle("paid")).toBe("Paid in full");
@@ -131,5 +136,7 @@ describe("list wording", () => {
   it("has an empty message per filter", () => {
     expect(emptyText("paid")).toBe("Nothing paid in full yet.");
     expect(emptyText("overdue")).toBe("Nothing to chase here.");
+    expect(emptyText("due", true)).toBe("No balances match those filters.");
+    expect(emptyText("paid", true)).toBe("No balances match those filters.");
   });
 });

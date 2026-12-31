@@ -1,4 +1,4 @@
-import { joinListParam, splitListParam } from "@shared/community/community-list-param";
+import { joinListParam } from "@shared/community/community-list-param";
 import {
   COMMUNITY_PRICE_BUCKETS,
   COMMUNITY_PRICE_KEYS,
@@ -9,7 +9,10 @@ import {
   type CommunitySort,
   type CommunityWhen,
 } from "@shared/community/community-feed.contract";
+import { parseList, toggleValue } from "@/components/shared/post-board/facets";
 import type { CommunityFeedFilters, DealFinderOwner } from "../types";
+
+export { toggleValue };
 
 /** The longest search the boards send (the search box stops there too). */
 export const MAX_SEARCH_LENGTH = 100;
@@ -47,11 +50,6 @@ export const WHO_FOR_VALUES = COMMUNITY_WHO_FOR;
 
 type ListKey = "regions" | "dests" | "price" | "board" | "who" | "from";
 const LIST_KEYS: ListKey[] = ["regions", "dests", "price", "board", "who", "from"];
-
-/** Parses one list parameter (commas inside a value are escaped as "\,"), dropping repeats. */
-function parseList(value: string | null): string[] {
-  return value ? Array.from(new Set(splitListParam(value))) : [];
-}
 
 /** Reads the filters from a location search string ("?when=week&regions=med,car"). Unknown values fall back to the defaults. */
 export function parseFeedFilters(search: string): FeedFilters {
@@ -106,11 +104,6 @@ export function buildFeedQuery(filters: CommunityFeedFilters, page: number, page
 export function filtersFromSearchChange(search: string, current: FeedFilters): FeedFilters | null {
   const next = parseFeedFilters(search);
   return serialiseFeedFilters(next) === serialiseFeedFilters(current) ? null : next;
-}
-
-/** Adds the value to the list, or removes it when it is already there. */
-export function toggleValue<T extends string>(list: readonly T[], value: T): T[] {
-  return list.includes(value) ? list.filter((v) => v !== value) : [...list, value];
 }
 
 export interface FeedPill {

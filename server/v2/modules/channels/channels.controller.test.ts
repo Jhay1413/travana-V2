@@ -10,6 +10,7 @@ vi.mock("./channels.service", () => ({
     deleteChannel: vi.fn(),
     whatsappStatus: vi.fn(),
     workspaceStatus: vi.fn(),
+    setUpWorkspace: vi.fn(),
     activity: vi.fn(),
   },
 }));
@@ -194,5 +195,37 @@ describe("channelsController", () => {
     await channelsController.activity(req({ orgId: null }), mockRes() as never, next);
     await expectStatus(next, 403);
     expect(channelsService.activity).not.toHaveBeenCalled();
+  });
+});
+
+describe("channelsController.setUpWorkspace", () => {
+  it("uses the caller's own agency, never one from the body", async () => {
+    vi.mocked(channelsService.setUpWorkspace).mockResolvedValue({ provisioned: true });
+    const res = mockRes();
+    await channelsController.setUpWorkspace(req({ body: { orgId: "someone-else" } }), res as never, vi.fn());
+    await flush();
+    expect(channelsService.setUpWorkspace).toHaveBeenCalledWith("org-1", { isPlatformAdmin: false });
+    expect(res.json).toHaveBeenCalledWith({ success: true, message: expect.any(String), data: { provisioned: true } });
+  });
+
+  it("tells the service when the caller is a platform admin", async () => {
+    vi.mocked(channelsService.setUpWorkspace).mockResolvedValue({ provisioned: true });
+    await channelsController.setUpWorkspace(req({ role: "platform_admin" }), mockRes() as never, vi.fn());
+    await flush();
+    expect(channelsService.setUpWorkspace).toHaveBeenCalledWith("org-1", { isPlatformAdmin: true });
+  });
+
+  it("is 403 for a role that cannot manage channels", async () => {
+    const next = vi.fn();
+    await channelsController.setUpWorkspace(req({ role: "agent" }), mockRes() as never, next);
+    await expectStatus(next, 403);
+    expect(channelsService.setUpWorkspace).not.toHaveBeenCalled();
+  });
+
+  it("is 403 without an agency", async () => {
+    const next = vi.fn();
+    await channelsController.setUpWorkspace(req({ orgId: null }), mockRes() as never, next);
+    await expectStatus(next, 403);
+    expect(channelsService.setUpWorkspace).not.toHaveBeenCalled();
   });
 });

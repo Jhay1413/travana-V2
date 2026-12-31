@@ -31,11 +31,16 @@ import {
   type LimitPreset,
   type PresetKey,
 } from "@/features/platform-admin/lib/limit-presets";
+import { UnlimitedSwitch } from "./unlimited-switch";
+import { allowanceSourceLabel, followPlanHint } from "@/features/platform-admin/lib/allowance-override";
 
 const ALL_PRESET_CARDS: LimitPreset[] = [...LIMIT_PRESETS, CUSTOM_PRESET];
 
 /** Displayed value for a possibly-unlimited limit. */
 const formatLimitValue = (n: number | null) => (n === null ? "Unlimited" : formatCount(n));
+
+/** A WhatsApp figure is an override: none = follow the plan. */
+const formatWhatsappValue = (n: number | null) => (n === null ? "plan's" : formatCount(n));
 
 /** Free-typed "millions of tokens" text → raw token count. Empty = unlimited. */
 const parseMillionsToTokens = (raw: string): number | null | "invalid" => {
@@ -71,7 +76,7 @@ const presetSummaryLines = (preset: LimitPreset): { tokensLine: string; otherLin
     preset.monthlyAiTokenLimit === null
       ? "Unlimited AI tokens"
       : `${formatCount(preset.monthlyAiTokenLimit)} AI tokens ≈ ${formatCount(replies ?? 0)} AI replies/mo`;
-  const otherLine = `${formatLimitValue(preset.monthlyAiMessageLimit)} AI messages · ${formatLimitValue(
+  const otherLine = `${formatLimitValue(preset.monthlyAiMessageLimit)} AI messages · ${formatWhatsappValue(
     preset.monthlySendsevenMsgLimit,
   )} SendSeven msgs/mo`;
   return { tokensLine, otherLine };
@@ -92,7 +97,7 @@ export function UsageTab({ orgId, orgName }: { orgId: string; orgName: string })
 
   const limits = summary.limits;
   const aiTokenPct       = usagePct(summary.ai.totalTokens, limits?.monthlyAiTokenLimit ?? null);
-  const sendsevenPct     = usagePct(summary.sendseven.sentCount, limits?.monthlySendsevenMsgLimit ?? null);
+  const sendsevenPct     = usagePct(summary.sendseven.sentCount, summary.whatsappAllowance.allowance);
   const aiWarn           = summary.aiUsageCheck.warnThresholdCrossed;
   const sendsevenWarn    = summary.sendsevenUsageCheck.warnThresholdCrossed;
   const aiBlocked        = !summary.aiUsageCheck.allowed;
@@ -152,10 +157,10 @@ export function UsageTab({ orgId, orgName }: { orgId: string; orgName: string })
           <div className="flex items-end gap-2">
             <div className="text-3xl font-semibold" data-testid="text-sendseven-sent">{formatCount(summary.sendseven.sentCount)}</div>
             <div className="pb-1 text-sm text-black/50 dark:text-white/50">
-              / {limits?.monthlySendsevenMsgLimit != null ? formatCount(limits.monthlySendsevenMsgLimit) : "∞"}
+              / {summary.whatsappAllowance.allowance != null ? formatCount(summary.whatsappAllowance.allowance) : summary.whatsappAllowance.source === "unlimited" ? "Unlimited" : "∞"}
             </div>
           </div>
-          {limits?.monthlySendsevenMsgLimit != null && (
+          {summary.whatsappAllowance.allowance != null && (
             <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-black/5 dark:bg-white/10">
               <div
                 className={cn(
@@ -169,6 +174,10 @@ export function UsageTab({ orgId, orgName }: { orgId: string; orgName: string })
           <div className="mt-2 text-xs text-black/50 dark:text-white/50">
             {formatCount(summary.sendseven.aiSentCount)} by AI / {formatCount(manualSent)} manual
           </div>
+          <div className="mt-1 text-xs text-black/50 dark:text-white/50" data-testid="text-whatsapp-allowance-source">
+            {summary.whatsappAllowance.source === "unlimited" ? "No WhatsApp allowance" : allowanceSourceLabel(summary.whatsappAllowance.override, summary.whatsappAllowance.planAllowance)}
+          </div>
+          <UnlimitedSwitch orgId={orgId} kind="whatsapp" label="Unlimited" />
           {sendsevenBlocked && <div className="mt-2 text-xs font-medium text-red-600">Over limit — enforcement active</div>}
           {!sendsevenBlocked && sendsevenWarn && <div className="mt-2 text-xs font-medium text-amber-600">Approaching limit</div>}
         </SummaryCard>
@@ -180,6 +189,7 @@ export function UsageTab({ orgId, orgName }: { orgId: string; orgName: string })
         orgId={orgId}
         orgName={orgName}
         limits={limits}
+        planWhatsappAllowance={summary.whatsappAllowance.planAllowance}
         open={editOpen}
         onOpenChange={setEditOpen}
       />
@@ -276,12 +286,14 @@ function EditLimitsDialog({
   orgId,
   orgName,
   limits,
+  planWhatsappAllowance,
   open,
   onOpenChange,
 }: {
   orgId: string;
   orgName: string;
   limits: OrgUsageLimitsDto | null;
+  planWhatsappAllowance: number | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
@@ -409,10 +421,10 @@ function EditLimitsDialog({
 
     if (activePreset) {
       if (activePreset.key === "unlimited") {
-        return `Unlimited plan: no monthly caps on AI or SendSeven usage, ${enforcementPhrase}.`;
+        return `Unlimited plan: no monthly caps on AI, SendSeven messages follow the plan, ${enforcementPhrase}.`;
       }
       const replies = estimateAiReplies(activePreset.monthlyAiTokenLimit);
-      return `${activePreset.label} plan: ~${formatCount(replies ?? 0)} AI replies and ${formatLimitValue(
+      return `${activePreset.label} plan: ~${formatCount(replies ?? 0)} AI replies and ${formatWhatsappValue(
         activePreset.monthlySendsevenMsgLimit,
       )} SendSeven messages/mo, ${enforcementPhrase}.`;
     }
@@ -422,7 +434,7 @@ function EditLimitsDialog({
     const repliesText =
       parsedTokens === "invalid" ? "an unknown number of" : parsedTokens === null ? "unlimited" : `~${formatCount(estimateAiReplies(parsedTokens) ?? 0)}`;
     const sendsevenText =
-      parsedSendseven === "invalid" ? "an unknown number of" : parsedSendseven === null ? "unlimited" : formatCount(parsedSendseven);
+      parsedSendseven === "invalid" ? "an unknown number of" : parsedSendseven === null ? "plan's" : formatCount(parsedSendseven);
     return `Custom limits: ${repliesText} AI replies and ${sendsevenText} SendSeven messages/mo, ${enforcementPhrase}.`;
   }, [activePreset, enforcementMode, customAiTokenText, customSendsevenText]);
 
@@ -509,7 +521,7 @@ function EditLimitsDialog({
                   <Label>Monthly SendSeven messages</Label>
                   <Input
                     inputMode="numeric"
-                    placeholder="Unlimited"
+                    placeholder={followPlanHint(planWhatsappAllowance, "no limit")}
                     value={customSendsevenText}
                     onChange={(e) => setCustomSendsevenText(e.target.value)}
                     onBlur={() => {
@@ -520,7 +532,9 @@ function EditLimitsDialog({
                   />
                 </div>
               </div>
-              <p className="text-xs text-black/50 dark:text-white/50">Leave a field blank for unlimited.</p>
+              <p className="text-xs text-black/50 dark:text-white/50">
+                Leave an AI field blank for unlimited. Leave SendSeven messages blank to follow the plan.
+              </p>
             </div>
           )}
 

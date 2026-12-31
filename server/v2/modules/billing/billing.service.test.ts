@@ -6,8 +6,7 @@ vi.mock("./billing-invoice.repository", () => ({ billingInvoiceRepository: { sum
 vi.mock("../organization/organization-seat.service", () => ({ organizationSeatService: { getUsage: vi.fn() } }));
 vi.mock("../plan/plan.repository", () => ({ planRepository: { findByCode: vi.fn() } }));
 vi.mock("../plan/plan.service", () => ({ planService: { getOrgPlan: vi.fn(), list: vi.fn() } }));
-vi.mock("../platform-admin/platform-admin-credits.service", () => ({ platformAdminCreditsService: { getSummary: vi.fn() } }));
-vi.mock("../usage/usage.service", () => ({ usageService: { getOrgUsageSummary: vi.fn() } }));
+vi.mock("../usage/usage-report.service", () => ({ usageReportService: { getCurrentUsage: vi.fn() } }));
 vi.mock("./billing-sync.service", () => ({
   hasLiveSubscription: (a: { status: string; stripeSubscriptionId: string | null }) => a.stripeSubscriptionId !== null && a.status !== "canceled" && a.status !== "none",
 }));
@@ -17,8 +16,7 @@ import { isBillingConfigured } from "../../config/stripe";
 import { organizationSeatService } from "../organization/organization-seat.service";
 import { planRepository } from "../plan/plan.repository";
 import { planService } from "../plan/plan.service";
-import { platformAdminCreditsService } from "../platform-admin/platform-admin-credits.service";
-import { usageService } from "../usage/usage.service";
+import { usageReportService } from "../usage/usage-report.service";
 import { billingRepository } from "./billing.repository";
 import { billingInvoiceRepository } from "./billing-invoice.repository";
 import { getBillingGateway } from "./stripe/billing-gateway";
@@ -197,10 +195,13 @@ describe("billingService.getOverview", () => {
 });
 
 describe("billingService.getUsage", () => {
-  it("returns exactly the three metered rows: Users, WhatsApp messages, Texts", async () => {
-    vi.mocked(usageService.getOrgUsageSummary).mockResolvedValue({ sendseven: { sentCount: 620 }, limits: { monthlySendsevenMsgLimit: 1500 } } as never);
-    vi.mocked(platformAdminCreditsService.getSummary).mockResolvedValue({ currentPeriod: { creditsUsed: 214, allowance: 500 } } as never);
-    const usage = await billingService.getUsage("o1");
+  const current = (whatsapp: { used: number; allowance: number | null }, sms: { used: number; allowance: number | null }) =>
+    vi.mocked(usageReportService.getCurrentUsage).mockResolvedValue({ month: "2026-12", day: 18, daysInMonth: 31, metrics: { whatsapp, sms } } as never);
+
+  it("returns exactly the three metered rows, with the Monthly usage page's figures", async () => {
+    current({ used: 620, allowance: 1500 }, { used: 214, allowance: 500 });
+    const usage = await billingService.getUsage("o1", NOW);
+    expect(usageReportService.getCurrentUsage).toHaveBeenCalledWith("o1", NOW);
     expect(usage.rows).toEqual([
       { key: "users", label: "Users", used: 3, limit: 5 },
       { key: "whatsapp", label: "WhatsApp messages", used: 620, limit: 1500 },
@@ -208,12 +209,9 @@ describe("billingService.getUsage", () => {
     ]);
   });
 
-  it("falls back to the plan's WhatsApp allowance when the agency has no limit row, and to no limit when neither exists", async () => {
-    vi.mocked(usageService.getOrgUsageSummary).mockResolvedValue({ sendseven: { sentCount: 5 }, limits: null } as never);
-    vi.mocked(platformAdminCreditsService.getSummary).mockResolvedValue({ currentPeriod: { creditsUsed: 0, allowance: 100 } } as never);
-    expect((await billingService.getUsage("o1")).rows[1]).toMatchObject({ limit: 1000 });
-    vi.mocked(planService.getOrgPlan).mockResolvedValue({ ...plan, allowances: {} } as never);
-    expect((await billingService.getUsage("o1")).rows[1]).toMatchObject({ limit: null });
+  it("shows no limit when there is no allowance", async () => {
+    current({ used: 5, allowance: null }, { used: 0, allowance: 100 });
+    expect((await billingService.getUsage("o1", NOW)).rows[1]).toEqual({ key: "whatsapp", label: "WhatsApp messages", used: 5, limit: null });
   });
 });
 

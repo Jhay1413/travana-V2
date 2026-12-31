@@ -249,6 +249,8 @@ export const balancesService = {
       filter: query.filter ?? DEFAULT_BALANCE_FILTER,
       agentId: query.agentId ?? null,
       q: query.q?.trim() || null,
+      dueFrom: query.dueFrom ?? null,
+      dueTo: query.dueTo ?? null,
       page,
       pageSize,
     });

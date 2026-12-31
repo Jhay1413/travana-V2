@@ -234,6 +234,8 @@ async function quoteBySms(ctx: Ctx, quoteId: string): Promise<StaffSendResult> {
     phone: normalisePhone(ctx.client.phoneNumber) as string,
     body: text,
     triggerSource: "staff.quote-link",
+    usageType: "quote_link",
+    userId: ctx.userId,
     triggeredBy: ctx.userId,
     triggeredByName: await staffName(ctx.userId),
   });
@@ -299,6 +301,8 @@ async function signInBySms(ctx: Ctx): Promise<StaffSendResult> {
     phone: normalisePhone(ctx.client.phoneNumber) as string,
     body: text.body,
     triggerSource: "staff.portal-sign-in",
+    usageType: "portal_sign_in",
+    userId: ctx.userId,
     triggeredBy: ctx.userId,
     triggeredByName: await staffName(ctx.userId),
   });

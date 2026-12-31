@@ -4,7 +4,7 @@ import type { Router } from "express";
 vi.mock("./channels.controller", () => ({
   channelsController: {
     list: vi.fn(), types: vi.fn(), status: vi.fn(), health: vi.fn(), activity: vi.fn(),
-    createConnectToken: vi.fn(), delegateConnect: vi.fn(), whatsappStatus: vi.fn(), remove: vi.fn(),
+    setUpWorkspace: vi.fn(), createConnectToken: vi.fn(), delegateConnect: vi.fn(), whatsappStatus: vi.fn(), remove: vi.fn(),
   },
 }));
 
@@ -20,6 +20,10 @@ describe("channels routes", () => {
     expect(find("/activity", "get")?.route?.stack.at(-1)?.handle).toBe(c.activity);
     const order = layers().map((l) => l.route?.path);
     expect(order.indexOf("/activity")).toBeLessThan(order.indexOf("/:channelId"));
+  });
+
+  it("POST /workspace ends in the set-up controller", () => {
+    expect(find("/workspace", "post")?.route?.stack.at(-1)?.handle).toBe(c.setUpWorkspace);
   });
 
   it("the connect-token route validates its body before the controller", () => {

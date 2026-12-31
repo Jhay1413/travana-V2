@@ -42,6 +42,42 @@ describe("parseBranding", () => {
   });
 });
 
+describe("parseBranding: business profile fields", () => {
+  it("keeps the theme, https links, contacts and company details", () => {
+    const out = parseBranding({
+      logoDarkUrl: "/api/v2/files/img?key=a",
+      theme: { main: "#123456", button: "red", text: null, headingFont: "inter", extra: 1 },
+      whatsappNumber: "07700 900123",
+      whatsappDigits: "447700900123",
+      social: { facebook: "https://facebook.com/x", instagram: "http://insecure.example", tiktok: "javascript:alert(1)" },
+      legal: { termsUrl: "https://x.example/terms", privacyUrl: null },
+      quoteFooter: "Small print",
+      iata: "91-2",
+      registeredName: "Sunny Ltd",
+      companyNumber: "01234567",
+      emergencyPhone: "0800 1",
+      complaintsEmail: "c@x.example",
+    });
+    expect(out.theme).toEqual({ main: "#123456", button: null, text: null, headingFont: "inter" });
+    expect(out.social).toEqual({ ...NEUTRAL_BRANDING.social, facebook: "https://facebook.com/x" });
+    expect(out.legal).toEqual({ ...NEUTRAL_BRANDING.legal, termsUrl: "https://x.example/terms" });
+    expect(out).toMatchObject({ logoDarkUrl: "/api/v2/files/img?key=a", whatsappDigits: "447700900123", quoteFooter: "Small print", iata: "91-2", registeredName: "Sunny Ltd", companyNumber: "01234567", emergencyPhone: "0800 1", complaintsEmail: "c@x.example" });
+  });
+
+  it("has no theme unless the server sends one, and no signed-in contacts unless present", () => {
+    const out = parseBranding({ name: "A", theme: null });
+    expect(out.theme).toBeNull();
+    expect("emergencyPhone" in out || "complaintsEmail" in out).toBe(false);
+  });
+
+  it("never caches the emergency number or complaints email", () => {
+    const s = memoryStorage();
+    writeBrandingCache(s, "sunny", { ...sunny, emergencyPhone: "0800 1", complaintsEmail: "c@x.example" });
+    expect(s.data[PORTAL_BRANDING_CACHE_KEY]).not.toContain("0800 1");
+    expect(s.data[PORTAL_BRANDING_CACHE_KEY]).not.toContain("c@x.example");
+  });
+});
+
 describe("displayName", () => {
   it("uses the agency name, else a neutral label, never a fixed company", () => {
     expect(displayName(sunny)).toBe("Sunny Travel");

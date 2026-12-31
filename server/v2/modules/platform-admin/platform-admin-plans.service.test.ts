@@ -143,3 +143,51 @@ describe("platformAdminPlansService.archive", () => {
     expect(platformAdminAuditRepository.create).not.toHaveBeenCalled();
   });
 });
+
+describe("plan update: allowances and prices per extra", () => {
+  const stored = {
+    allowances: { whatsappMonthly: 1000, smsMonthly: 100, socialMonthly: 60, scrapeMonthly: 200 },
+    extraPrices: { whatsappPence: 4, scrapePence: 10 },
+  };
+
+  it("keeps the stored keys a save does not send", async () => {
+    vi.mocked(planRepository.findByCode).mockResolvedValue(row(stored) as never);
+    vi.mocked(planRepository.update).mockResolvedValue(row(stored) as never);
+    await platformAdminPlansService.update("pro", { allowances: { whatsappMonthly: 2000, smsMonthly: 100 }, extraPrices: { smsPence: 5 } }, ACTOR);
+    expect(vi.mocked(planRepository.update).mock.calls[0]![1]).toEqual({
+      allowances: { whatsappMonthly: 2000, smsMonthly: 100, socialMonthly: 60, scrapeMonthly: 200 },
+      extraPrices: { whatsappPence: 4, scrapePence: 10, smsPence: 5 },
+    });
+  });
+
+  it("null removes a key, a number sets it, a key not sent is kept", async () => {
+    vi.mocked(planRepository.findByCode).mockResolvedValue(row(stored) as never);
+    vi.mocked(planRepository.update).mockResolvedValue(row(stored) as never);
+    await platformAdminPlansService.update(
+      "pro",
+      { allowances: { whatsappMonthly: null, smsMonthly: 0, socialMonthly: undefined }, extraPrices: { whatsappPence: null, socialPence: 7, smsPence: null } },
+      ACTOR,
+    );
+    const patch = vi.mocked(planRepository.update).mock.calls[0]![1];
+    expect(patch).toStrictEqual({
+      allowances: { smsMonthly: 0, socialMonthly: 60, scrapeMonthly: 200 },
+      extraPrices: { scrapePence: 10, socialPence: 7 },
+    });
+  });
+
+  it("create stores the allowances and prices and audits them", async () => {
+    vi.mocked(planRepository.findByCode).mockResolvedValue(null);
+    vi.mocked(planRepository.create).mockResolvedValue(row(stored) as never);
+    const out = await platformAdminPlansService.create({ code: "pro", name: "Pro", priceCents: 1, ...stored }, ACTOR);
+    expect(vi.mocked(planRepository.create).mock.calls[0]![0]).toMatchObject(stored);
+    expect(out).toMatchObject(stored);
+    expect(vi.mocked(platformAdminAuditRepository.create).mock.calls[0]![0]).toMatchObject({ metadata: { to: stored } });
+  });
+
+  it("an update without them leaves them alone", async () => {
+    vi.mocked(planRepository.findByCode).mockResolvedValue(row(stored) as never);
+    vi.mocked(planRepository.update).mockResolvedValue(row(stored) as never);
+    await platformAdminPlansService.update("pro", { name: "Pro 2" }, ACTOR);
+    expect(vi.mocked(planRepository.update).mock.calls[0]![1]).toEqual({ name: "Pro 2" });
+  });
+});

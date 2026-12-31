@@ -38,13 +38,13 @@ test.describe("Trip Explorer in the side menu", () => {
     },
   );
 
-  test("the admin menu: Daily Brief and seven pages on top, then one Settings group with every other admin page", { tag: "@smoke" }, async ({ page }) => {
+  test("the admin menu: Daily Brief, the everyday pages and Teams & Roles on top, then one Settings group with every other admin page", { tag: "@smoke" }, async ({ page }) => {
     const w = await shared.use(page);
     await openAdminMenu(page, w.agency.adminEmail);
 
     // Closed: the eight pages and the Settings button, nothing else.
     // Community Posts is third, right after Daily Brief and the admin dashboard (Home).
-    expect(await menuTestIds(page)).toEqual(["nav-daily-brief", "nav-home", "nav-community-posts", "nav-pipeline", "nav-trip-explorer", "nav-clients", "nav-departures", "nav-balances", "nav-messages", "nav-social-posts", "nav-integrations", "nav-section-settings"]);
+    expect(await menuTestIds(page)).toEqual(["nav-daily-brief", "nav-home", "nav-community-posts", "nav-pipeline", "nav-trip-explorer", "nav-clients", "nav-departures", "nav-balances", "nav-messages", "nav-social-posts", "nav-integrations", "nav-teams-&-roles", "nav-section-settings"]);
     const hrefs: Array<[string, string]> = [
       ["nav-daily-brief", "/agency/daily-brief"],
       ["nav-home", "/agency/overview"],
@@ -57,6 +57,7 @@ test.describe("Trip Explorer in the side menu", () => {
       ["nav-messages", "/agency/messages"],
       ["nav-social-posts", "/social-posts"],
       ["nav-integrations", "/agency/integrations"],
+      ["nav-teams-&-roles", "/agency/team"],
     ];
     for (const [id, href] of hrefs) expect(await hrefOf(page, id), id).toBe(href);
     await expect(page.getByTestId("nav-opportunities")).toHaveCount(0);
@@ -64,7 +65,7 @@ test.describe("Trip Explorer in the side menu", () => {
 
     // Settings opens onto its groups, with Tools as a loose item at the end.
     await page.getByTestId("nav-section-settings").click();
-    await expect.poll(async () => (await menuTestIds(page)).slice(11)).toEqual([
+    await expect.poll(async () => (await menuTestIds(page)).slice(12)).toEqual([
       "nav-section-settings",
       "nav-section-organisation",
       "nav-section-sales",
@@ -81,7 +82,7 @@ test.describe("Trip Explorer in the side menu", () => {
     await page.getByTestId("nav-section-settings").click();
 
     const groups: Array<[string, string[]]> = [
-      ["organisation", ["/agency/profile", "/agency/team", "/agency/branches", "/agency/homeworkers", "/hr"]],
+      ["organisation", ["/agency/profile", "/agency/branches", "/agency/homeworkers", "/hr"]],
       ["sales", ["/agency/targets", "/agency/tour-operators", "/agency/forwards", "/agency/leaderboard"]],
       ["account-info", ["/agency/billing", "/agency/usage"]],
       ["general", ["/agency/texts", "/settings/client-duplicates", "/agency/audit"]],
@@ -93,6 +94,8 @@ test.describe("Trip Explorer in the side menu", () => {
     // The Messages and Departures pages moved out of their old groups to the top: they are not repeated in Settings.
     await expect(page.locator('[data-testid="app-sidenav"] a[href="/agency/messages"]')).toHaveCount(1);
     await expect(page.locator('[data-testid="app-sidenav"] a[href="/agency/departures"]')).toHaveCount(1);
+    // Teams & Roles moved to the top too: it is not repeated under Organisation.
+    await expect(page.locator('[data-testid="app-sidenav"] a[href="/agency/team"]')).toHaveCount(1);
 
     // Moved to the Super Admin: no AI Assistant group, no Supplier Scrapers, no Data Management for the agency owner.
     await expect(page.getByTestId("nav-section-ai-assistant")).toHaveCount(0);

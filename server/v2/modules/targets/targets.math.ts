@@ -50,16 +50,18 @@ export interface SellerCandidate {
   name: string;
   /** The membership role in the shop (branch_members.org_role). */
   orgRole: string;
+  /** Invited, not accepted yet. */
+  pending?: boolean;
 }
 
 /**
- * Who sells in a shop: active members whose membership role is "agent", or who hold the agent role in the organisation
+ * Who sells in a shop: active members and pending invites whose membership role is "agent", or who hold the agent role in the organisation
  * as well (a manager or owner who also sells). Someone with only branch_manager / org_admin / social_media_manager /
- * referral roles is not a seller. `candidates` must already be the shop's ACTIVE members (removed, suspended people and
- * pending invites are not members); a person in two shops is a candidate, and so a seller, in each.
+ * referral roles is not a seller. `candidates` must already be the shop's active members and pending invites (removed and
+ * suspended people are not candidates); a person in two shops is a candidate, and so a seller, in each.
  */
-export function pickSellers(candidates: readonly SellerCandidate[], agentRoleUserIds: ReadonlySet<string>): Array<{ branchId: string; userId: string; name: string }> {
+export function pickSellers(candidates: readonly SellerCandidate[], agentRoleUserIds: ReadonlySet<string>): Array<{ branchId: string; userId: string; name: string; pending?: true }> {
   return candidates
     .filter((c) => c.orgRole === "agent" || agentRoleUserIds.has(c.userId))
-    .map((c) => ({ branchId: c.branchId, userId: c.userId, name: c.name.trim() }));
+    .map((c) => ({ branchId: c.branchId, userId: c.userId, name: c.name.trim(), ...(c.pending ? { pending: true as const } : {}) }));
 }

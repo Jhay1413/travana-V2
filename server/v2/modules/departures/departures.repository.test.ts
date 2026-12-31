@@ -48,7 +48,8 @@ describe("departuresRepository.listBalanceCandidates", () => {
     expect(text).toContain("<> 'LOST'");
     expect(text).toContain('"booking_table"."travel_date" >= ');
     expect(text).toContain("NOT ((");
-    expect(text).toContain('"booking_payments"');
+    // paid comes from the once-per-row money join (departures.repository.query-shape.test.ts).
+    expect(text).toContain("money.paid_pence");
     expect(params).toEqual(expect.arrayContaining(["o1", "b1", "2026-10-20"]));
   });
 

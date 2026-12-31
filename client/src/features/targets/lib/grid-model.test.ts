@@ -361,3 +361,11 @@ describe("break-even in the grid", () => {
     expect(buildRowModel(companyRow([plain]), [plain], "profit", "plan", DEC).sub).toBe("Shops plus homeworkers");
   });
 });
+
+describe("a pending agent in the grid model", () => {
+  it("sits in the shop agents group, keeps its flag and counts towards the shop", () => {
+    const rows = [gridRow({ key: "s", kind: "shop", memberCount: null }), gridRow({ key: "p", pending: true })];
+    expect(buildGroups(rows, "agent")[0].rows).toEqual([expect.objectContaining({ key: "p", pending: true })]);
+    expect(rowSub(rows[0], rows)).toBe("1 agent");
+  });
+});

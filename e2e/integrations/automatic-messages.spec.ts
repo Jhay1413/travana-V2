@@ -56,6 +56,11 @@ async function book(page: Page, agency: DealsAgency, phone = PHONE): Promise<Cli
 /** Waits for the background send to finish (it always leaves one log row), then returns the rows. */
 async function waitForLog(clientId: string, count = 1) {
   await expect.poll(async () => (await logRows(clientId)).length, { timeout: 20_000 }).toBeGreaterThanOrEqual(count);
+  // A send is reserved as "pending" first and settled once the provider answers: wait for that, so a check never
+  // races the settle (the usage recording that now starts beside the send can delay it by a moment).
+  await expect
+    .poll(async () => (await logRows(clientId)).filter((r) => r.status === "pending").length, { timeout: 20_000 })
+    .toBe(0);
   return logRows(clientId);
 }
 
@@ -101,6 +106,7 @@ test.describe("Automatic messages on the Messages page", () => {
     await page.getByTestId(`auto-template-chip-booking_confirmed::en_GB`).getByRole("button").click();
     await page.getByTestId("button-save-auto").click();
     await expect(page.getByTestId("auto-saved")).toBeVisible();
+    await page.getByTestId("button-auto-close").click();
     await expect(noteOf(page, "booking_confirmation")).toHaveText("On");
     await expect(noteOf(page, "booking_confirmation")).toHaveAttribute("data-tone", "green");
 
@@ -110,9 +116,11 @@ test.describe("Automatic messages on the Messages page", () => {
 
     // Switch the channel to text messages and back.
     await page.getByTestId("auto-channel-segmented").getByRole("button", { name: "Text message" }).click();
+    await page.getByTestId("auto-channel-confirm").getByRole("button", { name: "Change" }).click();
     await expect.poll(async () => (await dataOf<{ autoChannel: string }>(await page.request.get(SETTINGS))).autoChannel).toBe("sms");
     await expect(page.getByTestId("auto-channel-segmented").getByRole("button", { name: "Text message" })).toHaveAttribute("aria-pressed", "true");
     await page.getByTestId("auto-channel-segmented").getByRole("button", { name: "WhatsApp" }).click();
+    await page.getByTestId("auto-channel-confirm").getByRole("button", { name: "Change" }).click();
     await expect.poll(async () => (await dataOf<{ autoChannel: string }>(await page.request.get(SETTINGS))).autoChannel).toBe("whatsapp");
   });
 
@@ -433,5 +441,132 @@ test.describe("other roles in the agency are unaffected", () => {
     const manager = await seedMember({ orgId: agency.orgId, branchId: agency.branchId, orgRole: "branch_manager" });
     await expectLoginOk(request, manager.email);
     expect((await request.get(READINESS)).status()).toBe(200);
+  });
+});
+
+test.describe("The Send on switch", () => {
+  const option = (page: Page, name: string) => page.getByTestId("auto-channel-segmented").getByRole("button", { name });
+
+  const confirmDialog = (page: Page) => page.getByTestId("auto-channel-confirm");
+  const confirmChange = (page: Page) => confirmDialog(page).getByRole("button", { name: "Change" }).click();
+
+  test("asks before saving, and Cancel or Escape changes nothing and sends no request", async ({ page }) => {
+    const agency = await seedDealsAgency();
+    await connectFakeWhatsapp(agency.orgId);
+    await openAutomatic(page, agency.adminEmail);
+    const writes: string[] = [];
+    page.on("request", (r) => {
+      if (r.method() !== "GET" && r.url().includes("/api/v2/")) writes.push(`${r.method()} ${r.url()}`);
+    });
+
+    await option(page, "Text message").click();
+    await expect(confirmDialog(page)).toContainText("Send every automatic message by text message?");
+    await confirmDialog(page).getByRole("button", { name: "Cancel" }).click();
+    await expect(confirmDialog(page)).toHaveCount(0);
+
+    await option(page, "Text message").click();
+    await expect(confirmDialog(page)).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(confirmDialog(page)).toHaveCount(0);
+
+    await expect(option(page, "WhatsApp")).toHaveAttribute("aria-pressed", "true");
+    expect(writes).toEqual([]);
+    expect((await dataOf<{ autoChannel: string }>(await page.request.get(SETTINGS))).autoChannel).toBe("whatsapp");
+  });
+
+  test("shows the new value at once while the save is still going, and goes back when the save fails", async ({ page }) => {
+    const agency = await seedDealsAgency();
+    await connectFakeWhatsapp(agency.orgId);
+    await openAutomatic(page, agency.adminEmail);
+    await expect(option(page, "WhatsApp")).toHaveAttribute("aria-pressed", "true");
+
+    // Hold the save, so what is on screen cannot have come from the server.
+    let release: () => void = () => undefined;
+    let fail = false;
+    let held = new Promise<void>((resolve) => (release = resolve));
+    await page.route("**/api/v2/**", async (route) => {
+      if (route.request().method() !== "PUT" || !route.request().url().includes("booking_confirmation")) return route.fallback();
+      await held;
+      if (fail) return route.fulfill({ status: 500, json: { success: false, message: "Something went wrong" } });
+      return route.fallback();
+    });
+
+    await option(page, "Text message").click();
+    await confirmChange(page);
+    await expect(option(page, "Text message")).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByTestId("auto-channel-saving")).toBeVisible();
+    await expect(option(page, "WhatsApp")).toBeDisabled();
+    release();
+    await expect(page.getByTestId("auto-channel-saving")).toBeHidden();
+    await expect.poll(async () => (await dataOf<{ autoChannel: string }>(await page.request.get(SETTINGS))).autoChannel).toBe("sms");
+
+    fail = true;
+    held = new Promise<void>((resolve) => (release = resolve));
+    await option(page, "WhatsApp").click();
+    await confirmChange(page);
+    await expect(option(page, "WhatsApp")).toHaveAttribute("aria-pressed", "true");
+    release();
+    await expect(page.getByTestId("auto-top-error")).toBeVisible();
+    await expect(option(page, "Text message")).toHaveAttribute("aria-pressed", "true");
+    await expect(option(page, "Text message")).toBeEnabled();
+    expect((await dataOf<{ autoChannel: string }>(await page.request.get(SETTINGS))).autoChannel).toBe("sms");
+  });
+});
+
+test.describe("The Edit pop-up", () => {
+  const dialog = (page: Page) => page.getByTestId("auto-editor-dialog");
+  const discard = (page: Page) => page.getByTestId("discard-dialog");
+
+  test("opens for the row pressed, asks before losing changes, saves, and hands focus back", async ({ page }) => {
+    const agency = await seedDealsAgency();
+    await connectFakeWhatsapp(agency.orgId);
+    await openAutomatic(page, agency.adminEmail);
+    // No editor on the page until Edit is pressed.
+    await expect(page.getByTestId("auto-editor")).toHaveCount(0);
+
+    const edit = page.getByTestId("button-edit-out_of_hours");
+    await edit.click();
+    await expect(dialog(page)).toBeVisible();
+    await expect(page.getByTestId("auto-editor")).toHaveAttribute("data-key", "out_of_hours");
+    await expect(page.getByTestId("auto-editor-title")).toContainText(/out.of.hours/i);
+    await expect(dialog(page).locator(":focus")).toHaveCount(1);
+
+    // Nothing changed: Escape just closes, and focus is back on the row's button.
+    await page.keyboard.press("Escape");
+    await expect(dialog(page)).toHaveCount(0);
+    await expect(edit).toBeFocused();
+
+    // With unsaved edits Escape asks first; keeping them leaves the pop-up and the text as they were.
+    await edit.click();
+    await page.getByTestId("textarea-auto-message").fill("We are closed just now.");
+    await page.keyboard.press("Escape");
+    await expect(discard(page)).toBeVisible();
+    await discard(page).getByRole("button", { name: "Keep editing" }).click();
+    await expect(page.getByTestId("textarea-auto-message")).toHaveValue("We are closed just now.");
+
+    // Discarding closes it and saves nothing.
+    await page.getByTestId("button-auto-close").click();
+    await discard(page).getByRole("button", { name: "Discard changes" }).click();
+    await expect(dialog(page)).toHaveCount(0);
+    await expect(edit).toBeFocused();
+    expect(await queryRows(`select 1 from auto_message_rules where org_id = $1`, [agency.orgId])).toHaveLength(0);
+
+    // Saving works from the pop-up, which stays open to say so and then closes without asking.
+    await edit.click();
+    await expect(page.getByTestId("textarea-auto-message")).toHaveValue("");
+    await page.getByTestId("textarea-auto-message").fill("We are closed just now.");
+    await page.getByTestId("button-save-auto").click();
+    await expect(page.getByTestId("auto-saved")).toBeVisible();
+    await expect(page.getByTestId("button-auto-close")).toHaveText("Close");
+    await page.getByTestId("button-auto-close").click();
+    await expect(dialog(page)).toHaveCount(0);
+    expect(await queryRows(`select 1 from auto_message_rules where org_id = $1 and sms_body = $2`, [agency.orgId, "We are closed just now."])).toHaveLength(1);
+
+    // The page is still usable: another row, from the staff-sent table, on a small screen.
+    await page.setViewportSize({ width: 390, height: 640 });
+    await page.getByTestId("button-edit-balance_new_date").click();
+    await expect(page.getByTestId("auto-editor")).toHaveAttribute("data-key", "balance_new_date");
+    await page.getByTestId("button-auto-close").click();
+    await expect(dialog(page)).toHaveCount(0);
   });
 });

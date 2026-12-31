@@ -11,6 +11,7 @@ vi.mock("../quote-share/quote-share.service", () => ({ quoteShareService: { veri
 vi.mock("../user/user.repository", () => ({ userRepository: { findById: vi.fn() } }));
 vi.mock("../whatsapp-templates/whatsapp-settings.service", () => ({ whatsappSettingsService: { getQuote: vi.fn() } }));
 vi.mock("../whatsapp-templates/whatsapp-templates.service", () => ({ whatsappTemplatesService: { list: vi.fn() } }));
+vi.mock("../usage/usage.service", () => ({ usageService: { recordUsage: vi.fn() } }));
 vi.mock("../sms/sms.service", async () => {
   const actual = await vi.importActual<typeof import("../sms/sms.service")>("../sms/sms.service").catch(() => null);
   return {
@@ -28,6 +29,7 @@ import { neonClientService } from "../neon-client/neon-client.service";
 import { organizationRepository } from "../organization/organization.repository";
 import { quoteShareService } from "../quote-share/quote-share.service";
 import { userRepository } from "../user/user.repository";
+import { usageService } from "../usage/usage.service";
 import { whatsappSettingsService } from "../whatsapp-templates/whatsapp-settings.service";
 import { whatsappTemplatesService } from "../whatsapp-templates/whatsapp-templates.service";
 import { isSmsConfigured, resolveQuoteToken, sendSms } from "../sms/sms.service";
@@ -174,6 +176,16 @@ describe("testSend", () => {
     expect(arg?.body).toMatch(/ - James, Tinas Travel$/);
     expect(out).toMatchObject({ status: "sent", channel: "sms" });
     expect(out.message).toContain("6789");
+  });
+
+  it("counts a sent test as a test text by the caller, and nothing when it fails", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    vi.mocked(sendSms).mockRejectedValueOnce(new Error("provider down"));
+    await quoteMessageService.testSend("o-u", "u-u");
+    expect(usageService.recordUsage).not.toHaveBeenCalled();
+    await quoteMessageService.testSend("o-u", "u-u");
+    expect(usageService.recordUsage).toHaveBeenCalledTimes(1);
+    expect(usageService.recordUsage).toHaveBeenCalledWith({ orgId: "o-u", metric: "sms", type: "test", source: "manual", userId: "u-u", channel: "sms" });
   });
 
   it("takes no recipient parameter at all", () => {

@@ -38,7 +38,6 @@ import {
   ERROR_TEXT,
   FIELD_LABEL,
   FIELD_TITLE,
-  H2,
   HELP,
   INPUT,
   LINK_BUTTON,
@@ -184,10 +183,12 @@ function ComingUp({ item }: { item: AutoMessageItem }) {
 interface AutomaticEditorProps {
   item: AutoMessageItem;
   channel: "whatsapp" | "sms";
+  /** Asks to close the pop-up (which asks first when something is unsaved). */
+  onClose: () => void;
 }
 
-/** The amber-bordered edit section for one message. Remount it (key) when another row is chosen. */
-export function AutomaticEditor({ item, channel }: AutomaticEditorProps) {
+/** The edit form for one message, shown in the editor pop-up. Remount it (key) for another message. */
+export function AutomaticEditor({ item, channel, onClose }: AutomaticEditorProps) {
   const update = useUpdateAutoMessage();
   const test = useSendAutoTest();
   const fields = editorFields(item, channel);
@@ -230,17 +231,8 @@ export function AutomaticEditor({ item, channel }: AutomaticEditorProps) {
   };
 
   return (
-    <section
-      aria-labelledby="auto-edit-heading"
-      className="flex min-w-0 flex-wrap gap-6 rounded-[20px] border border-[#FDE68A] bg-white p-[22px]"
-      data-testid="auto-editor"
-      data-key={item.key}
-    >
-      <div className="flex min-w-0 flex-[1.3_1_420px] flex-col gap-3.5">
-        <h2 id="auto-edit-heading" className={H2} data-testid="auto-editor-title">
-          Edit: {item.name}
-        </h2>
-
+    <div className="flex min-w-0 flex-wrap gap-6" data-testid="auto-editor" data-key={item.key}>
+      <div className="flex min-w-0 flex-[1.3_1_380px] flex-col gap-3.5">
         {fields.days ? (
           <div className="flex flex-wrap items-end gap-3.5">
             <label className={FIELD_LABEL}>
@@ -344,6 +336,9 @@ export function AutomaticEditor({ item, channel }: AutomaticEditorProps) {
               {test.isPending ? "Sending..." : "Send me a test"}
             </button>
           ) : null}
+          <button type="button" className={BTN_SECONDARY} onClick={onClose} data-testid="button-auto-close">
+            {dirty ? "Cancel" : "Close"}
+          </button>
           {dirty && !hasProblems(problems) && hasTestSend(item.key) ? (
             <span className={HELP} data-testid="auto-unsaved">
               Unsaved changes. The test sends the saved message.
@@ -364,6 +359,6 @@ export function AutomaticEditor({ item, channel }: AutomaticEditorProps) {
       </div>
 
       {staffSent ? null : <ComingUp item={item} />}
-    </section>
+    </div>
   );
 }

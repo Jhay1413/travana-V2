@@ -181,6 +181,31 @@ describe("the list filters", () => {
   });
 });
 
+describe("Balances due and the due date filter", () => {
+  // TODAY is 2026-12-17 and the due date is 98 days before travel.
+  it("'due' holds overdue and up to 31 days ahead, not later ones or unpriced ones", async () => {
+    const overdue = await deal({ travel: "2027-03-01" });
+    const edge = await deal({ travel: "2027-04-25" });
+    await deal({ travel: "2027-04-26" });
+    await deal({ sales: null });
+    const page = await balancesService.list(admin(), {}, NOW);
+    expect(page.rows.map((r) => r.bookingId)).toEqual([overdue.id, edge.id]);
+    expect(page.total).toBe(2);
+  });
+
+  it("filters on the due date in force, inclusive, with a matching count", async () => {
+    const early = await deal({ travel: "2027-06-07" }); // due 2027-03-01
+    const moved = await deal({ travel: "2027-09-01" });
+    await db.insert(bookingBalanceState).values({ bookingId: moved.id, orgId: orgA.id, dueDateOverride: "2027-03-31" });
+    await deal({ travel: "2027-07-08" }); // due 2027-04-01
+    const march = await balancesService.list(admin(), { filter: "all", dueFrom: "2027-03-01", dueTo: "2027-03-31", pageSize: "1" }, NOW);
+    expect(march.total).toBe(2);
+    expect(march.rows.map((r) => r.bookingId)).toEqual([early.id]);
+    const upTo = await balancesService.list(admin(), { filter: "all", dueTo: "2027-03-01" }, NOW);
+    expect(upTo.rows.map((r) => r.bookingId)).toEqual([early.id]);
+  });
+});
+
 describe("reminder reservations (the unique index is the final guard)", () => {
   beforeEach(async () => {
     // A throwaway DB created before the index covered 'pending' keeps the old predicate (drizzle-kit push does not rewrite

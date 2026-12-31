@@ -14,6 +14,7 @@ export function skippedPhrases(r: IsellCheckAllResult): string[] {
   const out: string[] = [];
   if (s.checkedToday > 0) out.push(`${s.checkedToday} checked today`);
   if (s.recentlyRequested > 0) out.push(`${s.recentlyRequested} requested in the last 10 minutes`);
+  if (s.alreadyWaiting > 0) out.push(`${s.alreadyWaiting} already waiting to be checked`);
   if (s.noHaysRef > 0) out.push(`${s.noHaysRef} without a HAY reference`);
   if (s.notLive > 0) out.push(`${s.notLive} lost or cancelled`);
   return out;
@@ -23,7 +24,9 @@ export interface IsellCheckAllSummary {
   headline: string;
   skipped: string;
   time: string;
-  /** The confirm button is only offered when something would be queued and the cap is respected. */
+  /** The agency's daily figure; empty for an unlimited agency. */
+  limit: string;
+  /** The confirm button is only offered when something would be queued. */
   canConfirm: boolean;
 }
 
@@ -31,11 +34,13 @@ export interface IsellCheckAllSummary {
 export function previewSummary(r: IsellCheckAllResult): IsellCheckAllSummary {
   const skipped = skippedPhrases(r);
   const skippedText = skipped.length > 0 ? `Skipped: ${skipped.join(", ")}.` : "";
-  if (r.overCap) {
+  const limit = r.dailyLimit === null ? "" : `Your daily limit is ${r.dailyLimit} checks. ${r.usedToday} used today.`;
+  if (r.dailyLimitReached) {
     return {
-      headline: `${r.queued} bookings would be checked, which is more than the ${r.maxPerPress} allowed at once.`,
+      headline: r.dailyLimit === 0 ? "Your plan includes no iSell checks a day." : `Today's limit of ${r.dailyLimit} checks is used up. Try again tomorrow.`,
       skipped: skippedText,
-      time: "Check a shop at a time, or try again once more have been checked.",
+      time: "",
+      limit: "",
       canConfirm: false,
     };
   }
@@ -44,11 +49,16 @@ export function previewSummary(r: IsellCheckAllResult): IsellCheckAllSummary {
       headline: r.total === 0 ? "There are no unpaid bookings to check." : "Nothing needs checking right now.",
       skipped: skippedText,
       time: "",
+      limit,
       canConfirm: false,
     };
   }
   return {
-    headline: `${r.queued} unpaid ${plural(r.queued, "booking", "bookings")} will be checked in iSell.`,
+    headline:
+      r.leftForLater > 0
+        ? `${r.queued} of ${r.queued + r.leftForLater} will be checked now. Press again later or tomorrow for the rest.`
+        : `${r.queued} unpaid ${plural(r.queued, "booking", "bookings")} will be checked in iSell.`,
+    limit,
     skipped: skippedText,
     time: `This takes ${minutesText(r.estimatedMinutes)} (an estimate). Results appear on each booking as they come in.`,
     canConfirm: true,
@@ -61,6 +71,6 @@ export function resultToast(r: IsellCheckAllResult): { title: string; descriptio
   const skipped = skippedPhrases(r);
   return {
     title: `${r.queued} ${plural(r.queued, "booking", "bookings")} queued for iSell`,
-    description: `Results appear in ${minutesText(r.estimatedMinutes)}.${skipped.length > 0 ? ` Skipped: ${skipped.join(", ")}.` : ""}`,
+    description: `Results appear in ${minutesText(r.estimatedMinutes)}.${r.leftForLater > 0 ? ` ${r.leftForLater} left for later.` : ""}${skipped.length > 0 ? ` Skipped: ${skipped.join(", ")}.` : ""}`,
   };
 }

@@ -9,6 +9,8 @@ const mocks = vi.hoisted(() => ({
   fetchOnlySocialsPost: vi.fn(),
   listAccounts: vi.fn(),
   setCoverByUrl: vi.fn(),
+  recordUsage: vi.fn(),
+  removeUsage: vi.fn(),
   repo: {
     findById: vi.fn(),
     update: vi.fn(),
@@ -49,7 +51,9 @@ vi.mock("../../utils/image-storage", () => ({
   presignImageKey: vi.fn(async (key: string) => `https://s3.test/${key}`),
 }));
 vi.mock("../quote/quote-image.service", () => ({ quoteImageService: { setCoverByUrl: mocks.setCoverByUrl } }));
-vi.mock("../usage/usage.service", () => ({ usageService: {} }));
+vi.mock("../usage/usage.service", () => ({
+  usageService: { recordUsage: mocks.recordUsage, removeUsageByDedupeKeys: mocks.removeUsage },
+}));
 vi.mock("../ai-embeddings/ai-embeddings.service", () => ({
   aiEmbeddingsService: { syncSource: vi.fn(), removeSourceById: vi.fn() },
 }));
@@ -642,5 +646,105 @@ describe("socialPostService.updateTravelDeal swaps the quote's cover with the po
       await socialPostService.updateTravelDeal("d1", { postImages: list, postImagesBaselineCover: "z" }, scope);
       expect(mocks.repo.update).toHaveBeenCalledWith("d1", { post_images: list });
     }
+  });
+});
+
+describe("socialPostService monthly usage", () => {
+  const FUTURE = new Date(Date.now() + 86_400_000);
+  const PAST = new Date(Date.now() - 86_400_000);
+  const IG_ACCOUNT = { ...FB_ACCOUNT, id: 90001, platform: "instagram" };
+  const IG_TARGET = { accountId: 90001, platform: "instagram" };
+  const scope = { orgId: "org-1", userId: "user-1", branchId: "branch-1", orgRole: "org_admin", orgRoles: ["org_admin"] } as never;
+  const deal = { id: "deal-1", quote_id: "quote-1", post: "hello", onlySocialsId: "os-1", postSchedule: FUTURE, only_socials_targets: FB_TARGET };
+  const when = FUTURE.toISOString();
+  const local = when.slice(0, 16);
+  const schedule = (accountIds: number[], as: never = scope) =>
+    socialPostService.schedulePost("deal-1", when, local, [1], [], [], as, undefined, accountIds);
+  const reschedule = (accountIds: number[]) =>
+    socialPostService.reschedulePost("deal-1", when, local, [1], [], "hello", [], scope, undefined, accountIds);
+  const events = () => mocks.recordUsage.mock.calls.map((c) => c[0]);
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.spyOn(console, "log").mockImplementation(() => undefined);
+    mocks.repo.findById.mockResolvedValue(deal);
+    mocks.repo.findByIdWithOrg.mockResolvedValue({ id: "deal-1", orgId: "org-1" });
+    mocks.repo.quoteBelongsToOrg.mockResolvedValue(true);
+    mocks.repo.update.mockResolvedValue({ ...deal });
+    mocks.repo.findOrgIdForQuote.mockResolvedValue(null);
+    mocks.prepareImagesForPost.mockResolvedValue({ imageUrls: [], files: [], upscaled: [], skipped: [] });
+    mocks.scheduleOnlySocialsPost.mockResolvedValue({ uuid: "os-1" });
+    mocks.rescheduleOnlySocialsPost.mockResolvedValue({ success: true });
+    mocks.listAccounts.mockReset().mockResolvedValue({ configured: true, accounts: [FB_ACCOUNT, IG_ACCOUNT] });
+    mocks.recordUsage.mockResolvedValue(undefined);
+    mocks.removeUsage.mockResolvedValue(undefined);
+  });
+
+  it("Facebook and Instagram count as two, each keyed by deal and account, for the user who scheduled", async () => {
+    await schedule([81085, 90001]);
+    await vi.waitFor(() => expect(mocks.recordUsage).toHaveBeenCalledTimes(2));
+    const common = { orgId: "org-1", metric: "social", source: "manual", userId: "user-1", branchId: "branch-1" };
+    expect(events()).toEqual([
+      { ...common, type: "facebook", dedupeKey: "social:deal-1:81085" },
+      { ...common, type: "instagram", dedupeKey: "social:deal-1:90001" },
+    ]);
+  });
+
+  it("a trusted scope counts as automatic against the deal's agency", async () => {
+    await schedule([81085], { orgId: null } as never);
+    await vi.waitFor(() => expect(mocks.recordUsage).toHaveBeenCalledTimes(1));
+    expect(events()[0]).toMatchObject({ orgId: "org-1", source: "auto", userId: null, branchId: null });
+  });
+
+  it("counts nothing when OnlySocials fails or the post cannot be saved", async () => {
+    mocks.scheduleOnlySocialsPost.mockRejectedValueOnce(new Error("down"));
+    await expect(schedule([81085])).rejects.toThrow("down");
+    mocks.repo.update.mockResolvedValueOnce(undefined);
+    await expect(schedule([81085])).rejects.toThrow();
+    expect(mocks.recordUsage).not.toHaveBeenCalled();
+  });
+
+  it("rescheduling with an added account records it under the same keys and removes nothing", async () => {
+    await reschedule([81085, 90001]);
+    await vi.waitFor(() => expect(mocks.recordUsage).toHaveBeenCalledTimes(2));
+    expect(events().map((e) => e.dedupeKey)).toEqual(["social:deal-1:81085", "social:deal-1:90001"]);
+    expect(mocks.removeUsage).not.toHaveBeenCalled();
+  });
+
+  it("removes an account taken off a post that has not gone out", async () => {
+    mocks.repo.findById.mockResolvedValue({ ...deal, only_socials_targets: [...FB_TARGET, IG_TARGET] });
+    await reschedule([81085]);
+    await vi.waitFor(() => expect(mocks.removeUsage).toHaveBeenCalledWith("org-1", "social", ["social:deal-1:90001"]));
+  });
+
+  it("keeps the count of a removed account once the post time has passed", async () => {
+    mocks.repo.findById.mockResolvedValue({ ...deal, postSchedule: PAST, only_socials_targets: [...FB_TARGET, IG_TARGET] });
+    await reschedule([81085]);
+    await vi.waitFor(() => expect(mocks.recordUsage).toHaveBeenCalled());
+    expect(mocks.removeUsage).not.toHaveBeenCalled();
+  });
+
+  it("deleting a future post removes its events", async () => {
+    mocks.repo.findById.mockResolvedValue({ ...deal, only_socials_targets: [...FB_TARGET, IG_TARGET] });
+    await socialPostService.deleteScheduledPost("deal-1", scope);
+    await vi.waitFor(() =>
+      expect(mocks.removeUsage).toHaveBeenCalledWith("org-1", "social", ["social:deal-1:81085", "social:deal-1:90001"]),
+    );
+  });
+
+  it("deleting a post that already went out keeps it counted", async () => {
+    mocks.repo.findById.mockResolvedValue({ ...deal, postSchedule: PAST });
+    await socialPostService.deleteScheduledPost("deal-1", scope);
+    expect(mocks.removeUsage).not.toHaveBeenCalled();
+  });
+
+  it("a recording failure never fails scheduling or deleting", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    mocks.recordUsage.mockRejectedValue(new Error("db"));
+    mocks.removeUsage.mockRejectedValue(new Error("db"));
+    await expect(schedule([81085])).resolves.toMatchObject({ deal: { id: "deal-1" } });
+    await expect(socialPostService.deleteScheduledPost("deal-1", scope)).resolves.toMatchObject({ id: "deal-1" });
+    await vi.waitFor(() => expect(error).toHaveBeenCalledTimes(2));
+    error.mockRestore();
   });
 });

@@ -7,6 +7,9 @@ import { BALANCE_CATEGORY, purposesForTrigger, smsRowMatchesPurpose } from '../c
 import { withAgencySignature } from '../customer-messaging/customer-messaging.seeds';
 import type { SkipReason } from '../customer-messaging/customer-messaging.types';
 import type { AutoMessagePurpose } from '@shared/schema';
+import type { UsageTypeKey } from '@shared/usage/usage.contract';
+import { usageService } from '../usage/usage.service';
+import { usageAllowanceService } from '../usage/usage-allowance.service';
 import {
   platformAdminCreditsRepository,
   startOfMonthUtc,
@@ -24,7 +27,8 @@ import {
  */
 export async function consumeSmsCredit(orgId: string): Promise<ConsumptionRecord> {
   try {
-    return await platformAdminCreditsRepository.consumeOneCredit(orgId, startOfMonthUtc());
+    const { allowance } = await usageAllowanceService.getTextAllowance(orgId);
+    return await platformAdminCreditsRepository.consumeOneCredit(orgId, startOfMonthUtc(), allowance);
   } catch (err) {
     console.error('[sms] credit consumption failed (open-fail; SMS will proceed):', err);
     return { enabled: false, overage: false, chargeId: null };
@@ -422,6 +426,11 @@ export interface TrackedSmsInput {
   triggerSource: string;
   triggeredBy?: string | null;
   triggeredByName?: string;
+  /** What the text was, for the Monthly usage page. Missing = sent by hand. */
+  usageType?: UsageTypeKey;
+  /** The staff member who sent it. Missing = an automatic send. */
+  userId?: string | null;
+  branchId?: string | null;
 }
 
 export type TrackedSmsOutcome = { ok: true; providerMessageId: string } | { ok: false; error: string };
@@ -445,6 +454,16 @@ export async function sendTrackedSms(input: TrackedSmsInput): Promise<TrackedSms
   const credit = await consumeSmsCredit(input.orgId);
   try {
     const result = await sendSms({ to: input.phone, body: input.body });
+    // Only a text that went out is counted. recordUsage never throws.
+    await usageService.recordUsage({
+      orgId: input.orgId,
+      metric: 'sms',
+      type: input.usageType ?? 'manual',
+      source: input.userId ? 'manual' : 'auto',
+      userId: input.userId,
+      branchId: input.branchId,
+      channel: 'sms',
+    });
     const msg = await smsRepository.createMessage({ ...baseRow, status: 'sent', providerMessageId: result.sid });
     if (credit.chargeId && msg?.id) await attachChargeToMessage(credit.chargeId, msg.id);
     return { ok: true, providerMessageId: result.sid };
@@ -547,6 +566,7 @@ export async function sendAutoSmsTemplates(opts: {
         phone,
         body: mergeTemplate(withAgencySignature(t.body, ctx.company_name), ctx),
         triggerSource: opts.triggerSource ?? opts.autoTrigger,
+        usageType: opts.purpose ?? purposesFor(opts.autoTrigger)[0],
       });
       if (outcome.ok) {
         sent++;

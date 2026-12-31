@@ -105,6 +105,14 @@ test.describe("who may use the page and the APIs", () => {
     await expect(page.getByTestId("manage-edit-details")).toHaveText("View details");
     await expect(page.getByTestId("manage-role-help")).toHaveText("Only the owner can change roles.");
     for (const r of ["org_admin", "branch_manager", "agent"]) await expect(page.getByTestId(`manage-role-${r}`)).toBeDisabled();
+    await expect(page.getByTestId("manage-sells")).toHaveCount(0);
+
+    // "Also sells": a manager sees it on an owner's or manager's row but cannot flip it, and the API refuses.
+    await manage(page, w.mia.id);
+    await expect(page.getByTestId("manage-sells")).toBeDisabled();
+    await expect(page.getByTestId("manage-sells-help")).toHaveText("Only the owner can change roles.");
+    const refused = await page.request.put(`/api/v2/organizations/me/members/${w.mia.id}/sells`, { data: { sells: true } });
+    expect(refused.status()).toBe(403);
 
     // People outside the manager's shop have no data: neutral "No data" status and no seen line; the figures count only their shop.
     // A suspended person stays "Access paused": that is known from the roster.
@@ -252,7 +260,7 @@ test.describe("the Team table", () => {
     await expect(page.getByTestId(`shop-badge-${agency.branchId}`)).toHaveText("Covered");
   });
 
-  test("an owner with no shop reads 'No shop' and an owner who also sells shows the extra pill and note", async ({ page }) => {
+  test("an owner with no shop reads 'No shop' and an owner who also sells shows the extra pill and the switch on", async ({ page }) => {
     const w = await seedManageWorld(page);
     await addRoleRow(w.agency.orgId, w.otto.id, "org_admin");
     await addRoleRow(w.agency.orgId, w.otto.id, "agent");
@@ -261,7 +269,7 @@ test.describe("the Team table", () => {
     await expect(role(page, w.otto.id)).toContainText("Owner");
     await expect(role(page, w.otto.id)).toContainText("Also sells");
     await manage(page, w.otto.id);
-    await expect(page.getByTestId("manage-also-sells")).toBeVisible();
+    await expect(page.getByTestId("manage-sells")).toBeChecked();
   });
 
   test("last seen is really recorded: 'Not seen yet' until the person uses the app, then 'Online now'", async ({ page }) => {
@@ -553,6 +561,58 @@ test.describe("the Manage panel", () => {
     expect(memberships).toHaveLength(2);
     expect(memberships.map((m) => m.orgRole)).toEqual(["branch_manager", "branch_manager"]);
     expect((await userRow(w.dan.id))?.orgRole).toBe("branch_manager");
+  });
+
+  test("the owner turns 'Also sells' on and off for a manager: Agent pill, kept after reload, logged, main role unchanged", async ({ page }) => {
+    const w = await seedManageWorld(page);
+    const mo = await seedMember({ orgId: w.agency.orgId, branchId: w.alpha, orgRole: "branch_manager", firstName: "Mo", lastName: "Manager" });
+    await openTeam(page);
+
+    // Not offered for an agent or a homeworker.
+    for (const other of [w.dan, w.hana]) {
+      await manage(page, other.id);
+      await expect(page.getByTestId("manage-sells"), other.name).toHaveCount(0);
+    }
+
+    await manage(page, mo.id);
+    await expect(page.getByTestId("manage-sells")).not.toBeChecked();
+    await page.getByTestId("manage-sells").click();
+    await expect(page.getByTestId("manage-sells")).toBeChecked();
+    await expect(role(page, mo.id)).toContainText("Also sells");
+
+    await page.reload();
+    await openTeam(page);
+    await manage(page, mo.id);
+    await expect(page.getByTestId("manage-sells")).toBeChecked();
+    await expect(role(page, mo.id)).toContainText("Manager");
+    await expect.poll(() => changeLines(page)).toContain("Mo Manager now also sells");
+    expect((await userRow(mo.id))?.orgRole).toBe("branch_manager");
+
+    await page.getByTestId("manage-sells").click();
+    await expect(page.getByTestId("manage-sells")).not.toBeChecked();
+    await expect(role(page, mo.id)).not.toContainText("Also sells");
+    await expect.poll(() => changeLines(page)).toContain("Mo Manager no longer sells");
+    expect((await userRow(mo.id))?.orgRole).toBe("branch_manager");
+  });
+
+  test("the owner turns 'Also sells' on for themselves: they stay Owner and their own roles gain Agent", async ({ page }) => {
+    const w = await seedManageWorld(page);
+    await openTeam(page);
+    await manage(page, w.olive.id);
+    await page.getByTestId("manage-sells").click();
+    await expect(page.getByTestId("manage-sells")).toBeChecked();
+    await expect(role(page, w.olive.id)).toContainText("Owner");
+    await expect(role(page, w.olive.id)).toContainText("Also sells");
+    await expect.poll(() => changeLines(page)).toContain("Olive Owner now also sells");
+    expect((await userRow(w.olive.id))?.orgRole).toBe("org_admin");
+    const me = (await (await page.request.get("/api/auth/user")).json()) as { orgRole: string; orgRoles: string[] };
+    expect(me.orgRole).toBe("org_admin");
+    expect(me.orgRoles).toContain("agent");
+
+    // Still an owner after turning it off again.
+    await page.getByTestId("manage-sells").click();
+    await expect(page.getByTestId("manage-sells")).not.toBeChecked();
+    expect((await userRow(w.olive.id))?.orgRole).toBe("org_admin");
   });
 
   test("a shop can be removed from a two-shop agent (no confirm needed), and the change is logged", async ({ page }) => {

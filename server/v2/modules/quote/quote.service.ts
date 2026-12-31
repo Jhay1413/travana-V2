@@ -36,7 +36,10 @@ import type {
   InsertQuoteAirportParking,
   InsertPassenger,
 } from "@shared/schema";
-import type { PortalStatus, QuoteChildKind, RecentEngagementOptions, SocialStatus, SocialStatusCounts } from "./quote.types";
+import type { FreeQuoteBoardFilters, FreeQuoteBoardQuery, PortalStatus, QuoteChildKind, RecentEngagementOptions, SocialStatus, SocialStatusCounts } from "./quote.types";
+import { COMMUNITY_REGION_KEYS, COMMUNITY_REGION_LABELS } from "@shared/community/community-region";
+import type { SocialBoardFacets } from "@shared/social/social-board.contract";
+import { withSelected } from "../../utils/facet-values";
 import { getLondonDayRange } from "../../utils/london-time";
 import { activityLogService } from "../activity-log/activity-log.service";
 
@@ -122,6 +125,9 @@ function buildCruiseData(src: CruisePayloadData & { main_tour_operator_id?: unkn
 }
 
 type CreateQuotePayload = InsertQuote & QuoteRelationData;
+
+/** The most destinations the board's filter lists (picked ones come on top). */
+const BOARD_DEST_LIMIT = 200;
 
 /** What createSocialQuote takes: a create-quote payload without the transaction it makes itself. */
 export type SocialQuotePayload = Omit<CreateQuotePayload, 'transaction_id' | 'isFreeQuote'>;
@@ -435,12 +441,26 @@ export const newQuoteService = {
     return newQuoteRepository.findByStatus(status, scope);
   },
 
-  async listFreeQuotesPaginated(page: number = 0, pageSize: number = 12, scheduledOnly = false, scheduleFilter = "none", search = "", rangeStart = "", rangeEnd = "", scope: ScopeOrTrusted, unscheduledOnly = false, showOnPortal = false, portalStatus: PortalStatus = "all", tagNames: string[] = [], socialStatus?: SocialStatus) {
-    return newQuoteRepository.findFreeQuotesPaginated(page, pageSize, scheduledOnly, scheduleFilter, search, rangeStart, rangeEnd, scope, unscheduledOnly, showOnPortal, portalStatus, tagNames, socialStatus);
+  async listFreeQuotesPaginated(page: number = 0, pageSize: number = 12, scheduledOnly = false, scheduleFilter = "none", search = "", rangeStart = "", rangeEnd = "", scope: ScopeOrTrusted, unscheduledOnly = false, showOnPortal = false, portalStatus: PortalStatus = "all", tagNames: string[] = [], socialStatus?: SocialStatus, board?: FreeQuoteBoardFilters) {
+    return newQuoteRepository.findFreeQuotesPaginated(page, pageSize, scheduledOnly, scheduleFilter, search, rangeStart, rangeEnd, scope, unscheduledOnly, showOnPortal, portalStatus, tagNames, socialStatus, board);
   },
 
   async getFreeQuoteStatusCounts(search: string = "", tagNames: string[] = [], scope: ScopeOrTrusted): Promise<SocialStatusCounts> {
     return newQuoteRepository.countFreeQuotesBySocialStatus(search, tagNames, scope);
+  },
+
+  /** The Social posts board's facets: every type tile in order, and the destinations busiest first. */
+  async getFreeQuoteBoardFacets(query: FreeQuoteBoardQuery, scope: ScopeOrTrusted): Promise<SocialBoardFacets> {
+    const counts = await newQuoteRepository.countFreeQuoteBoardFacets(query, scope);
+    const types: SocialBoardFacets["types"] = COMMUNITY_REGION_KEYS.map((key) => ({ key, label: COMMUNITY_REGION_LABELS[key], count: counts.types[key] }));
+    if (counts.types.other > 0 || query.board.types.includes("other")) {
+      types.push({ key: "other", label: COMMUNITY_REGION_LABELS.other, count: counts.types.other });
+    }
+    // Picked places stay listed (with their count) even when they fall outside the busiest ones.
+    const picked = new Set(query.board.dests.map((d) => d.trim().toLowerCase()));
+    const sorted = withSelected(counts.dests, []);
+    const listed = sorted.filter((d, i) => i < BOARD_DEST_LIMIT || picked.has(d.value.toLowerCase()));
+    return { total: counts.total, statuses: counts.statuses, types, dests: withSelected(listed, query.board.dests, true) };
   },
 
   /** One free (social) quote as the board's card row; 404 when it is outside the caller's scope or not a live free quote. */

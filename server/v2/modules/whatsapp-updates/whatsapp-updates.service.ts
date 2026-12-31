@@ -19,6 +19,7 @@ import {
   sendTemplate,
   templateRecipient,
 } from "../whatsapp-templates/whatsapp-delivery.service";
+import { resolveWhatsappRecipient } from "../whatsapp-templates/whatsapp-recipient.service";
 import { whatsappSettingsService } from "../whatsapp-templates/whatsapp-settings.service";
 import type { SendTemplateResponse, TemplateRecipient, WhatsappTemplateSettings } from "../whatsapp-templates/whatsapp-templates.types";
 import type {
@@ -113,7 +114,11 @@ async function sendViaTemplate(args: TemplateSend): Promise<SendTemplateResponse
     console.warn(`[whatsapp-updates] template "${args.settings.templateName}" rejected: ${reason}`, res);
     throw new AppError(`WhatsApp didn't accept the update: ${reason}`, 502, true, "template_failed");
   }
-  await messagesService.afterStaffSend(args.orgId, res.conversation_id, args.userId);
+  await messagesService.afterStaffSend(args.orgId, res.conversation_id, args.userId, {
+    type: "update",
+    channelId: args.channelId,
+    channelType: "whatsapp",
+  });
   sendGuard.record(args.guardKey);
   return res;
 }
@@ -122,7 +127,7 @@ async function sendViaTemplate(args: TemplateSend): Promise<SendTemplateResponse
 // closed (the caller then uses the template); any other failure throws.
 async function sendFreeText(orgId: string, userId: string, conversationId: string, channelId: string, text: string): Promise<boolean> {
   try {
-    const sent = await messagesService.send(orgId, { conversation_id: conversationId, channel_id: channelId, message_type: "text", text }, userId);
+    const sent = await messagesService.send(orgId, { conversation_id: conversationId, channel_id: channelId, message_type: "text", text }, userId, { type: "update", channelType: "whatsapp" });
     if (sent?.status === "failed" || sent?.error_message) {
       const reason = sent.error_message ?? "";
       if (isWindowMessage(reason)) return false;
@@ -197,11 +202,12 @@ export const whatsappUpdatesService = {
     const text = rawText.trim();
     // Out-of-scope clients read as 404.
     const client = await neonClientService.getNeonClientById(clientId, scope);
-    const link = await contactLinkService.getByClient(clientId, scope);
 
     const channels = await channelsService.listChannels(true);
     const channel = pickWhatsappChannel(channels.filter((c) => c.id === channelId), null);
     if (!channel) throw new AppError("Choose an active, verified WhatsApp channel", 400);
+    // The profile number wins over a linked contact with a different one.
+    const recipient = await resolveWhatsappRecipient({ orgId, clientId, profilePhone: client.phoneNumber });
 
     const template = async (conversationId: string | null): Promise<SendWhatsappUpdateResult> => {
       const settings = await whatsappSettingsService.getUpdate(orgId);
@@ -211,24 +217,24 @@ export const whatsappUpdatesService = {
         text,
         settings,
         channelId: channel.id,
-        recipient: templateRecipient({ conversationId, contactId: link.contactId, phone: client.phoneNumber }),
+        recipient: templateRecipient({ conversationId, contactId: recipient.contactId, phone: client.phoneNumber }),
         clientFirstName: client.firstName,
         guardKey: `${orgId}:client:${clientId}:${textHash(text)}`,
       });
-      // Sent by phone number alone: SendSeven made a contact we have not linked yet.
-      if (!link.contactId) await linkClientToConversationContact(res.conversation_id, clientId, scope);
+      // Sent by phone number alone (SendSeven made a contact we have not linked yet), or to the profile number's contact.
+      if (!recipient.contactId || recipient.replacesContactId) await linkClientToConversationContact(res.conversation_id, clientId, scope);
       return { conversationId: res.conversation_id, viaTemplate: true };
     };
 
     // Never messaged the business number: the window is closed by definition.
-    if (!link.contactId) {
+    if (!recipient.contactId) {
       const settings = await whatsappSettingsService.getUpdate(orgId);
       if (!settings.templateName) throw new AppError(MISSING_TEMPLATE_MESSAGE, 409, true, "update_template_missing");
       if (!normalisePhone(client.phoneNumber)) throw new AppError("This client has no phone number to message on WhatsApp", 422);
       return await template(null);
     }
 
-    const lookup = { contact_id: link.contactId, channel_id: channel.id };
+    const lookup = { contact_id: recipient.contactId, channel_id: channel.id };
     const existing = (await conversationsService.checkExisting(lookup)) as CheckExistingResponse;
     if (isWindowClosed(existing)) return await template(existing.existing_open_conversation_id ?? null);
 
@@ -241,7 +247,10 @@ export const whatsappUpdatesService = {
       conversationId = opened.conversation_id;
     }
 
-    if (await sendFreeText(orgId, userId, conversationId, channel.id, text)) return { conversationId, viaTemplate: false };
+    if (await sendFreeText(orgId, userId, conversationId, channel.id, text)) {
+      if (recipient.replacesContactId) await linkClientToConversationContact(conversationId, clientId, scope);
+      return { conversationId, viaTemplate: false };
+    }
     return await template(conversationId);
   },
 };

@@ -16,6 +16,7 @@ vi.mock("./invite.repository", () => ({
     deletePendingUserWithBranch: vi.fn(),
   },
 }));
+vi.mock("../user-org-roles/user-org-roles.service", () => ({ userOrgRolesService: { addRole: vi.fn() } }));
 vi.mock("../homeworker/homeworker.service", () => ({ homeworkerService: { invite: vi.fn() } }));
 vi.mock("../organization/organization-seat.service", () => ({
   organizationSeatService: { assertSeatAvailable: vi.fn() },
@@ -33,6 +34,7 @@ import { homeworkerService } from "../homeworker/homeworker.service";
 import { branchRepository } from "../branch/branch.repository";
 import { organizationSeatService } from "../organization/organization-seat.service";
 import { organizationAuditService } from "../organization/organization-audit.service";
+import { userOrgRolesService } from "../user-org-roles/user-org-roles.service";
 
 // A branch manager actor bound to branch b1.
 const MANAGER = { orgId: "o1", userId: "m1", orgRole: "branch_manager", branchId: "b1" };
@@ -369,5 +371,73 @@ describe("inviteService resend / revoke audit", () => {
     vi.mocked(inviteRepository.findById).mockResolvedValue({ id: "u5", orgId: "o1", inviteToken: null } as never);
     await expect(inviteService.revoke("u5", ADMIN)).rejects.toMatchObject({ statusCode: 400 });
     expect(organizationAuditService.record).not.toHaveBeenCalled();
+  });
+});
+
+describe("inviteService.send — alsoSells", () => {
+  const requestActor = { userId: "a1", ipAddress: null, userAgent: null, impersonating: false };
+  const OWNER = { orgId: "o1", userId: "a1", orgRole: "org_admin", branchId: null, requestActor };
+  const invite = { email: "m@y.com", branchId: "b1", orgRole: "branch_manager" as const };
+
+  beforeEach(() => {
+    vi.mocked(branchRepository.findById).mockResolvedValue({ id: "b1" } as never);
+    vi.mocked(inviteRepository.findByEmail).mockResolvedValue(null as never);
+    vi.mocked(inviteRepository.getOrgName).mockResolvedValue("Acme");
+    vi.mocked(inviteRepository.createPendingUserWithBranchMembership).mockResolvedValue({ id: "u7" } as never);
+  });
+
+  const created = () => vi.mocked(inviteRepository.createPendingUserWithBranchMembership).mock.calls[0]!;
+
+  it("adds the agent role with the pending manager, keeping the main role, and audits it", async () => {
+    await inviteService.send({ ...invite, alsoSells: true }, OWNER);
+
+    const [userValues, member, extra] = created();
+    expect(userValues.orgRole).toBe("branch_manager");
+    expect(member.orgRole).toBe("branch_manager");
+    expect(extra).toEqual(["agent"]);
+    expect(organizationAuditService.record).toHaveBeenCalledWith(
+      expect.objectContaining({ action: "invite.send", metadata: expect.objectContaining({ alsoSells: true }) }),
+    );
+  });
+
+  it("adds nothing when it is off", async () => {
+    await inviteService.send(invite, OWNER);
+    expect(created()[2]).toEqual([]);
+  });
+
+  it("refuses it for any role but branch manager", async () => {
+    await expect(inviteService.send({ ...invite, orgRole: "agent", alsoSells: true }, OWNER)).rejects.toMatchObject({ statusCode: 400 });
+    await expect(
+      inviteService.send({ email: "h@y.com", orgRole: "homeworker", alsoSells: true }, OWNER),
+    ).rejects.toMatchObject({ statusCode: 400 });
+    expect(homeworkerService.invite).not.toHaveBeenCalled();
+    expect(inviteRepository.createPendingUserWithBranchMembership).not.toHaveBeenCalled();
+  });
+
+  it("is for the owner only", async () => {
+    await expect(
+      inviteService.send({ ...invite, alsoSells: true }, { ...OWNER, orgRole: "social_media_manager" }),
+    ).rejects.toMatchObject({ statusCode: 403 });
+    expect(inviteRepository.createPendingUserWithBranchMembership).not.toHaveBeenCalled();
+  });
+
+  describe("on a repeat invite", () => {
+    beforeEach(() => {
+      vi.mocked(inviteRepository.findByEmail).mockResolvedValue(
+        { id: "u5", orgId: "o1", inviteToken: "t", orgRole: "branch_manager" } as never,
+      );
+      vi.mocked(inviteRepository.findById).mockResolvedValue({ id: "u5", orgId: "o1", inviteToken: "t", email: "m@y.com" } as never);
+    });
+
+    it("adds the role when ticked", async () => {
+      await inviteService.send({ ...invite, alsoSells: true }, OWNER);
+      expect(userOrgRolesService.addRole).toHaveBeenCalledWith("u5", "o1", "agent", requestActor);
+      expect(inviteRepository.updateUser).toHaveBeenCalled();
+    });
+
+    it.each([false, undefined])("changes no role when it is %s", async (alsoSells) => {
+      await inviteService.send({ ...invite, alsoSells }, OWNER);
+      expect(userOrgRolesService.addRole).not.toHaveBeenCalled();
+    });
   });
 });

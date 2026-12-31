@@ -1,6 +1,6 @@
 import { keepPreviousData, useQuery, useInfiniteQuery } from "@tanstack/react-query";
 import { quoteApi } from "@/api";
-import type { FreeQuoteStatusCounts, QuoteEngagementRow, SocialStatusFilter } from "./quote.api";
+import type { FreeQuoteStatusCounts, QuoteEngagementRow, SocialStatusFilter, BoardFacetParams, BoardListFilters } from "./quote.api";
 import { engagementKey, type QuoteEngagementScope } from "./engagement-params";
 import type { EnrichedQuote, QuoteFilters, PortalStatus } from "@/features/quote/types";
 
@@ -49,10 +49,11 @@ export function useFreeQuotesInfinite(
   tags: string[] = [],
   options?: { enabled?: boolean },
   socialStatus?: SocialStatusFilter,
+  boardFilters?: BoardListFilters,
 ) {
   return useInfiniteQuery({
-    queryKey: [...quoteKeys.freeQuotes(), scheduledOnly ? "scheduled" : "all", scheduleFilter, search, rangeStart, rangeEnd, unscheduledOnly, showOnPortal, portalStatus, tags, socialStatus ?? null],
-    queryFn: ({ pageParam = 0 }) => quoteApi.getFreeQuotes(pageParam, pageSize, scheduledOnly, scheduleFilter, search, rangeStart, rangeEnd, unscheduledOnly, showOnPortal, portalStatus, tags, socialStatus),
+    queryKey: [...quoteKeys.freeQuotes(), scheduledOnly ? "scheduled" : "all", scheduleFilter, search, rangeStart, rangeEnd, unscheduledOnly, showOnPortal, portalStatus, tags, socialStatus ?? null, boardFilters ?? null],
+    queryFn: ({ pageParam = 0 }) => quoteApi.getFreeQuotes(pageParam, pageSize, scheduledOnly, scheduleFilter, search, rangeStart, rangeEnd, unscheduledOnly, showOnPortal, portalStatus, tags, socialStatus, boardFilters),
     getNextPageParam: (lastPage) => {
       return lastPage.hasMore ? lastPage.page + 1 : undefined;
     },
@@ -65,6 +66,15 @@ export function useFreeQuoteStatusCounts(search = "", tags: string[] = []) {
   return useQuery<FreeQuoteStatusCounts>({
     queryKey: [...quoteKeys.freeQuotes(), "status-counts", search, tags],
     queryFn: () => quoteApi.getFreeQuoteStatusCounts(search, tags),
+  });
+}
+
+/** Social posts board counts. Under freeQuotes(), so the list's invalidations refresh it too. */
+export function useFreeQuoteBoardFacets(params: BoardFacetParams) {
+  return useQuery({
+    queryKey: [...quoteKeys.freeQuotes(), "board-facets", params],
+    queryFn: () => quoteApi.getFreeQuoteBoardFacets(params),
+    placeholderData: keepPreviousData,
   });
 }
 

@@ -67,6 +67,12 @@ export const orgMemberController = {
     successResponse(res, data, suspended ? 'Member suspended' : 'Member reactivated');
   }),
 
+  setSells: asyncHandler(async (req: Request, res: Response) => {
+    const sells = req.body.sells === true;
+    const data = await orgMemberService.setSells(requireOrgId(req), userIdParam(req), sells, getRequestActor(req));
+    successResponse(res, data, sells ? 'Member now also sells' : 'Member no longer sells');
+  }),
+
   assignBranch: asyncHandler(async (req: Request, res: Response) => {
     const data = await orgMemberService.assignToBranch(
       requireOrgId(req), userIdParam(req), req.body.branchId as string,

@@ -192,9 +192,12 @@ function bookingBranch(scope: Scope): SQL {
       AND ${scopeWhere(scope)}`;
 }
 
-/** `(... UNION ALL ...) AS src`, for the FROM clause. */
+/**
+ * `(... UNION ALL ...) AS src`, for the FROM clause. The OFFSET 0 stops Postgres flattening it: flattened, a column a
+ * query names several times (destination, price) is run and JIT compiled once per mention, which takes many seconds.
+ */
 export function sourceFrom(scope: Scope): SQL {
-  return sql`(${enquiryBranch(scope)} UNION ALL ${quoteBranch(scope)} UNION ALL ${bookingBranch(scope)}) AS src`;
+  return sql`(SELECT * FROM (${enquiryBranch(scope)} UNION ALL ${quoteBranch(scope)} UNION ALL ${bookingBranch(scope)}) AS stages OFFSET 0) AS src`;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

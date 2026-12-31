@@ -194,6 +194,16 @@ export const userOrgRolesRepository = {
     return row?.role ?? null;
   },
 
+  /** The organisation and main (primary) role stored on the `user` row. */
+  async findUserOrgStanding(userId: string): Promise<{ orgId: string | null; orgRole: string | null } | null> {
+    const [row] = await db
+      .select({ orgId: user.orgId, orgRole: user.orgRole })
+      .from(user)
+      .where(eq(user.id, userId))
+      .limit(1);
+    return row ?? null;
+  },
+
   /** Update the legacy `orgRole` column on the `user` table. */
   async updateUserOrgRole(userId: string, orgRole: string): Promise<void> {
     await db

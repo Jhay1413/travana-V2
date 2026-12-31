@@ -6,7 +6,7 @@ import { cn } from "@/lib/utils";
 import { requestErrorMessage } from "@/lib/request-error";
 import { useCreateShops } from "../api/use-onboarding-mutations";
 import { visibleBranches } from "../lib/branches";
-import { blankShop, isBlankShop, updateRow } from "../lib/rows";
+import { blankShop, isBlankShop, toShopInput, updateRow } from "../lib/rows";
 import { shopSchema } from "../lib/schemas";
 import { SheetError, readSheetFile, tableToShops } from "../lib/sheet";
 import { addEmails } from "../lib/sent";
@@ -15,6 +15,7 @@ import { downloadOnboardingTemplate } from "../lib/templates";
 import { validateRows } from "../lib/validation";
 import { useOnboarding } from "../state/onboarding-context";
 import type { ShopRow } from "../types";
+import { SellsCheckbox } from "./also-sells";
 import { Field } from "./field";
 import { CARD_CLASS, ERROR_TEXT, INPUT_CLASS, LINK_BUTTON, MUTED_LINK_BUTTON } from "./styles";
 import { StepLayout } from "./step-layout";
@@ -147,7 +148,7 @@ export function ShopsStep() {
     const rowIds = filled.map((r) => r.id);
     try {
       const { results: shopResults } = await createShops.mutateAsync(
-        filled.flatMap((r) => (r.data ? [r.data] : [])),
+        filled.flatMap((r) => (r.data ? [toShopInput(r.data)] : [])),
       );
       const { saved, failures: failed, managerWarnings, managerInvitedRows } = splitShopResults(rowIds, shopResults);
       // Remember who was invited as a shop manager, so the Team step never invites them twice.
@@ -312,15 +313,25 @@ export function ShopsStep() {
                   />
                 </Field>
                 <Field id="shop-manager-email" label="Manager email (optional)" error={errors.managerEmail}>
-                  <Input
-                    id="shop-manager-email"
-                    type="email"
-                    placeholder="manager@ (leave blank for no invite)"
-                    value={shop.managerEmail}
-                    className={INPUT_CLASS}
-                    aria-invalid={errors.managerEmail ? true : undefined}
-                    onChange={(e) => update(shop.id, { managerEmail: e.target.value })}
-                  />
+                  <div className="flex items-center gap-2 text-[12px]">
+                    <Input
+                      id="shop-manager-email"
+                      type="email"
+                      placeholder="manager@ (leave blank for no invite)"
+                      value={shop.managerEmail}
+                      className={`${INPUT_CLASS} min-w-0 flex-1`}
+                      aria-invalid={errors.managerEmail ? true : undefined}
+                      onChange={(e) => update(shop.id, { managerEmail: e.target.value })}
+                    />
+                    <SellsCheckbox
+                      text="Also sells"
+                      ariaLabel="Also sells, shop manager"
+                      testId="check-manager-also-sells"
+                      checked={Boolean(shop.managerAlsoSells) && shop.managerEmail.trim() !== ""}
+                      disabled={shop.managerEmail.trim() === "" || busy}
+                      onChange={(managerAlsoSells) => update(shop.id, { managerAlsoSells })}
+                    />
+                  </div>
                 </Field>
               </div>
             </div>

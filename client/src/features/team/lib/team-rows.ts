@@ -116,7 +116,7 @@ export function buildRows({ members, invites, shops, overview, now, scoped = fal
       kind: "invite",
       name: inviteName(inv),
       email: inv.email,
-      roles: [inv.orgRole ?? "agent"],
+      roles: [inv.orgRole ?? "agent", ...(inv.alsoSells ? ["agent"] : [])],
       shopIds,
       worksFrom: worksFromText(homeworker, inv.branchName ? [inv.branchName] : []),
       homeworker,

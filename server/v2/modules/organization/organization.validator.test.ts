@@ -38,6 +38,15 @@ describe("createOrganizationSchema", () => {
   });
 });
 
+describe("createOrganizationSchema logoUrl", () => {
+  const parse = (logoUrl: string) => createOrganizationSchema.safeParse({ body: { name: "Acme", slug: "acme-co", logoUrl } }).success;
+
+  it("refuses a data: URL and accepts a link", () => {
+    expect(parse("data:image/png;base64,AAAA")).toBe(false);
+    expect(parse("https://cdn.example.com/logo.png")).toBe(true);
+  });
+});
+
 describe("updateOrganizationSchema", () => {
   it("rejects a brand color that is not a 6-digit hex", () => {
     expect(updateOrganizationSchema.safeParse({ body: { brandColor: "blue" } }).success).toBe(false);
@@ -58,43 +67,6 @@ describe("updateOrganizationSchema", () => {
     if (result.success) {
       expect(result.data.body).toEqual({ name: "Acme" });
     }
-  });
-});
-
-describe("updateOrganizationSchema profile and branding settings", () => {
-  const parse = (settings: Record<string, unknown>) =>
-    updateOrganizationSchema.safeParse({ body: { settings } });
-
-  it("accepts a full profile and keeps unknown keys", () => {
-    const result = parse({
-      profile: {
-        phone: "0191 594 7999",
-        email: "hi@acme.example",
-        addressLine1: "1 High St",
-        addressLine2: "",
-        town: "Newcastle",
-        county: "Tyne and Wear",
-        postcode: "NE1 1AA",
-      },
-      custom: 1,
-    });
-    expect(result.success).toBe(true);
-    if (result.success) expect(result.data.body.settings).toHaveProperty("custom", 1);
-  });
-
-  it("allows an empty profile email but rejects an invalid one", () => {
-    expect(parse({ profile: { email: "" } }).success).toBe(true);
-    expect(parse({ profile: { email: "not-an-email" } }).success).toBe(false);
-  });
-
-  it("rejects over-long profile fields", () => {
-    expect(parse({ profile: { postcode: "x".repeat(21) } }).success).toBe(false);
-  });
-
-  it("accepts a data URL or null for branding.iconUrl and rejects junk", () => {
-    expect(parse({ branding: { iconUrl: "data:image/png;base64,AAAA" } }).success).toBe(true);
-    expect(parse({ branding: { iconUrl: null } }).success).toBe(true);
-    expect(parse({ branding: { iconUrl: "not a url" } }).success).toBe(false);
   });
 });
 
@@ -177,5 +149,40 @@ describe("teamHistoryQuerySchema", () => {
     for (const limit of ["0", "51", "-3", "2.5", "abc", "", ["1", "2"], 5]) {
       expect(teamHistoryQuerySchema.safeParse({ query: { limit } }).success).toBe(false);
     }
+  });
+});
+
+describe("updateOrganizationSchema hardening", () => {
+  const parse = (body: Record<string, unknown>) => updateOrganizationSchema.safeParse({ body });
+
+  it("accepts only null or the proxy URL of an uploaded brand image as the logo", () => {
+    for (const logoUrl of ["/api/v2/files/img?key=org-branding%2Fo1%2Flogo%2Fa.png", "/api/v2/files/img?key=org-branding/o1/logo/a.png", null]) {
+      expect(parse({ logoUrl }).success, String(logoUrl)).toBe(true);
+    }
+    for (const logoUrl of [
+      "https://example.com/logo.png",
+      "javascript:alert(1)",
+      "data:image/png;base64,iVBORw0KGgo=",
+      "/api/v2/files/img?key=client-files/a.pdf",
+      "/api/v2/files/img?key=org-branding/o1/../a.png",
+      "/api/v2/files/img?key=org-branding/o1/a.png&key=client-files/x",
+      "/uploads/a.png",
+    ]) {
+      expect(parse({ logoUrl }).success, logoUrl).toBe(false);
+    }
+  });
+
+  it("allows only the settings keys in use: the business profile sections are refused", () => {
+    for (const key of ["custom", "profile", "branding", "social", "legal"]) {
+      expect(parse({ settings: { [key]: {} } }).success, key).toBe(false);
+    }
+    expect(
+      parse({
+        settings: {
+          billing: {}, timezone: "Europe/London", currency: "GBP", dateFormat: "dd/MM/yyyy", weekStart: "monday",
+          onboarding: { status: "complete" }, messaging: { autoChannel: "sms" },
+        },
+      }).success,
+    ).toBe(true);
   });
 });

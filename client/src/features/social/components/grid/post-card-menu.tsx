@@ -10,9 +10,10 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import type { SocialPostStatus } from "@/features/social/lib/post-status";
+import { FOCUS } from "@/components/shared/post-board/classes";
+import { cn } from "@/lib/utils";
 import { deleteCopy } from "./card-fields";
 
 interface PostCardMenuProps {
@@ -39,9 +40,9 @@ export function PostCardMenu({ quoteId, status, postSchedule, busy, canDelete = 
     <>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button type="button" variant="outline" size="icon" className="h-9 w-9 shrink-0 rounded-[10px] border-social-border bg-card text-social-muted" aria-label="More actions" data-testid={`button-card-menu-${quoteId}`}>
+          <button type="button" className={cn("grid h-[38px] w-[38px] flex-none cursor-pointer place-items-center rounded-[10px] border border-[#CBD5E1] bg-white text-[#1F2937] hover:bg-[#F1F4F8]", FOCUS)} aria-label="More actions" data-testid={`button-card-menu-${quoteId}`}>
             <MoreHorizontal className="h-[18px] w-[18px]" />
-          </Button>
+          </button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-48">
           {hasPost && (

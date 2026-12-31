@@ -45,6 +45,17 @@ describe("balances controller: the HTTP contract", () => {
     expect(vi.mocked(balancesService.list).mock.calls[0]?.[0]).toMatchObject({ orgId: "o1" });
   });
 
+  it("hands the due dates of the query to the list and marks the page uncacheable", async () => {
+    const data = { rows: [], total: 0, page: 1, pageSize: 25 };
+    vi.mocked(balancesService.list).mockResolvedValue(data);
+    const query = { filter: "all", dueFrom: "2027-03-01", dueTo: "2027-03-31" };
+    const { res } = call(c.list, { query });
+    await flush();
+    expect(balancesService.list).toHaveBeenCalledWith(expect.anything(), query);
+    expect(res.setHeader).toHaveBeenCalledWith("Cache-Control", "no-store");
+    expect(res.json).toHaveBeenCalledWith({ success: true, message: "Balances retrieved successfully", data });
+  });
+
   it("delete payment, move due date, undo paid mark and bulk send reach their service calls", async () => {
     for (const fn of [balancesService.deletePayment, balancesService.moveDueDate, balancesService.undoLegacyPaid, balancesService.bulkReminders, balancesService.sendReminder]) {
       vi.mocked(fn as never as () => Promise<unknown>).mockResolvedValue({});
@@ -78,7 +89,7 @@ describe("balances controller: the HTTP contract", () => {
 });
 
 describe("balances controller: Check unpaid in iSell", () => {
-  const result = { queued: 2, skipped: { noHaysRef: 0, notLive: 0, checkedToday: 0, recentlyRequested: 0 }, total: 2, estimatedMinutes: 2, overCap: false, maxPerPress: 2000 };
+  const result = { queued: 2, skipped: { noHaysRef: 0, notLive: 0, checkedToday: 0, recentlyRequested: 0, alreadyWaiting: 0 }, total: 2, estimatedMinutes: 2, leftForLater: 0, maxPerPress: 200, dailyLimit: 500, usedToday: 0, dailyLimitReached: false };
 
   it("the preview is a 200 that queues nothing (dryRun)", async () => {
     vi.mocked(isellCheckRequestService.requestAllUnpaid).mockResolvedValue(result);

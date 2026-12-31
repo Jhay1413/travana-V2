@@ -26,9 +26,13 @@ export function isOwing(status: BalanceStatus): boolean {
 
 export type BucketKey = "overdue" | "week" | "month" | "later";
 export const BUCKET_KEYS: readonly BucketKey[] = ["overdue", "week", "month", "later"];
+/** The buckets whose tile filters the list; "Due later" is a figure only. */
+export type FilterBucketKey = Exclude<BucketKey, "later">;
 
 export interface BucketTile {
   key: BucketKey;
+  /** The list filter the tile toggles; null for a plain figure. */
+  filter: FilterBucketKey | null;
   label: string;
   value: string;
   sub: string;
@@ -45,6 +49,7 @@ export function bucketTiles(summary: BalanceSummary, filter: BalanceFilter): Buc
     const sub = b.count > 0 ? `${pluralise(b.count, "booking")}${soon > 0 ? ` · ${soon} travel within 2 weeks` : ""}` : "None";
     return {
       key,
+      filter: key === "later" ? null : key,
       label: STATUS_META[key].label,
       value: formatPence(b.pence),
       sub,
@@ -55,9 +60,9 @@ export function bucketTiles(summary: BalanceSummary, filter: BalanceFilter): Buc
   });
 }
 
-/** Pressing the active tile clears it back to "All owing". */
-export function toggleBucket(current: BalanceFilter, key: BucketKey): BalanceFilter {
-  return current === key ? "all" : key;
+/** Pressing the active tile clears it back to "Balances due". */
+export function toggleBucket(current: BalanceFilter, key: FilterBucketKey): BalanceFilter {
+  return current === key ? "due" : key;
 }
 
 export interface FilterChip {
@@ -68,37 +73,33 @@ export interface FilterChip {
 
 /** The six filter chips with their counts over the whole scope. */
 export function filterChips(summary: BalanceSummary, filter: BalanceFilter): FilterChip[] {
+  const { overdue, week, month } = summary.buckets;
   const defs: Array<[BalanceFilter, string, number]> = [
+    ["due", "Balances due", overdue.count + week.count + month.count],
+    ["overdue", "Overdue", overdue.count],
+    ["week", "This week", week.count],
+    ["month", "Within a month", month.count],
     // The server's "all" list holds the owing bookings and the ones with no price set.
     ["all", "All owing", summary.owingCount + summary.noTotalCount],
-    ["overdue", "Overdue", summary.buckets.overdue.count],
-    ["week", "This week", summary.buckets.week.count],
-    ["month", "Within a month", summary.buckets.month.count],
-    ["later", "Later", summary.buckets.later.count],
     ["paid", "Paid in full", summary.paidInFullCount],
   ];
   return defs.map(([value, name, count]) => ({ value, label: `${name} ${count}`, pressed: filter === value }));
 }
 
-export interface AgentChip {
-  /** null = every agent. */
-  id: string | null;
-  label: string;
-  pressed: boolean;
-}
-
-/** "Every agent" first, then one chip per agent, sorted by name. */
-export function agentChips(agents: BalanceSummary["agents"], agentId: string | null): AgentChip[] {
-  const sorted = [...agents].sort((a, b) => a.name.localeCompare(b.name));
-  return [{ id: null, label: "Every agent", pressed: agentId === null }, ...sorted.map((a) => ({ id: a.id, label: a.name, pressed: agentId === a.id }))];
+/** Agents for the dropdown, sorted by name. */
+export function agentOptions(agents: BalanceSummary["agents"]): BalanceSummary["agents"] {
+  return [...agents].sort((a, b) => a.name.localeCompare(b.name));
 }
 
 export function listTitle(filter: BalanceFilter): string {
+  if (filter === "due") return "Balances due";
   if (filter === "all") return "Every balance still owing";
   return filter === "paid" ? STATUS_META.paid.label : STATUS_META[filter].label;
 }
 
-export function emptyText(filter: BalanceFilter): string {
+/** `narrowed`: dates, an agent or a search are applied, so an empty list says nothing about what is owed. */
+export function emptyText(filter: BalanceFilter, narrowed = false): string {
+  if (narrowed) return "No balances match those filters.";
   return filter === "paid" ? "Nothing paid in full yet." : "Nothing to chase here.";
 }
 

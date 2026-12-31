@@ -8,16 +8,20 @@ const mocks = vi.hoisted(() => ({
   settings: { requestBlock: vi.fn() },
   balances: { bookingPayments: vi.fn() },
   assertBookingReadable: vi.fn(),
+  assertBookingWritable: vi.fn(),
+  findMoneyParts: vi.fn(),
 }));
+vi.mock("../booking/booking.repository", () => ({ bookingRepository: { findMoneyParts: mocks.findMoneyParts } }));
 vi.mock("../isell-settings/isell-settings.service", () => ({ isellSettingsService: mocks.settings }));
 vi.mock("./isell-check.repository", () => ({ isellCheckRepository: mocks.checks }));
 vi.mock("./isell-check-request.repository", () => ({ isellCheckRequestRepository: mocks.requests }));
 vi.mock("../balances/balances.service", () => ({ balancesService: mocks.balances }));
 vi.mock("../balances/balances.repository", () => ({ balancesRepository: mocks.balancesRepo }));
 vi.mock("../activity-log/activity-log.service", () => ({ activityLogService: { record: mocks.recordActivity } }));
-vi.mock("../booking/booking-access", () => ({ assertBookingReadable: mocks.assertBookingReadable }));
+vi.mock("../booking/booking-access", () => ({ assertBookingReadable: mocks.assertBookingReadable, assertBookingWritable: mocks.assertBookingWritable }));
 
 import { hay6740030, hay6765189, overview6740030, withPath } from "./isell-check.fixtures";
+import { AppError } from "../../utils/error-handler";
 import { isellCheckService } from "./isell-check.service";
 import { parseIsellCheck } from "./isell-check.validator";
 import type { BookingIsellCheckRow } from "@shared/schema";
@@ -28,6 +32,7 @@ function input(raw: Record<string, unknown>) {
   if (!r.ok) throw new Error(JSON.stringify(r.errors));
   return r.data;
 }
+const moneyParts = (over: Record<string, number> = {}) => ({ salesPence: 178508, discountPence: 0, serviceChargePence: 0, packageCommissionPence: 20000, lineCommissionPence: 0, extrasPence: 0, upsellsPence: 0, ...over });
 const booking = (id = "b1", ref = "HAY-6765189", partySize = 2) => ({ bookingId: id, haysRef: ref, partySize });
 const openReq = (over: Record<string, unknown> = {}) => ({ id: "r1", bookingId: "b1", haysRef: "HAY-6765189", reason: "after_booking", targetDate: "2026-12-20", firstRequestedOn: "2026-12-18", ...over });
 
@@ -41,7 +46,9 @@ beforeEach(() => {
   mocks.checks.inTransaction.mockImplementation(async (fn: () => Promise<unknown>) => fn());
   mocks.balancesRepo.lockState.mockResolvedValue({ reminderCycle: 0, dueDateOverride: null });
   // Nothing recorded yet by default (no payments, no wallet credit), so a deposit tops it up.
-  mocks.balancesRepo.findCore.mockResolvedValue({ paidPence: 0, isLive: true });
+  mocks.balancesRepo.findCore.mockResolvedValue({ paidPence: 0, isLive: true, effectiveDue: "2027-01-30", travelDate: "2027-03-01" });
+  // Our own figures: £1,785.08 of package, nothing else.
+  mocks.findMoneyParts.mockResolvedValue(moneyParts());
   mocks.balancesRepo.insertPayment.mockResolvedValue("p1");
 });
 
@@ -270,6 +277,7 @@ describe("forBooking (the booking panel)", () => {
     expect(out.latest).toMatchObject({ balanceStatus: "due", balanceDuePence: 128508, serverFlags: [{ code: "costings_deposit_mismatch", message: expect.stringContaining("Costings deposit") }] });
     expect(out.comparison).toEqual([
       { field: "total", label: "Total price", ours: 178508, theirs: 178508, unit: "pence", differs: false },
+      { field: "commission", label: "Commission", ours: 20000, theirs: null, unit: "pence", differs: false },
       { field: "paid", label: "Paid so far", ours: 60000, theirs: 50000, unit: "pence", differs: true },
       { field: "stillToPay", label: "Still to pay", ours: 118508, theirs: 128508, unit: "pence", differs: true },
       { field: "dueDate", label: "Balance due date", ours: "2027-01-30", theirs: "2027-01-30", unit: "date", differs: false },
@@ -291,7 +299,48 @@ describe("forBooking (the booking panel)", () => {
     const block = { code: "ISELL_PLATFORM_PAUSED", message: "iSell paused: Travana needs a login code — contact support" };
     mocks.settings.requestBlock.mockResolvedValue(block);
     const empty = await isellCheckService.forBooking(scope(), "b1");
-    expect(empty).toEqual({ latest: null, latestFull: null, history: [], comparison: null, requests: [], grokSetUp: false, requestBlock: block, paidWarning: null });
+    expect(empty).toEqual({ latest: null, latestFull: null, history: [], comparison: null, override: expect.objectContaining({ available: false, block: "no_check" }), requests: [], grokSetUp: false, requestBlock: block, paidWarning: null });
+  });
+});
+
+describe("forBooking: comparison and Update from iSell", () => {
+  const ours = { totalPence: 203508, paidPence: 60000, stillToPayPence: 143508, dueDate: "2027-01-30", paidInFull: false, paidVia: null, payments: [] };
+  const NOW = new Date("2026-12-18T12:00:00Z");
+  const arrange = (check: Record<string, unknown>) => {
+    mocks.balances.bookingPayments.mockResolvedValue(ours);
+    mocks.checks.listForBooking.mockResolvedValue([row({ id: "c9", isellTotalCost: "1800.00", isellProfit: "250.00", ...check })]);
+    mocks.requests.listForBooking.mockResolvedValue([]);
+    mocks.settings.requestBlock.mockResolvedValue(null);
+    mocks.findMoneyParts.mockResolvedValue(moneyParts({ lineCommissionPence: 1000, upsellsPence: 25000 }));
+  };
+
+  it("compares our total without upsells with iSell's Total Cost, says so, and adds a commission line", async () => {
+    arrange({});
+    const out = await isellCheckService.forBooking(scope(), "b1", NOW);
+    expect(out.latest).toMatchObject({ totalCostPence: 180000, profitPence: 25000 });
+    expect(out.comparison?.[0]).toEqual({ field: "total", label: "Total price", ours: 178508, theirs: 180000, unit: "pence", differs: true, note: "Not counting upsells of £250" });
+    expect(out.comparison?.[1]).toEqual({ field: "commission", label: "Commission", ours: 21000, theirs: 25000, unit: "pence", differs: true });
+    expect(out.override).toMatchObject({ available: true, checkId: "c9", before: { totalPence: 178508, commissionPence: 21000 }, after: { totalPence: 180000, commissionPence: 25000 } });
+  });
+
+  it("falls back to the gross total when Total Cost was not read", async () => {
+    arrange({ isellTotalCost: null, grossTotalPrice: "1900.00" });
+    const out = await isellCheckService.forBooking(scope(), "b1", NOW);
+    expect(out.comparison?.[0]).toMatchObject({ theirs: 190000 });
+  });
+
+  it("with no profit yet: not available, with the reason", async () => {
+    arrange({ isellProfit: null });
+    const out = await isellCheckService.forBooking(scope(), "b1", NOW);
+    expect(out.override).toMatchObject({ available: false, block: "no_profit", reason: "Press Check iSell now to read iSell's profit first." });
+  });
+
+  it("a caller who cannot edit the booking, or a social media manager, is not offered it", async () => {
+    arrange({});
+    mocks.assertBookingWritable.mockRejectedValue(new AppError("No access to that shop's booking", 403));
+    expect((await isellCheckService.forBooking(scope(), "b1", NOW)).override).toMatchObject({ available: false, block: "no_access", before: null });
+    mocks.assertBookingWritable.mockResolvedValue(undefined);
+    expect((await isellCheckService.forBooking(scope({ orgRole: "social_media_manager" }), "b1", NOW)).override.available).toBe(false);
   });
 });
 

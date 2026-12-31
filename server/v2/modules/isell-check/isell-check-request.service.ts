@@ -1,5 +1,6 @@
 import { normaliseHaysRef } from "@shared/booking-refs";
 import { ISELL_ERROR_CODES, ISELL_LIMITS, type IsellCheckAllResult, type IsellCheckRequestResult } from "@shared/isell-check/isell-check.contract";
+import { withDbTransaction } from "../../config/database";
 import { AppError } from "../../utils/error-handler";
 import { ukDateString } from "../../utils/london-dates";
 import type { Scope } from "../../utils/scope";
@@ -8,10 +9,16 @@ import { balancesService } from "../balances/balances.service";
 import { assertBookingReadable } from "../booking/booking-access";
 import { isellSettingsService } from "../isell-settings/isell-settings.service";
 import { pokeIsellReader } from "../isell-reader/isell-reader.worker";
+import { usageAllowanceService } from "../usage/usage-allowance.service";
 import { isellCheckRequestRepository } from "./isell-check-request.repository";
 import { isellCheckRepository } from "./isell-check.repository";
 
 const COOLDOWN_MS = ISELL_LIMITS.manualCooldownMinutes * 60_000;
+
+interface BookingRef {
+  bookingId: string;
+  haysRef: string;
+}
 
 /**
  * "Check iSell now": a staff member asks Travana's own iSell reader to check one booking right away. Same read access as the
@@ -62,7 +69,10 @@ export const isellCheckRequestService = {
   /**
    * "Check unpaid in iSell": the bulk of requestNow for every owing booking the caller can see (Balances scope and owing rule,
    * the list's filters ignored). The agency's iSell state is checked once. Skipped, not failed: bookings without a valid HAY
-   * reference, not live, already checked today (London day), requested by hand in the last 10 minutes. `dryRun` counts only.
+   * reference, not live, already checked today (London day), requested by hand in the last 10 minutes, or still waiting to be
+   * read. Of the rest, one press queues at most bulkMaxPerPress and the agency at most its daily limit a London day
+   * (the plan's isellDaily figure; neither applies to an agency the Super Admin made unlimited), soonest balance due first: the order the Balances read
+   * returns (due date, then booking id). `dryRun` counts only.
    */
   async requestAllUnpaid(scope: Scope, opts: { dryRun: boolean }, now: Date = new Date()): Promise<IsellCheckAllResult> {
     if (!scope.orgId) throw new AppError("Select an organisation first", 403);
@@ -71,64 +81,91 @@ export const isellCheckRequestService = {
     const { block } = await isellSettingsService.requestState(orgId);
     if (block) throw new AppError(block.message, 409, true, block.code);
 
-    const owing = await balancesService.listOwingForIsell(scope, now);
-    const skipped = { noHaysRef: 0, notLive: 0, checkedToday: 0, recentlyRequested: 0 };
-    const valid: { bookingId: string; haysRef: string }[] = [];
-    for (const b of owing) {
-      if (!b.isLive) skipped.notLive += 1;
-      else if (normaliseHaysRef(b.haysRef) !== b.haysRef) skipped.noHaysRef += 1;
-      else valid.push({ bookingId: b.bookingId, haysRef: b.haysRef });
-    }
+    if (opts.dryRun) return (await planBulk(scope, orgId, now)).result;
 
-    const todayYmd = ukDateString(now);
-    const ids = valid.map((b) => b.bookingId);
-    const [checkedToday, recent] = ids.length
-      ? await Promise.all([
-          isellCheckRequestRepository.checkedTodayBookingIds(ids, todayYmd),
-          isellCheckRequestRepository.recentManualRequestBookingIds(ids, new Date(now.getTime() - COOLDOWN_MS)),
-        ])
-      : [new Set<string>(), new Set<string>()];
-    const toQueue: { bookingId: string; haysRef: string }[] = [];
-    for (const b of valid) {
-      if (checkedToday.has(b.bookingId)) skipped.checkedToday += 1;
-      else if (recent.has(b.bookingId)) skipped.recentlyRequested += 1;
-      else toQueue.push(b);
-    }
-
-    const queued = toQueue.length;
-    const result: IsellCheckAllResult = {
-      queued,
-      skipped,
-      total: owing.length,
-      estimatedMinutes: Math.ceil(queued / ISELL_LIMITS.readerBookingsPerRun) * ISELL_LIMITS.readerRunMinutes,
-      overCap: queued > ISELL_LIMITS.bulkMaxPerPress,
-      maxPerPress: ISELL_LIMITS.bulkMaxPerPress,
-    };
-    if (opts.dryRun) return result;
-
-    if (result.overCap) {
-      throw new AppError(
-        `${queued} bookings would be checked, which is more than the ${ISELL_LIMITS.bulkMaxPerPress} allowed at once. Narrow it down by checking a shop at a time, or try again once more have been checked.`,
-        409,
-        true,
-        ISELL_ERROR_CODES.tooManyToQueue,
-        { queued, maxPerPress: ISELL_LIMITS.bulkMaxPerPress },
-      );
-    }
-    if (queued === 0) return result;
-
-    await isellCheckRequestRepository.upsertManualMany(orgId, toQueue, todayYmd, now);
+    // Counted and written in one transaction under an agency lock, so two presses together cannot pass the daily limit.
+    const { result, toQueue } = await withDbTransaction(async () => {
+      await isellCheckRequestRepository.lockBulkPress(orgId);
+      const planned = await planBulk(scope, orgId, now);
+      if (planned.result.dailyLimitReached) {
+        const { dailyLimit, usedToday } = planned.result;
+        throw new AppError(
+          dailyLimit === 0 ? "Your plan includes no iSell checks a day." : `Today's limit of ${dailyLimit} checks is used up. Try again tomorrow.`,
+          409,
+          true,
+          ISELL_ERROR_CODES.dailyLimit,
+          { dailyLimit, usedToday },
+        );
+      }
+      if (planned.toQueue.length > 0) await isellCheckRequestRepository.upsertManualMany(orgId, planned.toQueue, ukDateString(now), now);
+      return planned;
+    });
+    if (toQueue.length === 0) return result;
     pokeIsellReader();
 
+    const { queued, leftForLater, total, skipped, estimatedMinutes } = result;
     activityLogService.recordEntity(
       scope,
       "isell.check.requested",
       { type: "organisation", id: orgId, label: "unpaid bookings" },
       {
         summary: `Requested iSell checks for ${queued} unpaid bookings`,
-        metadata: { queued, total: result.total, ...skipped, estimatedMinutes: result.estimatedMinutes },
+        metadata: { queued, leftForLater, total, ...skipped, estimatedMinutes },
       },
     );
     return result;
   },
 };
+
+/** What one press would do right now: which bookings are queued and every count the confirm dialog shows. */
+async function planBulk(scope: Scope, orgId: string, now: Date): Promise<{ result: IsellCheckAllResult; toQueue: BookingRef[] }> {
+  const owing = await balancesService.listOwingForIsell(scope, now);
+  const skipped = { noHaysRef: 0, notLive: 0, checkedToday: 0, recentlyRequested: 0, alreadyWaiting: 0 };
+  const valid: BookingRef[] = [];
+  for (const b of owing) {
+    if (!b.isLive) skipped.notLive += 1;
+    else if (normaliseHaysRef(b.haysRef) !== b.haysRef) skipped.noHaysRef += 1;
+    else valid.push({ bookingId: b.bookingId, haysRef: b.haysRef });
+  }
+
+  const todayYmd = ukDateString(now);
+  const ids = valid.map((b) => b.bookingId);
+  const [checkedToday, recent, waiting] = ids.length
+    ? await Promise.all([
+        isellCheckRequestRepository.checkedTodayBookingIds(ids, todayYmd),
+        isellCheckRequestRepository.recentManualRequestBookingIds(ids, new Date(now.getTime() - COOLDOWN_MS)),
+        isellCheckRequestRepository.openRequestBookingIds(ids),
+      ])
+    : [new Set<string>(), new Set<string>(), new Set<string>()];
+  const eligible: BookingRef[] = [];
+  for (const b of valid) {
+    if (checkedToday.has(b.bookingId)) skipped.checkedToday += 1;
+    else if (recent.has(b.bookingId)) skipped.recentlyRequested += 1;
+    else if (waiting.has(b.bookingId)) skipped.alreadyWaiting += 1;
+    else eligible.push(b);
+  }
+
+  const [dailyLimit, usedToday] = await Promise.all([
+    usageAllowanceService.getIsellDailyLimit(orgId),
+    isellCheckRequestRepository.countRequestedOnDay(orgId, todayYmd),
+  ]);
+  // No daily limit means the Super Admin made the agency unlimited: the per-press cap goes too.
+  const maxPerPress = dailyLimit === null ? null : ISELL_LIMITS.bulkMaxPerPress;
+  const room = dailyLimit === null ? eligible.length : Math.max(0, dailyLimit - usedToday);
+  const toQueue = eligible.slice(0, Math.min(room, maxPerPress ?? eligible.length));
+
+  return {
+    toQueue,
+    result: {
+      queued: toQueue.length,
+      leftForLater: eligible.length - toQueue.length,
+      skipped,
+      total: owing.length,
+      estimatedMinutes: Math.ceil(toQueue.length / ISELL_LIMITS.readerBookingsPerRun) * ISELL_LIMITS.readerRunMinutes,
+      maxPerPress,
+      dailyLimit,
+      usedToday,
+      dailyLimitReached: room === 0 && eligible.length > 0,
+    },
+  };
+}

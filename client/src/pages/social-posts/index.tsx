@@ -6,7 +6,7 @@ export default function SocialPostsPage() {
   const [countsLine, setCountsLine] = useState("");
 
   return (
-    <div className="flex flex-col gap-3.5 text-[14px] leading-[1.5]">
+    <div className="flex flex-col gap-[18px] text-[14px] text-[#1F2937]">
       <SocialPageHeader view="grid" countsLine={countsLine} onCreate={() => setCreateOpen(true)} />
       <SocialPostsGrid createOpen={createOpen} onCreateOpenChange={setCreateOpen} onCountsChange={setCountsLine} />
     </div>

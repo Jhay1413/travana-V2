@@ -1,6 +1,6 @@
-import { HOMEWORKER_SHOP, ROLE_LABELS } from "./roles";
-import type { PersonRow, ShopRow } from "../types";
-import type { BusinessDraft } from "./schemas";
+import { HOMEWORKER_SHOP, ROLE_LABELS, parseRole } from "./roles";
+import type { PersonRow, ShopInput, ShopRow } from "../types";
+import type { BusinessDraft, Shop } from "./schemas";
 
 let seq = 0;
 export function uid(): string {
@@ -64,6 +64,14 @@ export function pasteIntoRows(rows: PersonRow[], startIndex: number, incoming: P
 
 export function updateRow<T extends { id: string }>(rows: T[], id: string, patch: Partial<T>): T[] {
   return rows.map((r) => (r.id === id ? { ...r, ...patch } : r));
+}
+
+/** Only a Branch Manager in a shop can be ticked "Also sells". */
+export const canAlsoSell = (role: string, isHomeworker: boolean): boolean => !isHomeworker && parseRole(role) === "branch_manager";
+
+/** The API body for one shop. The manager tick only goes with a manager email. */
+export function toShopInput({ managerAlsoSells, ...shop }: Shop): ShopInput {
+  return shop.managerEmail && managerAlsoSells ? { ...shop, managerAlsoSells: true } : shop;
 }
 
 /** Homeworker rows ignore the role column, so any typed role is treated as Agent when validating. */

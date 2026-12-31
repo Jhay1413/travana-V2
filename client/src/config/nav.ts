@@ -196,7 +196,7 @@ const PLATFORM_DATA_MANAGEMENT_SECTION: NavSection = {
   ],
 };
 
-// The ten everyday pages (Daily Brief first) sit on top; every other admin page is grouped under "Settings".
+// The everyday pages (Daily Brief first) and Teams & Roles sit on top; every other admin page is grouped under "Settings".
 const ORG_ADMIN_NAV: NavConfig = [
   {
     id: "overview",
@@ -212,6 +212,7 @@ const ORG_ADMIN_NAV: NavConfig = [
       { path: "/agency/messages", label: "Messages", icon: MessagesSquare },
       { path: "/social-posts", label: "Social Posts", icon: Share2 },
       { path: "/agency/integrations", label: "Integrations", icon: Plug },
+      { path: "/agency/team", label: "Teams & Roles", icon: Users },
     ],
   },
   {
@@ -225,7 +226,6 @@ const ORG_ADMIN_NAV: NavConfig = [
         icon: Building2,
         items: [
           { path: "/agency/profile", label: "Profile & Branding", icon: Sparkles },
-          { path: "/agency/team", label: "Teams & Roles", icon: Users },
           { path: "/agency/branches", label: "Branches", icon: Building2 },
           { path: "/agency/homeworkers", label: "Homeworkers", icon: Briefcase },
           { path: "/hr", label: "HR", icon: HeartHandshake },
@@ -248,7 +248,7 @@ const ORG_ADMIN_NAV: NavConfig = [
         icon: CircleDollarSign,
         items: [
           { path: "/agency/billing", label: "Billing", icon: CircleDollarSign },
-          { path: "/agency/usage", label: "AI + Usage", icon: Gauge },
+          { path: "/agency/usage", label: "Monthly usage", icon: Gauge },
         ],
       },
       {

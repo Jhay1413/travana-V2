@@ -2,6 +2,8 @@ import { AppError } from "../../utils/error-handler";
 import { ukYearMonth } from "../../utils/london-dates";
 import { organizationRepository } from "../organization/organization.repository";
 import { branchRepository } from "../branch/branch.repository";
+import { branchMemberRepository } from "../branch-member/branch-member.repository";
+import { userOrgRolesRepository } from "../user-org-roles/user-org-roles.repository";
 import { branchService } from "../branch/branch.service";
 import { buildDefaultBranchSchedule } from "../branch/branch-defaults";
 import { inviteService } from "../invite/invite.service";
@@ -74,11 +76,18 @@ export const onboardingSetupService = {
     const shops = await branchRepository.findAllByOrg(orgId, "shop");
 
     const { year, month } = ukYearMonth(new Date());
-    const [others, hasTargets, hasEnquiry] = await Promise.all([
+    const [others, hasTargets, hasEnquiry, ownerRoles, ownerShopIds] = await Promise.all([
       onboardingSetupRepository.countOtherUsers(orgId, owner.id),
       onboardingSetupRepository.hasTargetForMonth(orgId, year, month),
       onboardingSetupRepository.hasTransaction(orgId),
+      userOrgRolesRepository.findRolesByUserAndOrg(owner.id, orgId),
+      branchMemberRepository.listActiveShopBranchIds(orgId, owner.id),
     ]);
+    const unclaimedPlaceholderId = onboarding.defaultBranchClaimed !== true ? onboarding.placeholderBranchId : undefined;
+    // In a multi-shop business the unclaimed placeholder is not a shop anyone can see, so it is never named.
+    const ownerShop = shops.find(
+      (b) => ownerShopIds.includes(b.id) && !(onboarding.businessType === "multi" && b.id === unclaimedPlaceholderId),
+    );
 
     return {
       status: onboarding.status,
@@ -90,7 +99,14 @@ export const onboardingSetupService = {
         website: str(profile.website),
         email: str(profile.email),
       },
-      owner: { firstName: owner.firstName, lastName: owner.lastName, email: owner.email },
+      owner: {
+        id: owner.id,
+        firstName: owner.firstName,
+        lastName: owner.lastName,
+        email: owner.email,
+        sells: ownerRoles.includes("agent"),
+        shopName: ownerShop?.name ?? null,
+      },
       branches: shops.map((b) => ({
         id: b.id,
         name: b.name,
@@ -98,7 +114,7 @@ export const onboardingSetupService = {
         address: b.address ?? "",
         email: b.email ?? "",
         isDefault: b.isDefault,
-        isPlaceholder: Boolean(onboarding.placeholderBranchId) && b.id === onboarding.placeholderBranchId && onboarding.defaultBranchClaimed !== true,
+        isPlaceholder: Boolean(unclaimedPlaceholderId) && b.id === unclaimedPlaceholderId,
       })),
       homeworkerCommission: org.homeworkerCommission ?? null,
       checklist: {
@@ -158,7 +174,13 @@ export const onboardingSetupService = {
         continue;
       }
 
-      const invite = await this.inviteManager(actor, saved.branchId, shop.managerEmail, ownerEmail, requestOrigin);
+      const invite = await this.inviteManager(
+        actor,
+        saved.branchId,
+        { email: shop.managerEmail, alsoSells: shop.managerAlsoSells === true },
+        ownerEmail,
+        requestOrigin,
+      );
       results.push({ index, ...saved, ...invite });
     }
 
@@ -213,14 +235,18 @@ export const onboardingSetupService = {
   async inviteManager(
     actor: OnboardingActor,
     branchId: string,
-    managerEmailRaw: string,
+    manager: { email: string; alsoSells: boolean },
     ownerEmail: string,
     requestOrigin?: string | null,
   ): Promise<{ managerInvite: ManagerInviteOutcome; managerInviteError?: string }> {
-    const email = managerEmailRaw.trim().toLowerCase();
+    const email = manager.email.trim().toLowerCase();
     if (!email || email === ownerEmail) return { managerInvite: "skipped" };
     try {
-      await inviteService.send({ email, branchId, orgRole: "branch_manager" }, actor, requestOrigin);
+      await inviteService.send(
+        { email, branchId, orgRole: "branch_manager", ...(manager.alsoSells ? { alsoSells: true } : {}) },
+        actor,
+        requestOrigin,
+      );
       return { managerInvite: "sent" };
     } catch (err) {
       return { managerInvite: "error", managerInviteError: rowError(err).error };

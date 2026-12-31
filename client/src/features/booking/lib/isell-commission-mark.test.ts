@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createCommissionMark, mayAutoCalculateCommission } from "./isell-commission-mark";
+import { createCommissionMark, createSavedCommissionGuard, mayAutoCalculateCommission } from "./isell-commission-mark";
 
 describe("commission mark", () => {
   it("auto-calculation is allowed until a fill sets the mark", () => {
@@ -38,5 +38,30 @@ describe("commission mark", () => {
     mark.set();
     expect(mark.onFieldChange("roomType", "change")).toBe(false);
     expect(mayAutoCalculateCommission(mark)).toBe(false);
+  });
+});
+
+describe("createSavedCommissionGuard (opening a saved booking keeps its commission)", () => {
+  const loaded = { tourOperatorId: "op", price: 2400, discount: 0, serviceCharge: 0 };
+
+  it("does not let the auto-calculation run while the operator, price, discount and service charge are as loaded", () => {
+    const guard = createSavedCommissionGuard(loaded);
+    expect(guard({ ...loaded })).toBe(false);
+    expect(guard({ ...loaded })).toBe(false);
+  });
+
+  it.each([
+    ["price", { price: 2500 }],
+    ["operator", { tourOperatorId: "other" }],
+    ["discount", { discount: 10 }],
+    ["service charge", { serviceCharge: 10 }],
+  ])("opens once the %s changes, and stays open when it is put back", (_name, change) => {
+    const guard = createSavedCommissionGuard(loaded);
+    expect(guard({ ...loaded, ...change })).toBe(true);
+    expect(guard({ ...loaded })).toBe(true);
+  });
+
+  it("a new booking is never held back", () => {
+    expect(createSavedCommissionGuard(null)(loaded)).toBe(true);
   });
 });

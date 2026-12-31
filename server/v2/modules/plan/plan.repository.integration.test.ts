@@ -19,7 +19,7 @@ afterAll(async () => {
 describe("plan catalogue", () => {
   it("applies the column defaults on create", async () => {
     const row = await repo.create({ code: codes.open, name: "Open", priceCents: 1000, sortOrder: 900 });
-    expect(row).toMatchObject({ currency: "gbp", isPublic: true, isActive: true, allowances: {}, priceCentsYearly: null, updatedAt: null });
+    expect(row).toMatchObject({ currency: "gbp", isPublic: true, isActive: true, allowances: {}, extraPrices: {}, priceCentsYearly: null, updatedAt: null });
   });
 
   it("findActivePublic hides private and archived plans; findAll shows everything, sorted", async () => {

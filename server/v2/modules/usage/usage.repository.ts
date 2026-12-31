@@ -14,7 +14,7 @@ import {
   type InsertModelPricing,
 } from "@shared/schema";
 import { and, desc, eq, lte, sql } from "drizzle-orm";
-import type { OrgUsageOverviewRow } from "./usage.types";
+import type { OrgUsageOverviewRecord } from "./usage.types";
 
 export interface InsertEventParams {
   orgId: string;
@@ -220,11 +220,12 @@ export const usageRepository = {
    * Aggregate subqueries are cast to `float8` — node-pg returns `bigint`
    * (Postgres's default SUM() type) as a string, not a JS number.
    */
-  async getUsageOverview(periodFrom: string): Promise<OrgUsageOverviewRow[]> {
+  async getUsageOverview(periodFrom: string): Promise<OrgUsageOverviewRecord[]> {
     return db
       .select({
         orgId: organization.id,
         orgName: organization.name,
+        orgPlan: organization.plan,
         totalTokens: sql<number>`COALESCE((
           SELECT SUM("total_tokens") FROM "ai_usage_monthly"
           WHERE "ai_usage_monthly"."org_id" = "organization"."id"
@@ -254,6 +255,7 @@ export const usageRepository = {
         monthlyAiTokenLimit: orgUsageLimits.monthlyAiTokenLimit,
         monthlyAiMessageLimit: orgUsageLimits.monthlyAiMessageLimit,
         monthlySendsevenMsgLimit: orgUsageLimits.monthlySendsevenMsgLimit,
+        whatsappUnlimited: orgUsageLimits.whatsappUnlimited,
         aiLimitsEnabled: orgUsageLimits.aiLimitsEnabled,
         sendsevenLimitsEnabled: orgUsageLimits.sendsevenLimitsEnabled,
         enforcementMode: orgUsageLimits.enforcementMode,

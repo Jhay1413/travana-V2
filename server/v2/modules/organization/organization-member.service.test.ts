@@ -17,6 +17,9 @@ vi.mock("../homeworker/homeworker.service", () => ({ homeworkerService: { assert
 vi.mock("../user-org-roles/user-org-roles.repository", () => ({
   userOrgRolesRepository: { findRolesByUserAndOrg: vi.fn() },
 }));
+vi.mock("../user-org-roles/user-org-roles.service", () => ({
+  userOrgRolesService: { addRole: vi.fn(), removeRole: vi.fn() },
+}));
 vi.mock("../user/user.repository", () => ({ userRepository: { findById: vi.fn(), update: vi.fn() } }));
 vi.mock("../user/user-access.service", () => ({ userAccessService: { revokeAccess: vi.fn() } }));
 vi.mock("./organization.repository", () => ({ organizationRepository: { findById: vi.fn() } }));
@@ -31,6 +34,7 @@ import { userRepository } from "../user/user.repository";
 import { userAccessService } from "../user/user-access.service";
 import { homeworkerService } from "../homeworker/homeworker.service";
 import { userOrgRolesRepository } from "../user-org-roles/user-org-roles.repository";
+import { userOrgRolesService } from "../user-org-roles/user-org-roles.service";
 import { organizationRepository } from "./organization.repository";
 import { organizationAuditService } from "./organization-audit.service";
 import { organizationSeatService } from "./organization-seat.service";
@@ -554,5 +558,85 @@ describe("updateRole seat rule: pending invites", () => {
     await orgMemberService.updateRole("o1", "r1", "agent", ADMIN);
 
     expect(organizationSeatService.assertSeatAvailable).not.toHaveBeenCalled();
+  });
+});
+
+describe("orgMemberService.setSells", () => {
+  const member = (over: Record<string, unknown> = {}) =>
+    ({ id: "u2", orgId: "o1", orgRole: "branch_manager", role: "Agent", ...over }) as never;
+
+  beforeEach(() => {
+    vi.mocked(userRepository.findById).mockResolvedValue(member());
+  });
+
+  it.each(["org_admin", "branch_manager"])("adds the agent role on top of %s and leaves the main role alone", async (orgRole) => {
+    vi.mocked(userRepository.findById).mockResolvedValue(member({ orgRole }));
+
+    await expect(orgMemberService.setSells("o1", "u2", true, ADMIN)).resolves.toEqual({ userId: "u2", sells: true });
+
+    expect(userOrgRolesService.addRole).toHaveBeenCalledWith("u2", "o1", "agent", ADMIN);
+    expect(userOrgRolesService.removeRole).not.toHaveBeenCalled();
+    expect(branchMemberRepository.setOrgRoleAtomic).not.toHaveBeenCalled();
+  });
+
+  it("removes only the agent role when turned off", async () => {
+    await expect(orgMemberService.setSells("o1", "u2", false, ADMIN)).resolves.toEqual({ userId: "u2", sells: false });
+    expect(userOrgRolesService.removeRole).toHaveBeenCalledWith("u2", "o1", "agent", ADMIN);
+    expect(userOrgRolesService.addRole).not.toHaveBeenCalled();
+  });
+
+  it("allows the owner to flip it for themselves", async () => {
+    vi.mocked(userRepository.findById).mockResolvedValue(member({ id: "u1", orgRole: "org_admin" }));
+    await expect(orgMemberService.setSells("o1", "u1", true, SELF)).resolves.toEqual({ userId: "u1", sells: true });
+    expect(userOrgRolesService.addRole).toHaveBeenCalledWith("u1", "o1", "agent", SELF);
+  });
+
+  it.each(["agent", "homeworker", "social_media_manager", "referral_agent", null])("refuses a main role of %s", async (orgRole) => {
+    vi.mocked(userRepository.findById).mockResolvedValue(member({ orgRole }));
+    await expect(orgMemberService.setSells("o1", "u2", true, ADMIN)).rejects.toMatchObject({ statusCode: 400 });
+    expect(userOrgRolesService.addRole).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["not found", undefined, 404],
+    ["in another agency", member({ orgId: "other" }), 404],
+    ["a platform admin", member({ role: "platform_admin" }), 403],
+    ["removed", member({ banned: true, banReason: "Removed by Alex" }), 409],
+    ["an owner still on an invite", member({ orgRole: "org_admin", inviteToken: "t" }), 400],
+    ["a removed manager still on an invite", member({ inviteToken: "t", banned: true, banReason: "Removed by Alex" }), 409],
+  ])("refuses a target that is %s", async (_label, target, statusCode) => {
+    vi.mocked(userRepository.findById).mockResolvedValue(target as never);
+    await expect(orgMemberService.setSells("o1", "u2", true, ADMIN)).rejects.toMatchObject({ statusCode });
+    expect(userOrgRolesService.addRole).not.toHaveBeenCalled();
+  });
+
+  it("refuses while the target is suspended", async () => {
+    vi.mocked(branchMemberRepository.findStandingByUserId).mockResolvedValue({ total: 1, active: 0 });
+    await expect(orgMemberService.setSells("o1", "u2", false, ADMIN)).rejects.toMatchObject({
+      statusCode: 400,
+      message: "Restore access before changing whether they sell",
+    });
+    expect(userOrgRolesService.removeRole).not.toHaveBeenCalled();
+  });
+});
+
+describe("orgMemberService.setSells on a pending Branch Manager invite", () => {
+  beforeEach(() => {
+    vi.mocked(userRepository.findById).mockResolvedValue(
+      { id: "u2", orgId: "o1", orgRole: "branch_manager", role: "Agent", inviteToken: "tok" } as never,
+    );
+    // Their memberships are all inactive until they accept.
+    vi.mocked(branchMemberRepository.findStandingByUserId).mockResolvedValue({ total: 1, active: 0 });
+  });
+
+  it.each([true, false])("changes only the agent role (sells %s), never activating or signing anyone in", async (sells) => {
+    await expect(orgMemberService.setSells("o1", "u2", sells, ADMIN)).resolves.toEqual({ userId: "u2", sells });
+
+    const used = sells ? userOrgRolesService.addRole : userOrgRolesService.removeRole;
+    expect(used).toHaveBeenCalledWith("u2", "o1", "agent", ADMIN);
+    expect(branchMemberRepository.setActiveForUser).not.toHaveBeenCalled();
+    expect(branchMemberRepository.setOrgRoleAtomic).not.toHaveBeenCalled();
+    expect(userRepository.update).not.toHaveBeenCalled();
+    expect(userAccessService.revokeAccess).not.toHaveBeenCalled();
   });
 });

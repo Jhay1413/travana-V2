@@ -147,7 +147,7 @@ function OverviewRow({ row, onOpen }: { row: OrgUsageOverviewRow; onOpen: () => 
   // server-authoritative checkAiAllowed/checkSendsevenAllowed semantics used
   // by the per-org usage tab, so a disabled limit never renders as over/warn.
   const tokenLimit      = row.aiLimitsEnabled ? row.monthlyAiTokenLimit : null;
-  const sendsevenLimit  = row.sendsevenLimitsEnabled ? row.monthlySendsevenMsgLimit : null;
+  const sendsevenLimit  = row.sendsevenLimitsEnabled === false ? null : row.whatsappAllowance;
   const hasLiveLimit    = tokenLimit != null || sendsevenLimit != null;
 
   const tokenPct = usagePct(row.totalTokens, tokenLimit);

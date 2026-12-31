@@ -29,6 +29,7 @@ import {
   type IsellCheckView,
   type StatusTone,
 } from "@/features/isell-check";
+import { IsellOverrideButton } from "./IsellOverrideButton";
 
 const TONE_TEXT: Record<StatusTone, string> = { paid: "text-[#047857]", due: "text-[#92400E]", overdue: "text-[#B91C1C]" };
 const REQUEST_TEXT = { waiting: "text-[#92400E]", no_reply: "text-[#B91C1C]", done: "text-social-muted" } as const;
@@ -53,7 +54,7 @@ export function IsellCheckPanel({ bookingId }: { bookingId: string }) {
   const [showHistory, setShowHistory] = useState(false);
   if (isLoading || !data) return null;
 
-  const { latest, latestFull, history, comparison, requests } = data;
+  const { latest, latestFull, history, comparison, override, requests } = data;
   const request = requestState(requests);
 
   return (
@@ -130,16 +131,20 @@ export function IsellCheckPanel({ bookingId }: { bookingId: string }) {
                   data-testid={`row-isell-compare-${line.field}`}
                   data-differs={line.differs ? "true" : "false"}
                 >
-                  <span>{line.label}</span>
+                  <span>
+                    {line.label}
+                    {line.note ? <span className="block text-[11px] font-normal text-social-muted">{line.note}</span> : null}
+                  </span>
                   <span className="text-right">{comparisonValue(line, "ours")}</span>
                   <span className="text-right">{comparisonValue(line, "theirs")}</span>
                 </div>
               ))}
               {disagreements(comparison).length > 0 ? (
                 <p className="m-0 mt-1.5 text-[12px] text-[#92400E]" data-testid="text-isell-differs">
-                  Our figures and iSell's do not match. Nothing was changed on this booking.
+                  Our figures and iSell's do not match.
                 </p>
               ) : null}
+              <IsellOverrideButton bookingId={bookingId} override={override} className="mt-2" />
             </div>
           ) : null}
 

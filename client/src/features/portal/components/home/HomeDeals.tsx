@@ -16,7 +16,7 @@ interface DealsProps {
   loading: boolean;
   failed: boolean;
   onRetry: () => void;
-  /** The customer has not chosen any travel interests, so "For you" cannot exist. */
+  /** The customer has chosen no travel interests and there are some to choose, so ask them to. */
   noInterests: boolean;
 }
 

@@ -59,6 +59,8 @@ export interface ListPaneProps {
   draftTags?: Record<string, string>;
   onPageChange: (p: number) => void;
   inboxSwitcher?: ReactNode;
+  /** "No channels connected" notice. It replaces the Open tab's empty text, and sits above the list otherwise. */
+  channelNotice?: ReactNode;
   onNewMessage: () => void;
   now: Date;
 }
@@ -75,6 +77,9 @@ export function ListPane(props: ListPaneProps) {
   const hasSearch = search.trim().length > 0;
   const hasFilters = countActiveFilters(filters) > 0 || props.chip !== "all";
   const grouped = sort.key === "latest" && !sort.unreadFirst;
+
+  const noticeIsEmptyState =
+    !!props.channelNotice && !props.isLoading && !props.isError && rows.length === 0 && tab === "open" && !hasSearch && !hasFilters;
 
   const renderRow = (c: Conversation) => (
     <ConversationRow
@@ -126,6 +131,8 @@ export function ListPane(props: ListPaneProps) {
         )}
       </div>
     );
+  } else if (noticeIsEmptyState) {
+    body = null;
   } else if (rows.length === 0) {
     body = (
       <p className="px-6 py-16 text-center text-[14px] text-social-muted">
@@ -227,7 +234,10 @@ export function ListPane(props: ListPaneProps) {
           <SortPopover sort={sort} onSortChange={props.onSortChange} />
         </div>
       </div>
-      <div className="scrollbar-none min-h-0 flex-1 overflow-y-auto">{body}</div>
+      <div className="scrollbar-none min-h-0 flex-1 overflow-y-auto">
+        {props.channelNotice}
+        {body}
+      </div>
       {props.showPager && (
         <div className="flex items-center justify-between border-t border-social-border px-4 py-2">
           <button

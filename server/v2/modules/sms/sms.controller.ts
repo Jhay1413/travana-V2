@@ -1,5 +1,4 @@
 import { formatUkDate, placeholderBalanceDueDate } from '../../utils/balance-due';
-import { maskLoginCodes } from '../../utils/mask-login-code';
 import { Request, Response } from 'express';
 import crypto from 'crypto';
 import { asyncHandler } from '../../utils/async-handler';
@@ -8,11 +7,8 @@ import { AppError } from '../../utils/error-handler';
 import { smsRepository } from './sms.repository';
 import {
   pingSmsConnection,
-  sendSms,
   mergeTemplate,
   normalisePhone,
-  consumeSmsCredit,
-  attachChargeToMessage,
   resolveQuoteToken,
   buildPublicQuoteUrl,
   buildPortalLink,
@@ -20,6 +16,7 @@ import {
   buildMagicLoginQuoteUrl,
   balanceDueText,
 } from './sms.service';
+import { sendBulkSms } from './sms-bulk.service';
 import { autoMessagesGate } from '../auto-messages/auto-messages-gate.service';
 import { withAgencySignature } from '../customer-messaging/customer-messaging.seeds';
 import {
@@ -34,6 +31,7 @@ import { userRepository } from '../user/user.repository';
 import { getUserId } from '../../utils/get-user-id';
 import { getScope, hasAnyRole, type OrgRole, type Scope } from '../../utils/scope';
 import { smsAuditService } from "./sms-audit.service";
+import { usageAllowanceService } from '../usage/usage-allowance.service';
 
 const BULK_CONFIRM_THRESHOLD = 25;
 const MAX_RECIPIENTS_PER_REQUEST = 500;
@@ -340,9 +338,6 @@ export const smsController = {
 
     recentSendKeys.set(idemKey, Date.now());
     const performerName = `${user.firstName ?? ''} ${user.lastName ?? ''}`.trim() || user.email || null;
-    let sent = 0; let skipped = 0; let failed = 0;
-    const results: any[] = [];
-
     // The agency's name per organisation (one lookup each): a platform admin can send across several.
     const orgNames = new Map<string, string>();
     const agencyNameFor = async (clientOrgId: string | null | undefined): Promise<string> => {
@@ -356,42 +351,26 @@ export const smsController = {
       return name;
     };
 
-    for (const c of clients) {
-      const companyName = await agencyNameFor((c as { orgId?: string | null }).orgId);
-      const ctx = await buildContextForClient(c, {
-        ensurePin: wantsPin,
-        autoLoginQuote: wantsQuoteUrl,
-        publicQuoteLink: usePublicQuoteLink,
-        quoteId: typeof quoteId === 'string' && quoteId ? quoteId : undefined,
-        companyName,
-      });
-      const body = mergeTemplate(withAgencySignature(baseBody, companyName), ctx);
-      const phone = normalisePhone(c.phoneNumber);
-      const clientName = `${c.firstName ?? ''} ${c.surename ?? ''}`.trim();
-      const msgBase = { templateId: template?.id ?? null, templateName: template?.name ?? null, clientId: c.id, clientName, body: maskLoginCodes(body), providerMessageId: null, providerError: null, costCents: null, triggeredBy: userId, triggeredByName: performerName, triggerSource: triggerSource || 'manual' };
-
-      if (!c.smsOptIn) {
-        await smsRepository.createMessage({ ...msgBase, toPhone: phone || c.phoneNumber || '', status: 'skipped_optout' });
-        skipped++; results.push({ clientId: c.id, status: 'skipped_optout' }); continue;
-      }
-      if (!phone) {
-        await smsRepository.createMessage({ ...msgBase, toPhone: c.phoneNumber || '', status: 'skipped_no_phone' });
-        skipped++; results.push({ clientId: c.id, status: 'skipped_no_phone' }); continue;
-      }
-      // Credit gate: counts only attempted sends (post opt-in + phone checks).
-      // platform_admin without an org context isn't billed against any tenant.
-      const credit = orgId ? await consumeSmsCredit(orgId) : { enabled: false, overage: false, chargeId: null };
-      try {
-        const result = await sendSms({ to: phone, body });
-        const msg = await smsRepository.createMessage({ ...msgBase, toPhone: phone, status: 'sent', providerMessageId: result.sid });
-        if (credit.chargeId && msg?.id) await attachChargeToMessage(credit.chargeId, msg.id);
-        sent++; results.push({ clientId: c.id, status: 'sent', sid: result.sid, overage: credit.overage });
-      } catch (err: any) {
-        const msg = await smsRepository.createMessage({ ...msgBase, toPhone: phone, status: 'failed', providerError: err?.message || String(err) });
-        if (credit.chargeId && msg?.id) await attachChargeToMessage(credit.chargeId, msg.id);
-        failed++; results.push({ clientId: c.id, status: 'failed', error: err?.message });
-      }
-    }
+    const { sent, skipped, failed, results } = await sendBulkSms({
+      orgId,
+      userId,
+      performerName,
+      templateId: template?.id ?? null,
+      templateName: template?.name ?? null,
+      triggerSource: triggerSource || 'manual',
+      clients,
+      composeBody: async (c) => {
+        const companyName = await agencyNameFor((c as { orgId?: string | null }).orgId);
+        const ctx = await buildContextForClient(c, {
+          ensurePin: wantsPin,
+          autoLoginQuote: wantsQuoteUrl,
+          publicQuoteLink: usePublicQuoteLink,
+          quoteId: typeof quoteId === 'string' && quoteId ? quoteId : undefined,
+          companyName,
+        });
+        return mergeTemplate(withAgencySignature(baseBody, companyName), ctx);
+      },
+    });
     // Activity log: channel, purpose and counts only, never the text.
     smsAuditService.messagesSent(scope, { recipients: clients.length, singleClientId: clients[0]?.id ?? null, purpose: category ?? triggerSource ?? "manual", sent, skipped, failed });
     return successResponse(res, { sent, skipped, failed, total: clients.length, results }, `Sent ${sent}, skipped ${skipped}, failed ${failed}`);
@@ -409,19 +388,21 @@ export const smsController = {
 
     const creditsUsed    = usage?.creditsUsed    ?? 0;
     const creditsGranted = usage?.creditsGranted ?? 0;
-    const allowance      = cfg.monthlySmsCreditLimit + creditsGranted;
+    const { allowance: monthlyLimit } = await usageAllowanceService.getTextAllowance(orgId);
+    // null = unlimited.
+    const allowance      = monthlyLimit === null ? null : monthlyLimit + creditsGranted;
 
     return successResponse(res, {
       enabled:           cfg.smsCreditsEnabled,
-      monthlyLimit:      cfg.monthlySmsCreditLimit,
+      monthlyLimit,
       overagePriceCents: cfg.smsOveragePriceCents,
       currentPeriod: {
         periodStart,
         creditsUsed,
         creditsGranted,
         allowance,
-        remaining:      Math.max(0, allowance - creditsUsed),
-        overageCredits: Math.max(0, creditsUsed - allowance),
+        remaining:      allowance === null ? null : Math.max(0, allowance - creditsUsed),
+        overageCredits: allowance === null ? 0 : Math.max(0, creditsUsed - allowance),
       },
       pendingChargesCents: pending,
     }, 'Credit summary');

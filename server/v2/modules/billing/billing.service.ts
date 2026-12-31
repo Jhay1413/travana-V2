@@ -13,8 +13,7 @@ import { AppError } from "../../utils/error-handler";
 import { organizationSeatService } from "../organization/organization-seat.service";
 import { planRepository } from "../plan/plan.repository";
 import { planService } from "../plan/plan.service";
-import { platformAdminCreditsService } from "../platform-admin/platform-admin-credits.service";
-import { usageService } from "../usage/usage.service";
+import { usageReportService } from "../usage/usage-report.service";
 import { billingRepository, type OrganizationProfile } from "./billing.repository";
 import { billingInvoiceRepository } from "./billing-invoice.repository";
 import { hasLiveSubscription } from "./billing-sync.service";
@@ -176,26 +175,17 @@ export const billingService = {
   },
 
   /**
-   * The three metered rows only: Users, WhatsApp messages and Texts (the rest of the design's panel is not counted
-   * anywhere yet). Display only; nothing here charges for going over.
+   * The three metered rows only: Users, WhatsApp messages and Texts. The message figures are the Monthly usage page's
+   * (same London month, same allowance rule), so the two screens agree. Display only; nothing charges for going over.
    */
-  async getUsage(orgId: string): Promise<BillingUsage> {
-    const [plan, seats, usage, sms] = await Promise.all([
-      planService.getOrgPlan(orgId),
-      organizationSeatService.getUsage(orgId),
-      usageService.getOrgUsageSummary(orgId),
-      platformAdminCreditsService.getSummary(orgId),
-    ]);
+  async getUsage(orgId: string, now: Date = new Date()): Promise<BillingUsage> {
+    const [seats, usage] = await Promise.all([organizationSeatService.getUsage(orgId), usageReportService.getCurrentUsage(orgId, now)]);
+    const { whatsapp, sms } = usage.metrics;
     return {
       rows: [
         { key: "users", label: "Users", used: seats.used, limit: seats.limit },
-        {
-          key: "whatsapp",
-          label: "WhatsApp messages",
-          used: usage.sendseven.sentCount,
-          limit: usage.limits?.monthlySendsevenMsgLimit ?? plan.allowances?.whatsappMonthly ?? null,
-        },
-        { key: "sms", label: "Texts", used: sms.currentPeriod.creditsUsed, limit: sms.currentPeriod.allowance },
+        { key: "whatsapp", label: "WhatsApp messages", used: whatsapp.used, limit: whatsapp.allowance },
+        { key: "sms", label: "Texts", used: sms.used, limit: sms.allowance },
       ],
     };
   },

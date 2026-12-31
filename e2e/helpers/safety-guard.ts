@@ -25,6 +25,8 @@ export const FORBIDDEN_ENV_NAMES = [
   "SMS_DEPARTURE_SWEEP_ENABLED",
   // Not a credential either: it switches on the nightly Stripe reconcile, which must never run against the test server.
   "BILLING_RECONCILE_CRON_ENABLED",
+  // Not a credential either: it switches on the hourly usage alert emails.
+  "USAGE_ALERTS_CRON_ENABLED",
   // Not a credential either: it switches on the daily iSell check run, which calls each agency's Grok webhook.
   "ISELL_CHECK_CRON_ENABLED",
   // Not a credential either: it switches on the 2-minute sweep that wakes the platform Grok routine (on by default in production).

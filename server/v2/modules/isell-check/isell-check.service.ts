@@ -17,7 +17,9 @@ import { normaliseHaysRef } from "@shared/booking-refs";
 import { requireHaysRef } from "../../utils/hays-ref";
 import { ukDateString } from "../../utils/london-dates";
 import type { Scope } from "../../utils/scope";
-import { assertBookingReadable } from "../booking/booking-access";
+import { assertBookingReadable, assertBookingWritable } from "../booking/booking-access";
+import { bookingRepository } from "../booking/booking.repository";
+import { commissionPence, overrideViewOf, totalExUpsellsPence, type BookingMoneyParts, type CurrentFigures } from "./isell-check.override";
 import { formatPounds, penceToDecimal, toPence } from "../balances/balances.math";
 import { balancesRepository } from "../balances/balances.repository";
 import { balancesService } from "../balances/balances.service";
@@ -185,6 +187,8 @@ function toReaderInsert(orgId: string, booking: BookingMatch, read: IsellBooking
     // iSell shows no due date for some bookings: stored as null (flagged), never invented.
     paymentDueDate: read.dueDate,
     departureDate: read.departureDate,
+    isellTotalCost: read.totalCostPence == null ? null : penceToDecimal(read.totalCostPence),
+    isellProfit: read.profitPence == null ? null : penceToDecimal(read.profitPence),
     grokFlags: [],
     serverFlags,
   };
@@ -235,6 +239,8 @@ function toView(r: BookingIsellCheckRow, todayYmd: string): IsellCheckView {
     currency: r.currency,
     grossTotalPence: r.grossTotalPrice === null ? null : toPence(r.grossTotalPrice),
     grossPackagePence: r.grossPackagePrice === null ? null : toPence(r.grossPackagePrice),
+    totalCostPence: r.isellTotalCost == null ? null : toPence(r.isellTotalCost),
+    profitPence: r.isellProfit == null ? null : toPence(r.isellProfit),
     depositPaidPence: toPence(r.depositPaid),
     depositMethod: r.depositMethod,
     depositDate: r.depositDate,
@@ -272,12 +278,17 @@ function toRequestView(r: BookingIsellCheckRequestRow): IsellRequestView {
 
 function comparisonOf(
   latest: IsellCheckView,
-  ours: { totalPence: number; paidPence: number; stillToPayPence: number; dueDate: string },
+  ours: { paidPence: number; stillToPayPence: number; dueDate: string },
+  figures: BookingMoneyParts,
 ): IsellComparisonLine[] {
-  const money = (field: "total" | "paid" | "stillToPay", label: string, o: number, t: number | null): IsellComparisonLine => ({ field, label, ours: o, theirs: t, unit: "pence", differs: t !== null && o !== t });
+  const money = (field: "total" | "commission" | "paid" | "stillToPay", label: string, o: number, t: number | null): IsellComparisonLine => ({ field, label, ours: o, theirs: t, unit: "pence", differs: t !== null && o !== t });
+  // Upsells are recorded separately and sit on top of iSell, so the total leaves them out.
+  const total = money("total", "Total price", totalExUpsellsPence(figures), latest.totalCostPence ?? latest.grossTotalPence);
+  if (figures.upsellsPence !== 0) total.note = `Not counting upsells of ${formatPounds(figures.upsellsPence)}`;
   // An overview check may not show a total: then iSell's side is "Not set" (an older full check's total could be months stale).
   return [
-    money("total", "Total price", ours.totalPence, latest.grossTotalPence),
+    total,
+    money("commission", "Commission", commissionPence(figures), latest.profitPence),
     money("paid", "Paid so far", ours.paidPence, latest.depositPaidPence),
     money("stillToPay", "Still to pay", ours.stillToPayPence, latest.balanceDuePence),
     { field: "dueDate", label: "Balance due date", ours: ours.dueDate, theirs: latest.paymentDueDate, unit: "date", differs: latest.paymentDueDate !== null && ours.dueDate !== latest.paymentDueDate },
@@ -290,7 +301,26 @@ function retentionCutoff(now: Date): Date {
   return d;
 }
 
+/** Whether the caller may edit the booking (the same test the override itself makes). */
+async function mayEdit(scope: Scope, bookingId: string): Promise<boolean> {
+  if (scope.orgRole === "social_media_manager") return false;
+  try {
+    await assertBookingWritable(bookingId, scope);
+    return true;
+  } catch (err) {
+    if (err instanceof AppError) return false;
+    throw err;
+  }
+}
+
 export const isellCheckService = {
+  /** The booking's own figures as they are now (read them again inside a money lock before writing). */
+  async currentFigures(orgId: string, bookingId: string, todayYmd: string): Promise<CurrentFigures> {
+    const [parts, core] = await Promise.all([bookingRepository.findMoneyParts(orgId, bookingId), balancesRepository.findCore(orgId, bookingId, todayYmd)]);
+    if (!parts || !core) throw new AppError("Booking not found", 404);
+    return { ...parts, dueDate: core.effectiveDue, travelDate: core.travelDate, isLive: core.isLive };
+  },
+
   /** One push. Throws 404 (unmatched), 409 (ambiguous, or stale with code ISELL_CHECK_STALE). */
   async submit(orgId: string, tokenId: string, input: IsellCheckInput): Promise<SubmitResult> {
     const out = await processOne(orgId, tokenId, input);
@@ -430,11 +460,13 @@ export const isellCheckService = {
     if (!scope.orgId) throw new AppError("Select an organisation first", 403);
     await assertBookingReadable(bookingId, scope);
     const today = ukDateString(now);
-    const [rows, requests, ours, requestBlock] = await Promise.all([
+    const [rows, requests, ours, requestBlock, figures, canEdit] = await Promise.all([
       isellCheckRepository.listForBooking(scope.orgId, bookingId, retentionCutoff(now)),
       isellCheckRequestRepository.listForBooking(scope.orgId, bookingId),
       balancesService.bookingPayments(scope, bookingId, now),
       isellSettingsService.requestBlock(scope.orgId),
+      isellCheckService.currentFigures(scope.orgId, bookingId, today),
+      mayEdit(scope, bookingId),
     ]);
     // The newest check shows today's status; older ones show the status as it was on the day they were taken.
     const history = rows.map((r, i) => toView(r, i === 0 ? today : ukDateString(r.checkedAt)));
@@ -450,7 +482,8 @@ export const isellCheckService = {
       latest,
       latestFull,
       history,
-      comparison: latest ? comparisonOf(latest, ours) : null,
+      comparison: latest ? comparisonOf(latest, ours, figures) : null,
+      override: overrideViewOf(latest, figures, canEdit),
       requests: requests.slice(0, 50).map(toRequestView),
       // "Check iSell now" can be pressed: the agency's way of reading iSell is set up (own Grok Bot, or the connected platform bot).
       grokSetUp: requestBlock === null,

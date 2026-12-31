@@ -52,3 +52,11 @@ describe("isellCheckApi returns the already-unwrapped payload (never unwraps twi
     expect(http.get).toHaveBeenCalledWith("/api/v2/bookings/b%201/isell-checks");
   });
 });
+
+describe("Update from iSell", () => {
+  it("posts only the check id to the booking's override endpoint", async () => {
+    http.post.mockResolvedValue({ data: { notice: null } });
+    expect(await isellCheckApi.applyOverride("b1", "c1")).toEqual({ notice: null });
+    expect(http.post).toHaveBeenCalledWith("/api/v2/bookings/b1/isell-checks/override", { checkId: "c1" });
+  });
+});

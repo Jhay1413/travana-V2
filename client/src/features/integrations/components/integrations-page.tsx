@@ -20,6 +20,7 @@ import { DelegateDialog } from "./delegate-dialog";
 import { DetailPanel, type DetailMessage } from "./detail/detail-panel";
 import { IntegrationsHero } from "./hero/integrations-hero";
 import { RealtimeCard } from "./realtime-card";
+import { SetupMessagingBox } from "./setup-messaging-box";
 import { IsellCheckSection } from "./isell-check/isell-check-section";
 import { channelLabel } from "../lib/channel-status";
 
@@ -102,12 +103,7 @@ export function IntegrationsPage() {
           <p className="m-0 text-[13px] text-[#4B5563]">Couldn't check the messaging workspace. Refresh to try again.</p>
         </section>
       ) : !provisioned ? (
-        <section className={`${PAGE_CARD} p-[22px]`} data-testid="integrations-not-provisioned">
-          <p className="m-0 text-[13px] text-[#4B5563]">
-            This organisation's messaging workspace isn't set up yet. It's created automatically shortly after sign-up — if this persists,
-            contact support.
-          </p>
-        </section>
+        <SetupMessagingBox canWrite={canWrite} />
       ) : (
         <>
           <AttentionCard rows={rows} canWrite={canWrite} busy={flow.pendingType !== null} onFix={fix} />

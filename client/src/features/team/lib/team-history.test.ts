@@ -18,8 +18,9 @@ describe("historyWhat", () => {
     ["invite.send", { role: "agent", email: "t@x.com" }, "Tina Hay invited as an agent"],
     ["invite.resend", { email: "t@x.com" }, "Invite to Tina Hay sent again"],
     ["invite.revoke", { email: "t@x.com" }, "Invite to t@x.com cancelled"],
-    ["user.role.add", { role: "agent" }, "Tina Hay now also has the Agent role"],
-    ["user.role.remove", { role: "agent" }, "Tina Hay no longer has the Agent role"],
+    ["user.role.add", { role: "agent" }, "Tina Hay now also sells"],
+    ["user.role.add", { role: "social_media_manager" }, "Tina Hay now also has the Social Media Manager role"],
+    ["user.role.remove", { role: "agent" }, "Tina Hay no longer sells"],
     ["homeworker.share.change", { fromSharePercent: 50, toSharePercent: 60 }, "Tina Hay's commission share changed from 50% to 60%"],
     ["homeworker.archive", {}, "Tina Hay archived"],
   ] as const)("%s", (action, detail, text) => {

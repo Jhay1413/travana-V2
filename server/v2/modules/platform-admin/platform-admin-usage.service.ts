@@ -3,6 +3,7 @@ import { platformAdminRepository } from './platform-admin.repository';
 import { platformAdminAuditRepository } from './platform-admin-audit.repository';
 import { periodStartMonthsAgo } from './platform-admin-usage.repository';
 import { usageService } from '../usage/usage.service';
+import { usageAllowanceService, type UnlimitedFlags } from '../usage/usage-allowance.service';
 import type { AdminActor } from './platform-admin.service';
 import type {
   OrgUsageSummary,
@@ -79,6 +80,29 @@ export const platformAdminUsageService = {
     });
 
     return updated;
+  },
+
+  async getUnlimited(orgId: string): Promise<UnlimitedFlags> {
+    await assertOrgExists(orgId);
+    return usageAllowanceService.getUnlimited(orgId);
+  },
+
+  async updateUnlimited(orgId: string, patch: Partial<UnlimitedFlags>, actor: AdminActor): Promise<UnlimitedFlags> {
+    await assertOrgExists(orgId);
+    const before = await usageAllowanceService.getUnlimited(orgId);
+    const after: UnlimitedFlags = { ...before, ...patch };
+    await usageService.upsertLimits(orgId, {
+      isellChecksUnlimited: after.isellChecks,
+      whatsappUnlimited:    after.whatsapp,
+      smsUnlimited:         after.sms,
+    });
+    await recordAudit({
+      actor,
+      action: 'usage_limits.unlimited.update',
+      targetOrgId: orgId,
+      metadata: { from: before, to: after },
+    });
+    return after;
   },
 
   async getUsageOverview(months: number): Promise<OrgUsageOverviewRow[]> {

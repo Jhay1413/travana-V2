@@ -8,6 +8,7 @@ vi.mock("./quote.service", () => ({
     deleteQuote: vi.fn(),
     listFreeQuotesPaginated: vi.fn(),
     getFreeQuoteStatusCounts: vi.fn(),
+    getFreeQuoteBoardFacets: vi.fn(),
     getFreeQuoteCard: vi.fn(),
     getRecentClientEngagement: vi.fn(),
     setAccepted: vi.fn(),
@@ -308,5 +309,32 @@ describe("quoteController.getFreeQuoteCard", () => {
     expect(newQuoteService.getFreeQuoteCard).toHaveBeenCalledWith("q1", expect.objectContaining({ orgId: "o1" }));
     expect(res.status).toHaveBeenCalledWith(200);
     expect(res.json.mock.calls[0][0]).toMatchObject({ success: true, data: { id: "q1", community_post_id: "cp1" } });
+  });
+});
+
+describe("quoteController - Social posts board filters", () => {
+  it("passes the board filters to the list as the last service argument", async () => {
+    vi.mocked(newQuoteService.listFreeQuotesPaginated).mockResolvedValue([] as never);
+    await quoteController.listFreeQuotes(req({ query: { types: "med,usa", dests: "Majorca", featured: "true" } }), mockRes(), vi.fn());
+
+    expect(vi.mocked(newQuoteService.listFreeQuotesPaginated).mock.lastCall?.[13]).toEqual({ types: ["med", "usa"], dests: ["Majorca"], featured: true });
+  });
+
+  it("board facets parse the same params as the list and pass the caller's scope", async () => {
+    const facets = { total: 1, statuses: { all: 1, not_generated: 1, draft: 0, scheduled: 0, posted: 0 }, types: [], dests: [] };
+    vi.mocked(newQuoteService.getFreeQuoteBoardFacets).mockResolvedValue(facets);
+    const res = mockRes();
+
+    await quoteController.getFreeQuoteBoardFacets(
+      req({ query: { search: "rome", tags: "A, B", socialStatus: "draft", scheduledOnly: "true", rangeStart: "s", rangeEnd: "e", types: "uk" } }),
+      res,
+      vi.fn(),
+    );
+
+    const [query, scope] = vi.mocked(newQuoteService.getFreeQuoteBoardFacets).mock.calls[0];
+    expect(query).toMatchObject({ search: "rome", tags: ["A", "B"], socialStatus: "draft", scheduledOnly: true, rangeStart: "s", rangeEnd: "e" });
+    expect(query.board).toEqual({ types: ["uk"], dests: [], featured: false });
+    expect(scope).toMatchObject({ orgId: "o1" });
+    expect(res.json.mock.calls[0][0]).toMatchObject({ success: true, data: facets });
   });
 });

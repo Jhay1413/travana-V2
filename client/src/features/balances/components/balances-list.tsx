@@ -11,6 +11,8 @@ interface BalancesListProps {
   error: unknown;
   stale: boolean;
   filter: BalanceFilter;
+  /** Dates, an agent or a search are applied. */
+  narrowed: boolean;
   today: string;
   openId: string | null;
   sendingId: string | null;
@@ -24,7 +26,7 @@ interface BalancesListProps {
 const PAGER_BUTTON = `min-h-[36px] cursor-pointer rounded-[10px] border border-[#CBD5E1] bg-white px-3 text-[12px] font-semibold text-[#374151] disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS}`;
 
 /** The table: header row, one row per booking, the empty message and the pager. */
-export function BalancesList({ data, error, stale, filter, today, openId, sendingId, page, onPage, onOpen, onRemind, onRetry }: BalancesListProps) {
+export function BalancesList({ data, error, stale, filter, narrowed, today, openId, sendingId, page, onPage, onOpen, onRemind, onRetry }: BalancesListProps) {
   if (!data) {
     if (error) {
       return (
@@ -59,7 +61,7 @@ export function BalancesList({ data, error, stale, filter, today, openId, sendin
       </div>
       {data.rows.length === 0 ? (
         <p className="mx-1.5 my-3.5 rounded-[12px] bg-[#ECFDF5] p-3.5 font-semibold text-[#047857]" data-testid="balances-empty">
-          {emptyText(filter)}
+          {emptyText(filter, narrowed)}
         </p>
       ) : null}
       {data.total > PAGE_SIZE ? (

@@ -76,6 +76,8 @@ export const ISELL_CHECK_ENDPOINTS = {
   /** Test login (POST): logs in to iSell with the saved login and reads nothing else. */
   testLogin: `${API_V2}/isell-settings/test-login`,
   bookingChecks: (bookingId: string) => `${API_V2}/bookings/${encodeURIComponent(bookingId)}/isell-checks`,
+  /** "Update from iSell" (POST). */
+  bookingOverride: (bookingId: string) => `${API_V2}/bookings/${encodeURIComponent(bookingId)}/isell-checks/override`,
   /** "Check iSell now" (POST). */
   bookingCheckRequest: (bookingId: string) => `${API_V2}/bookings/${encodeURIComponent(bookingId)}/isell-checks/request`,
 } as const;
@@ -126,6 +128,12 @@ export const AGENT_BRIEF_ENDPOINTS = {
 export const TEAM_ENDPOINTS = {
   overview: `${API_V2}/organizations/me/team-overview`,
   history: `${API_V2}/organizations/me/team-history`,
+  memberSells: (userId: string) => `${API_V2}/organizations/me/members/${encodeURIComponent(userId)}/sells`,
+} as const;
+
+/** Integrations page: create the agency's messaging workspace when sign-up did not. */
+export const CHANNEL_WORKSPACE_ENDPOINTS = {
+  create: `${API_V2}/channels/workspace`,
 } as const;
 
 /** Integrations page: the activity feed (channel events and automatic messages). */
@@ -290,6 +298,7 @@ export const QUOTE_ENDPOINTS = {
   accepted: (quoteId: string) => `${API_V2}/quotes/${quoteId}/accepted`,
   /** One social (free) quote as its Social Posts board card row. */
   freeById: (quoteId: string) => `${API_V2}/quotes/free/${encodeURIComponent(quoteId)}`,
+  freeBoardFacets: `${API_V2}/quotes/free/board-facets`,
 } as const;
 
 export const QUOTE_SHARE_ENDPOINTS = {
@@ -439,4 +448,20 @@ export const BILLING_ENDPOINTS = {
   resume: `${API_V2}/billing/resume`,
   cancel: `${API_V2}/billing/cancel`,
   cancelUndo: `${API_V2}/billing/cancel/undo`,
+} as const;
+
+/** Agency Monthly usage page (owner only). Figures are estimates: nothing is billed. */
+export const USAGE_ENDPOINTS = {
+  month: `${API_V2}/usage/month`,
+  months: `${API_V2}/usage/months`,
+  planFit: `${API_V2}/usage/plan-fit`,
+  alertSettings: `${API_V2}/usage/alert-settings`,
+} as const;
+
+/** Business profile and branding (/agency/profile). Image uploads are staged until the profile is saved. */
+const AGENCY_PROFILE_BASE = `${API_V2}/agency-profile`;
+export const AGENCY_PROFILE_ENDPOINTS = {
+  profile: AGENCY_PROFILE_BASE,
+  image: (slot: string) => `${AGENCY_PROFILE_BASE}/images/${encodeURIComponent(slot)}`,
+  stagedImage: `${AGENCY_PROFILE_BASE}/images/staged`,
 } as const;

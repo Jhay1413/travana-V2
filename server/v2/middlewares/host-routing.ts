@@ -25,7 +25,7 @@ export function isPortalHostApiPath(path: string): boolean {
  * The one non-portal API the portal host serves: the image proxy, which stored quote, deal and agency images point at
  * (`/api/v2/files/img?key=...`). Anonymous by design, GET/HEAD only, and the handler serves only the public image key
  * prefixes (quote-images/, booking-images/, hub-images/, social-upscale/, image-upscale/, tour-operator-logos/,
- * training-assets/, training-thumbnails/, training-videos/); any other key is a 404.
+ * training-assets/, training-thumbnails/, training-videos/, org-branding/); any other key is a 404.
  */
 export const PORTAL_HOST_IMAGE_PATH = "/api/v2/files/img";
 

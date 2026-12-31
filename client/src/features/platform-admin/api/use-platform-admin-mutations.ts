@@ -134,7 +134,7 @@ export function useStopImpersonation() {
 export function useUpdateCreditLimit() {
   const invalidate = useInvalidateOrg();
   return useMutation({
-    mutationFn: ({ orgId, limit, enabled }: { orgId: string; limit: number; enabled?: boolean }) =>
+    mutationFn: ({ orgId, limit, enabled }: { orgId: string; limit: number | null; enabled?: boolean }) =>
       platformAdminApi.updateCreditLimit(orgId, limit, enabled),
     onSuccess: (_d, vars) => invalidate(vars.orgId),
   });

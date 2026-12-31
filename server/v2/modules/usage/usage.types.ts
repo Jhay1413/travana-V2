@@ -3,6 +3,8 @@
  * See docs/ai-usage-limits-plan.md — Phase 1 (monitor-only, no enforcement).
  */
 
+import type { UsageMetric, UsageTypeKey } from "@shared/usage/usage.contract";
+
 export type AiUsageFeature =
   | "staff_chat"
   | "sendseven_bot"
@@ -45,6 +47,34 @@ export interface RecordSendsevenSendInput {
   source: SendsevenSendSource;
 }
 
+/** Optional detail a sender can give so the usage event is typed and attributed. */
+export interface SendsevenSendDetail {
+  type?: UsageTypeKey;
+  userId?: string | null;
+  branchId?: string | null;
+  channelId?: string | null;
+  channelType?: string | null;
+  /** When set, the same (org, metric, key) is only counted once. */
+  dedupeKey?: string | null;
+  /** SendSeven answered that the send failed: the monthly counter is unchanged, no usage event is written. */
+  failed?: boolean;
+}
+
+export interface RecordUsageInput {
+  orgId: string | null | undefined;
+  metric: UsageMetric;
+  /** A UsageTypeKey, or free text for scrapes (supplier or host). */
+  type: string;
+  source: SendsevenSendSource;
+  userId?: string | null;
+  branchId?: string | null;
+  channel?: string | null;
+  /** Defaults to 1. */
+  count?: number;
+  /** When set, the same (org, metric, key) is only counted once. */
+  dedupeKey?: string | null;
+}
+
 export interface UsageCheckResult {
   allowed: boolean;
   remaining: number | null;
@@ -70,6 +100,13 @@ export interface OrgUsageSummary {
   orgId: string;
   ai: AiUsagePeriodSummary;
   sendseven: SendsevenUsagePeriodSummary;
+  /** The WhatsApp allowance that applies: the agency's override, else the plan's figure. */
+  whatsappAllowance: {
+    allowance: number | null;
+    source: "agency" | "plan" | "unlimited" | null;
+    override: number | null;
+    planAllowance: number | null;
+  };
   limits: {
     planTier: string;
     monthlyAiTokenLimit: number | null;
@@ -107,8 +144,53 @@ export interface OrgUsageOverviewRow {
   monthlyAiTokenLimit: number | null;
   monthlyAiMessageLimit: number | null;
   monthlySendsevenMsgLimit: number | null;
+  whatsappUnlimited: boolean | null;
   aiLimitsEnabled: boolean | null;
   sendsevenLimitsEnabled: boolean | null;
   enforcementMode: string | null;
   warnThresholdPct: number | null;
+  /** The effective WhatsApp allowance; monthlySendsevenMsgLimit is only the agency's override. */
+  whatsappAllowance: number | null;
+}
+
+/** The overview row as read from the database, before the plan's allowance is applied. */
+export type OrgUsageOverviewRecord = Omit<OrgUsageOverviewRow, "whatsappAllowance"> & { orgPlan: string | null };
+
+/** Aggregates of usage_event, bucketed on the London calendar. */
+export interface UsageMonthTotal {
+  /** YYYY-MM */
+  month: string;
+  metric: UsageMetric;
+  count: number;
+}
+
+export interface UsageDayTotal {
+  /** YYYY-MM-DD */
+  date: string;
+  metric: UsageMetric;
+  count: number;
+}
+
+export interface UsageTypeTotal {
+  metric: UsageMetric;
+  type: string;
+  count: number;
+}
+
+export interface UsageAgentTotal {
+  metric: UsageMetric;
+  userId: string | null;
+  userName: string | null;
+  source: string;
+  count: number;
+}
+
+export type UsageAlertKind = "warn80" | "over";
+
+/** One alert email's claim row. `periodStart` is the London month's first day (YYYY-MM-DD). */
+export interface UsageAlertClaim {
+  orgId: string;
+  metric: UsageMetric;
+  periodStart: string;
+  kind: UsageAlertKind;
 }

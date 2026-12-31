@@ -29,6 +29,7 @@ import {
   removeUserRoleParamsSchema,
   usageHistoryMonthsQuerySchema,
   updateUsageLimitsSchema,
+  updateUnlimitedSchema,
   usageOverviewQuerySchema,
   upsertModelPricingSchema,
   setSocialAccountsSchema,
@@ -153,6 +154,9 @@ router.patch( '/organizations/:id/credits/charges/:chargeId/write-off', requireP
 router.get(   '/organizations/:id/usage',            requirePlatformAdmin, validate(orgIdParamSchema),            platformAdminController.getOrgUsage);
 router.get(   '/organizations/:id/usage/history',     requirePlatformAdmin, validate(usageHistoryMonthsQuerySchema), platformAdminController.getOrgUsageHistory);
 router.patch( '/organizations/:id/usage-limits',      requirePlatformAdmin, validate(updateUsageLimitsSchema),     platformAdminController.updateUsageLimits);
+// "Unlimited" per agency: iSell checks, WhatsApp allowance, text allowance. Audited.
+router.get(   '/organizations/:id/unlimited',         requirePlatformAdmin, validate(orgIdParamSchema),            platformAdminController.getUnlimited);
+router.patch( '/organizations/:id/unlimited',         requirePlatformAdmin, validate(updateUnlimitedSchema),       platformAdminController.updateUnlimited);
 router.get(   '/usage/overview',                      requirePlatformAdmin, validate(usageOverviewQuerySchema),    platformAdminController.getUsageOverview);
 router.get(   '/model-pricing',                       requirePlatformAdmin,                                          platformAdminController.listModelPricing);
 router.put(   '/model-pricing/:model',                requirePlatformAdmin, validate(upsertModelPricingSchema),    platformAdminController.upsertModelPricing);

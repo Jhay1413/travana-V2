@@ -6,14 +6,16 @@ import { cn } from "@/lib/utils";
 import { visibleBranches } from "../lib/branches";
 import { validPerson } from "../lib/invite-plan";
 import { flagOwnerEmail } from "../lib/owner";
-import { isBlankPerson, isBlankShop, normaliseTeamRow, updateRow } from "../lib/rows";
+import { canAlsoSell, isBlankPerson, isBlankShop, normaliseTeamRow, updateRow } from "../lib/rows";
 import { HOMEWORKER_SHOP } from "../lib/roles";
 import { agentSchema, makeTeamMemberSchema, shopSchema, type ShopChoice } from "../lib/schemas";
+import { MANAGER_NOTE } from "../lib/sent";
 import { SheetError, readSheetFile, tableToPeople, tableToShops } from "../lib/sheet";
 import { rowMessage, validateRows, type RowResult } from "../lib/validation";
 import { useOnboarding } from "../state/onboarding-context";
 import { useSendPeople } from "../state/use-send-people";
 import type { PersonRow, ReviewState, ShopRow } from "../types";
+import { SELLS_HELP, SELLS_SLOT, SellsCheckbox } from "./also-sells";
 import { OptionSelect } from "./option-select";
 import { shopOptionsFor } from "./people-table";
 import { ERROR_TEXT, LINK_BUTTON, MUTED_LINK_BUTTON, OUTLINE_BUTTON, PRIMARY_BUTTON, SMALL_INPUT_CLASS, CARD_CLASS } from "./styles";
@@ -195,13 +197,15 @@ function ReviewScreen({ review }: { review: ReviewState }) {
         </div>
 
         <div className="max-md:overflow-x-auto max-md:pb-2">
-          <div className="max-md:min-w-[900px]">
+          <div className={review.kind === "shops" ? "max-md:min-w-[900px]" : "max-md:min-w-[1020px]"}>
+            {review.kind !== "shops" && <p className="mb-3 mt-0 text-[12px] text-social-muted">{SELLS_HELP}</p>}
             <div className="mb-2.5 flex gap-3 pl-9" aria-hidden>
               {columns.map((c) => (
                 <div key={c.key} className="text-[12px] font-medium text-social-muted" style={{ flex: c.flex }}>
                   {c.label}
                 </div>
               ))}
+              {review.kind !== "shops" && <div className={SELLS_SLOT} />}
             </div>
 
             <div role="group" aria-label={`Rows from ${review.fileName}`}>
@@ -268,6 +272,20 @@ function ReviewScreen({ review }: { review: ReviewState }) {
                           )}
                         </div>
                       ))}
+                      {review.kind !== "shops" && (
+                        <div className={SELLS_SLOT}>
+                          {canAlsoSell(values.role ?? "", homeworker) && sendResult?.message !== MANAGER_NOTE && (
+                            <SellsCheckbox
+                              text="Also sells"
+                              ariaLabel={`Also sells, person ${i + 1}`}
+                              testId={`check-also-sells-${i + 1}`}
+                              checked={Boolean((row as PersonRow).alsoSells)}
+                              disabled={sending || sent}
+                              onChange={(alsoSells) => setRows(updateRow(review.rows as PersonRow[], row.id, { alsoSells }))}
+                            />
+                          )}
+                        </div>
+                      )}
                     </div>
                     {sent && sendResult?.message && (
                       <p className="ml-9 mt-1.5 text-[12px] text-status-posted-fg">{sendResult.message}</p>

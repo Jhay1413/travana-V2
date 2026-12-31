@@ -48,10 +48,14 @@ export const listValidator = z.object({
       agentId: z.string().min(1, "agentId cannot be empty").max(64, "agentId is too long").optional(),
       q: searchText,
       branchId,
+      /** The effective due date range, either end open. */
+      dueFrom: ymd.optional(),
+      dueTo: ymd.optional(),
       page: wholeNumber("page", 1, BALANCE_LIMITS.maxPage),
       pageSize: wholeNumber("pageSize", 1, BALANCE_LIMITS.maxPageSize),
     })
-    .strict(),
+    .strict()
+    .refine((query) => !query.dueFrom || !query.dueTo || query.dueFrom <= query.dueTo, { message: BALANCE_ERRORS.dueRange, path: ["dueTo"] }),
 });
 
 export const bookingParamsValidator = z.object({ params: z.object({ bookingId }) });

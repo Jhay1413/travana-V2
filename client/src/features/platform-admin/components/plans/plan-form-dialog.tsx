@@ -128,6 +128,27 @@ export function PlanFormDialog({ plan, open, onOpenChange }: Props) {
           <Field label="Texts / month" hint="Blank = not set.">
             <Input inputMode="numeric" value={form.smsMonthly} onChange={(e) => set({ smsMonthly: e.target.value })} data-testid="input-plan-sms" />
           </Field>
+          <Field label="Social posts / month" hint="Blank = not set.">
+            <Input inputMode="numeric" value={form.socialMonthly} onChange={(e) => set({ socialMonthly: e.target.value })} data-testid="input-plan-social" />
+          </Field>
+          <Field label="Deal scrapes / month" hint="Blank = not set.">
+            <Input inputMode="numeric" value={form.scrapeMonthly} onChange={(e) => set({ scrapeMonthly: e.target.value })} data-testid="input-plan-scrape" />
+          </Field>
+          <Field label="iSell checks per day" hint="Blank = 500.">
+            <Input inputMode="numeric" value={form.isellDaily} onChange={(e) => set({ isellDaily: e.target.value })} data-testid="input-plan-isell-daily" />
+          </Field>
+          <Field label="Price per extra: WhatsApp message (pence)" hint="Estimate shown to agencies on Monthly usage; not billed. Blank = not set.">
+            <Input inputMode="numeric" value={form.whatsappPence} onChange={(e) => set({ whatsappPence: e.target.value })} data-testid="input-plan-price-whatsapp" />
+          </Field>
+          <Field label="Price per extra: Text message (pence)" hint="Estimate shown to agencies on Monthly usage; not billed. Blank = not set.">
+            <Input inputMode="numeric" value={form.smsPence} onChange={(e) => set({ smsPence: e.target.value })} data-testid="input-plan-price-sms" />
+          </Field>
+          <Field label="Price per extra: Social post (pence)" hint="Estimate shown to agencies on Monthly usage; not billed. Blank = not set.">
+            <Input inputMode="numeric" value={form.socialPence} onChange={(e) => set({ socialPence: e.target.value })} data-testid="input-plan-price-social" />
+          </Field>
+          <Field label="Price per extra: Deal scrape (pence)" hint="Estimate shown to agencies on Monthly usage; not billed. Blank = not set.">
+            <Input inputMode="numeric" value={form.scrapePence} onChange={(e) => set({ scrapePence: e.target.value })} data-testid="input-plan-price-scrape" />
+          </Field>
           <Field label="Sort order" hint="Lower numbers come first.">
             <Input inputMode="numeric" value={form.sortOrder} onChange={(e) => set({ sortOrder: e.target.value })} data-testid="input-plan-sort" />
           </Field>

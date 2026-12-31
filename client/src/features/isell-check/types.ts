@@ -5,6 +5,8 @@ export type {
   IsellBalanceStatus,
   IsellCheckView,
   IsellComparisonLine,
+  IsellOverrideResult,
+  IsellOverrideView,
   IsellRequestView,
 } from "@shared/isell-check/isell-check.contract";
 

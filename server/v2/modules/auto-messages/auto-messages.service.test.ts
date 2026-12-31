@@ -22,6 +22,7 @@ const m = vi.hoisted(() => ({
   delivery: { resolveVariableValues: vi.fn(), sendTemplate: vi.fn(), templateRecipient: vi.fn() },
   sms: { isSmsConfigured: vi.fn(), sendSms: vi.fn(), consumeSmsCredit: vi.fn(), normalisePhone: vi.fn() },
   users: { findById: vi.fn() },
+  usage: { recordSendsevenSend: vi.fn(), recordUsage: vi.fn() },
   orgs: { findById: vi.fn() },
 }));
 
@@ -51,6 +52,7 @@ vi.mock("../whatsapp-templates/whatsapp-delivery.service", () => ({
   ...m.delivery,
 }));
 vi.mock("../sms/sms.service", () => ({ ...m.sms, mergeTemplate: (b: string) => b }));
+vi.mock("../usage/usage.service", () => ({ usageService: m.usage }));
 vi.mock("../user/user.repository", () => ({ userRepository: m.users }));
 vi.mock("../organization/organization.repository", () => ({ organizationRepository: m.orgs }));
 
@@ -525,6 +527,10 @@ describe("test send", () => {
     expect(m.users.findById).toHaveBeenCalledWith("u-send-1");
     expect(m.delivery.templateRecipient).toHaveBeenCalledWith({ conversationId: null, contactId: null, phone: "+447700900123" });
     expect(m.delivery.sendTemplate).toHaveBeenCalledTimes(1);
+    expect(m.usage.recordSendsevenSend).toHaveBeenCalledWith(
+      { orgId: "o1", source: "manual" },
+      { type: "test", userId: "u-send-1", channelId: "ch1", channelType: "whatsapp" },
+    );
   });
 
   it("with no saved number it says so and sends nothing", async () => {
@@ -548,6 +554,7 @@ describe("test send", () => {
     ready();
     m.delivery.sendTemplate.mockResolvedValue({ success: false });
     expect((await svc.testSend("o1", "u-send-4", "booking_confirmation")).status).toBe("not_sent");
+    expect(m.usage.recordSendsevenSend).not.toHaveBeenCalled();
     m.delivery.sendTemplate.mockResolvedValue({ success: true });
     expect((await svc.testSend("o1", "u-send-4", "booking_confirmation")).status).toBe("sent");
   });
@@ -570,6 +577,7 @@ describe("test send", () => {
     const res = await svc.testSend("o1", "u-send-6", "booking_confirmation");
     expect(res).toMatchObject({ status: "sent", channel: "sms" });
     expect(m.sms.sendSms).toHaveBeenCalledWith({ to: "+447700900123", body: expect.stringContaining("[Test]") });
+    expect(m.usage.recordUsage).toHaveBeenCalledWith({ orgId: "o1", metric: "sms", type: "test", source: "manual", userId: "u-send-6" });
   });
 
   it("a newer message without its own test hook says it is not available yet", async () => {
@@ -625,5 +633,40 @@ describe("duplicate rule rows (old data)", () => {
   it("a disabled row stands for the type, so the page shows it off", async () => {
     setup({ rules: [ruleRow({ id: "a", enabled: true }), ruleRow({ id: "b", enabled: false })], templates: { booking_confirmation: chosen } });
     expect((await item("booking_confirmation")).on).toBe(false);
+  });
+});
+
+describe("SendSeven round trips", () => {
+  it("asks for the channels and their health at the same time", async () => {
+    setup();
+    let release: (channels: unknown[]) => void = () => undefined;
+    m.channels.listChannels.mockReturnValue(new Promise((resolve) => (release = resolve)));
+    const reading = svc.list("o1");
+    // Health has been asked for while the channel list is still unanswered.
+    await vi.waitFor(() => expect(m.channels.channelHealth).toHaveBeenCalledTimes(1));
+    release([CHANNEL]);
+    await reading;
+    expect(m.channels.listChannels).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["whatsapp", "sms"],
+    ["sms", "whatsapp"],
+  ] as const)("saving only the channel (%s to %s) never calls SendSeven", async (from, to) => {
+    setup({ channel: from, templates: { booking_confirmation: chosen } });
+    await svc.update("o1", "booking_confirmation", { channel: to }, "u1");
+    expect(m.cm.setAutoChannel).toHaveBeenCalledWith("o1", to);
+    expect(m.integration.resolveConfig).not.toHaveBeenCalled();
+    expect(m.channels.listChannels).not.toHaveBeenCalled();
+    expect(m.channels.channelHealth).not.toHaveBeenCalled();
+    expect(m.tplRepo.list).not.toHaveBeenCalled();
+  });
+
+  it("a change that checks a template still opens the connection, once", async () => {
+    setup({ templates: {} });
+    m.repo.findLiveTemplateDetails.mockResolvedValue(["first_name"]);
+    await svc.update("o1", "booking_confirmation", { template: { name: "booking_conf", channelId: "ch1", language: "en_GB" } }, "u1");
+    expect(m.channels.listChannels).toHaveBeenCalledTimes(1);
+    expect(m.channels.channelHealth).toHaveBeenCalledTimes(1);
   });
 });

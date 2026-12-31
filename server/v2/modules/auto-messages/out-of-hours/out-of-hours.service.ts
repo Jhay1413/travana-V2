@@ -135,7 +135,10 @@ async function handleSendSevenMessage(orgId: string, event: SsWebhookEvent, now:
       });
       // Mark it ours, so its message.sent echo is never read as "a colleague replied".
       if (sent?.id) await sendsevenWebhookRepository.markOurMessage(sent.id, orgId).catch((err) => console.warn("[out-of-hours] could not mark the message as ours:", err));
-      void usageService.recordSendsevenSend({ orgId, source: "auto" });
+      void usageService.recordSendsevenSend(
+        { orgId, source: "auto" },
+        { type: "out_of_hours", channelId: message.channel_id ?? conversation.channel_id, channelType: conversation.channel_type },
+      );
       try {
         realtimeService.publish(orgId, { type: "message.sent", conversationId });
       } catch (err) {

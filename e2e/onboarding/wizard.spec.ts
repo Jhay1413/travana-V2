@@ -68,6 +68,41 @@ test.describe("setup wizard", () => {
     expect(org?.settings).toMatchObject({ profile: { phone: VALID_PHONE, addressLine1: VALID_ADDRESS } });
   });
 
+  test("owner and manager who also sell show on Targets, the manager as pending", async ({ page }) => {
+    const owner = await pendingOwner(page);
+    await openWizard(page);
+    await fillBusiness(page);
+    await clickNext(page);
+    await expect(page.getByRole("heading", { name: "Invite your agents" })).toBeVisible();
+
+    const ownerTick = page.getByTestId("check-owner-sells");
+    await expect(ownerTick).not.toBeChecked();
+    await ownerTick.click();
+    await expect(ownerTick).toBeChecked();
+    await expect(ownerTick).toBeEnabled();
+
+    // Row 1 starts as Branch Manager; the tick is not offered on the Agent row.
+    const manager = uniqueEmail("sellingmanager");
+    await fillPerson(page, 1, { first: "Morgan", last: "Manager", email: manager });
+    await expect(page.getByTestId("check-also-sells-2")).toHaveCount(0);
+    await page.getByTestId("check-also-sells-1").click();
+    await page.getByRole("button", { name: /Send invites/ }).click();
+
+    await expectDoneStep(page);
+    await goToDashboard(page);
+
+    const invited = await findUser(manager);
+    expect(invited?.orgRole).toBe("branch_manager");
+
+    await page.goto("/agency/targets");
+    const agents = page.getByTestId("targets-group-agent");
+    const managerRow = agents.locator('[data-testid^="targets-row-"]').filter({ hasText: "Morgan Manager" });
+    await expect(managerRow).toBeVisible();
+    await expect(managerRow.locator('[data-testid^="targets-pending-"]')).toBeVisible();
+    const ownerName = (await findUser(owner.email))?.name ?? "";
+    await expect(agents.locator('[data-testid^="targets-row-"]').filter({ hasText: ownerName })).toBeVisible();
+  });
+
   test("multi shop: head office, two shops with a manager invite, a team member, then the dashboard", async ({ page }) => {
     const owner = await pendingOwner(page, { code: "growth", seats: 50 });
     await openWizard(page);
@@ -106,6 +141,52 @@ test.describe("setup wizard", () => {
     const invited = await findUser(agent);
     expect(invited?.orgRole).toBe("agent");
     expect(await onboardingStatus(owner.email)).toBe("complete");
+  });
+
+  test("multi shop: a shop manager ticked as also selling can have a target before accepting; the owner's shop is named; Teams & Roles can switch it off", async ({ page }) => {
+    const owner = await pendingOwner(page, { code: "growth", seats: 50 });
+    await openWizard(page);
+    await fillBusiness(page, { type: "multi" });
+    await clickNext(page);
+
+    const shopA = `Houghton ${Date.now().toString(36)}`;
+    const managerEmail = uniqueEmail("sellingshopmanager");
+    await expect(page.getByTestId("check-manager-also-sells")).toBeDisabled(); // no manager email yet
+    await fillShop(page, { name: shopA, managerEmail });
+    await page.getByTestId("check-manager-also-sells").click();
+    await page.getByRole("button", { name: /Next: add your team/ }).click();
+    await expect(page.getByRole("heading", { name: "Invite your team" })).toBeVisible();
+
+    await page.getByTestId("check-owner-sells").click();
+    await expect(page.getByTestId("owner-sells-shop")).toHaveText(`Your targets will be under ${shopA}.`);
+    await choose(page, "Role, person 1", "Branch Manager");
+    await expect(page.getByTestId("check-also-sells-1")).toBeVisible();
+    await skipForNow(page);
+    await expectDoneStep(page);
+    await goToDashboard(page);
+
+    const manager = await findUser(managerEmail);
+    expect(manager?.orgRole).toBe("branch_manager");
+    expect(manager?.inviteToken).toBeTruthy();
+    const managerId = manager?.id ?? "";
+    const ownerId = (await findUser(owner.email))?.id ?? "";
+
+    await page.goto("/agency/targets");
+    const agents = page.getByTestId("targets-group-agent");
+    await expect(agents.getByTestId(new RegExp(`targets-row-.*${managerId}`))).toBeVisible();
+    await expect(agents.getByTestId(new RegExp(`targets-row-.*${ownerId}`))).toBeVisible();
+
+    // Still pending: the owner can switch it off, and the person leaves Targets.
+    await page.goto("/agency/team");
+    await page.getByTestId(`team-manage-${managerId}`).click();
+    await expect(page.getByTestId("manage-sells")).toBeChecked();
+    await page.getByTestId("manage-sells").click();
+    await expect(page.getByTestId("manage-sells")).not.toBeChecked();
+    await expect(page.getByTestId("manage-sells")).toBeEnabled();
+    expect((await findUser(managerEmail))?.inviteToken).toBeTruthy();
+    await page.goto("/agency/targets");
+    await expect(agents.getByTestId(new RegExp(`targets-row-.*${ownerId}`))).toBeVisible();
+    await expect(agents.getByTestId(new RegExp(`targets-row-.*${managerId}`))).toHaveCount(0);
   });
 
   test("business step: an incomplete phone number and a short address are rejected and nothing is saved", async ({ page }) => {

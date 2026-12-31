@@ -16,6 +16,7 @@ import { MONTH_SHORT } from "../lib/grid-format";
 import { parseWhole } from "../lib/parse";
 import type { SplitMode } from "../lib/splits";
 import { CARD, FOCUS, GROUP, SegButton } from "./seg-button";
+import { PendingPill } from "./shared/pending-pill";
 
 const SPLITS: ReadonlyArray<{ value: SplitMode; label: string }> = [
   { value: "seasonal", label: "By season" },
@@ -73,8 +74,9 @@ export function TargetEditor(p: EditorProps) {
           <h2 id="setH" className="m-0 text-[18px] font-semibold">
             Set a target
           </h2>
-          <p className="mt-0.5 text-[#4B5563]" data-testid="targets-editor-head">
-            {editorHead(row, editor)}
+          <p className="mt-0.5 flex flex-wrap items-center gap-2 text-[#4B5563]">
+            <span data-testid="targets-editor-head">{editorHead(row, editor)}</span>
+            {row.pending && <PendingPill testId="targets-editor-pending" />}
           </p>
         </div>
         <span className="flex flex-wrap items-center gap-2">

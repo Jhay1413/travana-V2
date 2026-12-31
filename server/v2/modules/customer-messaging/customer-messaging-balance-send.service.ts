@@ -3,7 +3,6 @@ import { holdsHomeworkerRole, type Scope } from "../../utils/scope";
 import { isSendSevenConfigured } from "../../utils/sendseven";
 import { autoMessagesService, type StaffMessageWording } from "../auto-messages/auto-messages.service";
 import { channelsService } from "../channels/channels.service";
-import { contactLinkService } from "../contact-link/contact-link.service";
 import { conversationsService } from "../conversations/conversations.service";
 import { messagesService } from "../messages/messages.service";
 import { neonClientService } from "../neon-client/neon-client.service";
@@ -12,10 +11,12 @@ import {
   isWindowClosed,
   isWindowMessage,
   isWindowRejection,
+  linkClientToConversationContact,
   pickWhatsappChannel,
   resolveVariableValues,
   sendTemplate,
 } from "../whatsapp-templates/whatsapp-delivery.service";
+import { resolveWhatsappRecipient } from "../whatsapp-templates/whatsapp-recipient.service";
 import type { CheckExistingResponse } from "../quote-share/quote-share.types";
 import { SKIP_REASON_TEXT } from "./customer-messaging.reasons";
 import { customerMessagingService } from "./customer-messaging.service";
@@ -115,7 +116,11 @@ async function viaWhatsapp(c: SendCtx): Promise<WhatsappAttempt> {
   try {
     const channel = pickWhatsappChannel(await channelsService.listChannels(true), wording.template?.channelId ?? null);
     if (!channel) return { ok: false, reason: "no_channel" };
-    const link = await contactLinkService.getByClient(input.clientId, input.scope);
+    // The profile number wins over a linked contact with a different one.
+    const recipient = await resolveWhatsappRecipient({ orgId: c.orgId, clientId: input.clientId, profilePhone: c.phone });
+    const relink = async (conversationId: string | null | undefined): Promise<void> => {
+      if (recipient.replacesContactId) await linkClientToConversationContact(conversationId, input.clientId, input.scope);
+    };
 
     const viaTemplate = async (conversationId: string | null): Promise<WhatsappAttempt> => {
       if (!wording.template) return { ok: false, reason: "no_template" };
@@ -137,20 +142,31 @@ async function viaWhatsapp(c: SendCtx): Promise<WhatsappAttempt> {
         variableValues,
       });
       if (res.success !== true) return { ok: false, reason: "send_failed" };
-      await messagesService.afterStaffSend(c.orgId, res.conversation_id, c.userId);
+      await messagesService.afterStaffSend(c.orgId, res.conversation_id, c.userId, {
+        type: "balance_reminder",
+        branchId: input.scope.branchId,
+        channelId: channel.id,
+        channelType: "whatsapp",
+      });
+      await relink(res.conversation_id);
       return { ok: true };
     };
 
-    if (!link.contactId) return await viaTemplate(null);
-    const existing = (await conversationsService.checkExisting({ contact_id: link.contactId, channel_id: channel.id })) as CheckExistingResponse;
+    if (!recipient.contactId) return await viaTemplate(null);
+    const existing = (await conversationsService.checkExisting({ contact_id: recipient.contactId, channel_id: channel.id })) as CheckExistingResponse;
     const conversationId = existing.has_existing_open ? existing.existing_open_conversation_id ?? null : null;
     if (isWindowClosed(existing) || !conversationId) return await viaTemplate(conversationId);
     try {
-      const sent = await messagesService.send(c.orgId, { conversation_id: conversationId, channel_id: channel.id, message_type: "text", text: c.text }, c.userId);
+      const sent = await messagesService.send(c.orgId, { conversation_id: conversationId, channel_id: channel.id, message_type: "text", text: c.text }, c.userId, {
+        type: "balance_reminder",
+        branchId: input.scope.branchId,
+        channelType: "whatsapp",
+      });
       if (sent?.status === "failed" || sent?.error_message) {
         if (sent.error_message && isWindowMessage(sent.error_message)) return await viaTemplate(conversationId);
         return { ok: false, reason: "send_failed" };
       }
+      await relink(conversationId);
       return { ok: true };
     } catch (err) {
       if (isWindowRejection(err)) return await viaTemplate(conversationId);
@@ -175,6 +191,8 @@ async function viaSms(c: SendCtx, orgName: string): Promise<{ ok: true } | { ok:
     triggerSource: `staff.${c.input.purpose}`,
     triggeredBy: c.userId,
     triggeredByName: "staff",
+    usageType: "balance_reminder",
+    userId: c.userId,
   });
   return outcome.ok ? { ok: true } : { ok: false, reason: "send_failed" };
 }

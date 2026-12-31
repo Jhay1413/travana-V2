@@ -1,4 +1,4 @@
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { channelsKeys } from "@/features/conversations";
 import { channelsExtraApi } from "./channels-extra.api";
 import type { DelegateConnectInput } from "../types";
@@ -14,6 +14,15 @@ export function useChannelWorkspaceStatus() {
     queryKey: integrationsKeys.status(),
     queryFn: () => channelsExtraApi.status(),
     staleTime: 60_000,
+  });
+}
+
+/** Creates the messaging workspace; every channel query (status, channels, types, health) is then read again. */
+export function useSetUpMessaging() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => channelsExtraApi.setUpWorkspace(),
+    onSuccess: () => qc.invalidateQueries({ queryKey: channelsKeys.all }),
   });
 }
 

@@ -1,20 +1,14 @@
 /** Pure helpers for the public quote page (`/view-quote/:token`): everything is built from the public payload, nothing is invented. */
 import type { PortalBranding } from "@/features/portal";
+import { parseBranding } from "@/features/portal/api/portal-branding";
 import { formatRange, paxLabel, uniqueNames } from "@/features/portal/lib/quote-format";
 import { buildJourney, type JourneyItem, type JourneySource } from "@/features/portal/lib/quote-journey";
 import type { AgencyContact, PublicQuoteBlockCode, PublicQuoteData } from "@/features/quote/api/use-quote-public-queries";
 
 /** The agency the page is for, in the shape the portal's header, footer and mark take. Never a fixed brand. */
 export function agencyToBranding(agency: AgencyContact): PortalBranding {
-  return {
-    name: agency.name,
-    logoUrl: agency.logoUrl,
-    iconUrl: agency.iconUrl,
-    brandColor: null,
-    phone: agency.phone,
-    email: agency.email,
-    address: agency.address,
-  };
+  // The portal's own defensive parse; the legacy brand colour is never sent here.
+  return parseBranding(agency);
 }
 
 /** Where "I'm interested" goes: the portal's sign-in, which then opens this quote with its real decision buttons. */

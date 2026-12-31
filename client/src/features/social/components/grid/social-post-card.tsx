@@ -1,24 +1,22 @@
 import { useEffect, useState } from "react";
 import { Link, useSearch } from "wouter";
-import { AlertTriangle, CheckCircle2, Clock, Eye, Globe, Pencil, Sparkles, Star, type LucideIcon } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Eye, Globe, Star, type LucideIcon } from "lucide-react";
 import { Checkbox } from "@/components/ui/checkbox";
+import { postArtStyle } from "@/components/shared/post-board/art";
+import { ArtPrice, CardArt, CardFooter, CardShell, FactChips } from "@/components/shared/post-board/card";
+import { CARD_BUTTON, CARD_BUTTON_SECONDARY, FOCUS } from "@/components/shared/post-board/classes";
 import type { EnrichedQuote } from "@/features/quote/types";
 import { communitySourceWarningText } from "@/features/social/lib/general-post";
-import { derivePostStatus, STATUS_META, type SocialPostStatus } from "@/features/social/lib/post-status";
-import { getFirstImage, getSubtitle } from "@/features/social/lib/quote-card-fields";
+import { derivePostStatus } from "@/features/social/lib/post-status";
+import { getFirstImage } from "@/features/social/lib/quote-card-fields";
 import { cn } from "@/lib/utils";
 import { useSocialChannel } from "@/features/social/api/use-social-settings-queries";
-import { cardPriceLabel, getCardFields, postPlatforms } from "./card-fields";
+import { cardColours, cardFacts, cardPlace, cardPrice } from "./board-view";
+import { ART_CHIP, ArtPhoto, SourceWarning, StatusBadge } from "./card-art-parts";
+import { getCardFields, postPlatforms } from "./card-fields";
 import { PostCardMenu } from "./post-card-menu";
 import { PostCardStatusBar } from "./post-card-status-bar";
-
-const STATUS_ICONS: Record<SocialPostStatus, LucideIcon> = {
-  scheduled: Clock,
-  posted: CheckCircle2,
-  draft: Pencil,
-  not_generated: Sparkles,
-};
+import { PrimaryCardButton } from "./primary-card-button";
 
 export interface SocialPostCardProps {
   quote: EnrichedQuote;
@@ -44,7 +42,7 @@ interface FlagProps {
 
 function Flag({ label, icon: Icon, iconClass, checked, onChange, testId }: FlagProps) {
   return (
-    <label className="flex cursor-pointer items-center gap-2 text-[12.5px] font-normal text-[#374151] dark:text-foreground" data-testid={testId}>
+    <label className="flex cursor-pointer items-center gap-2 text-[12px] text-[#374151]" data-testid={testId}>
       <Checkbox checked={checked} onCheckedChange={(value) => onChange(value === true)} className="h-4 w-4" />
       <Icon className={cn("h-3.5 w-3.5", iconClass)} />
       {label}
@@ -57,11 +55,13 @@ export function SocialPostCard(props: SocialPostCardProps) {
   const boardSearch = useSearch();
   const viewQuoteHref = `/social-posts/quotes/${quote.id}${boardSearch ? `?from=${encodeURIComponent(boardSearch)}` : ""}`;
   const status = derivePostStatus(quote);
-  const StatusIcon = STATUS_ICONS[status];
   const penLabel = status === "posted" ? "Post again" : status === "not_generated" ? "Generate post" : "Edit post";
   const { data: channel } = useSocialChannel();
   const operator = quote.main_tour_operator_name;
   const sourceWarning = communitySourceWarningText(quote.communitySourceWarning);
+  const cover = getFirstImage(quote);
+  const { place, hotel } = cardPlace(quote);
+  const price = cardPrice(quote);
 
   // Optimistic: flip locally, roll back if the request fails.
   const [portal, setPortal] = useState(!!quote.show_on_portal);
@@ -75,79 +75,49 @@ export function SocialPostCard(props: SocialPostCardProps) {
   };
 
   return (
-    <article className="flex flex-col overflow-hidden rounded-2xl border border-social-border bg-card text-card-foreground shadow-[0_1px_2px_rgba(30,41,59,.05)]" data-testid={`card-social-post-${quote.id}`}>
-      <div className="relative h-[174px] overflow-hidden bg-social-page">
-        <img src={getFirstImage(quote) ?? "/images/default-hotel.jpg"} alt={quote.title || "Deal image"} className="h-full w-full object-cover" />
-        {operator && (
-          <span className="absolute left-3 top-3 inline-flex items-center gap-[5px] whitespace-nowrap rounded-full bg-white/95 px-2.5 py-[3px] text-[11.5px] font-semibold text-[#1F2937]">{operator}</span>
-        )}
-        <span className={cn("absolute right-3 top-3 inline-flex items-center gap-[5px] whitespace-nowrap rounded-full px-2.5 py-[3px] text-[11.5px] font-semibold shadow-[0_1px_3px_rgba(0,0,0,.18)]", STATUS_META[status].badgeClass)}>
-          <StatusIcon className="h-3 w-3" />
-          {STATUS_META[status].label}
-        </span>
-      </div>
-
-      <div className="flex flex-1 flex-col gap-[11px] px-4 py-3.5">
-        <div className="flex items-start justify-between gap-2">
-          <div className="min-w-0">
-            <h3 className="truncate text-[15px] font-semibold" data-testid={`text-title-${quote.id}`}>{quote.title || "Untitled"}</h3>
-            <p className="mt-0.5 truncate text-[12.5px] text-social-muted">{getSubtitle(quote)}</p>
-            {sourceWarning && (
-              <p className="mt-1 flex items-center gap-1.5 text-[12px] font-medium text-amber-700" data-testid={`warning-community-source-${quote.id}`}>
-                <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                <span className="truncate">{sourceWarning}</span>
-              </p>
-            )}
-          </div>
-          <span className="shrink-0 whitespace-nowrap rounded-full bg-social-navy-ink px-3 py-1 text-[12.5px] font-semibold text-white" data-testid={`badge-price-${quote.id}`}>
-            {cardPriceLabel(quote)}
-          </span>
+    <CardShell testId={`card-social-post-${quote.id}`}>
+      <CardArt style={postArtStyle(null, cardColours(quote))}>
+        {cover && <ArtPhoto src={cover} alt={quote.title || "Deal image"} />}
+        <div className="relative flex items-start justify-between gap-1.5">
+          {operator ? <span className={ART_CHIP}>{operator}</span> : <span />}
+          <StatusBadge status={status} />
         </div>
+        <div className={cn("relative min-w-0", price && "pr-[110px]")}>
+          {place && <div className="truncate text-[24px] font-bold leading-[1.1] [text-shadow:0_1px_8px_rgba(0,0,0,.25)]">{place}</div>}
+          {hotel && <div className="truncate text-[12px] opacity-[.92]">{hotel}</div>}
+        </div>
+        {price && <ArtPrice amount={price.amount} perPerson={price.perPerson} testId={`badge-price-${quote.id}`} />}
+      </CardArt>
 
-        <dl className="grid grid-cols-2 gap-x-3 gap-y-2">
-          {getCardFields(quote).map((field) => (
-            <div key={field.label} className="min-w-0">
-              <dt className="text-[11px] text-social-muted">{field.label}</dt>
-              <dd className="truncate text-[12.5px] font-semibold">{field.value}</dd>
-            </div>
-          ))}
-        </dl>
+      <div className="flex flex-1 flex-col gap-2 px-3.5 pb-3.5 pt-3">
+        <h3 className="m-0 text-[15px] font-semibold leading-[1.3]" data-testid={`text-title-${quote.id}`}>{quote.title || "Untitled"}</h3>
+        <FactChips facts={cardFacts(getCardFields(quote))} />
+        {sourceWarning && <SourceWarning text={sourceWarning} testId={`warning-community-source-${quote.id}`} />}
 
-        <div className="flex gap-4">
+        <div className="flex flex-wrap gap-4">
           <Flag label="Add to Portal" icon={Globe} iconClass="text-emerald-500" checked={portal} onChange={toggle(setPortal, props.onTogglePortal)} testId={`checkbox-portal-${quote.id}`} />
           <Flag label="Featured deal" icon={Star} iconClass="text-yellow-500" checked={featured} onChange={toggle(setFeatured, props.onToggleFeatured)} testId={`checkbox-featured-${quote.id}`} />
         </div>
 
-        <div className="mt-auto flex flex-col gap-[11px]">
+        <div className="mt-auto flex flex-col gap-2">
           <PostCardStatusBar
             status={status}
             postSchedule={quote.postSchedule}
-            isGenerating={isGenerating}
             onSchedule={() => props.onSchedule(quote)}
-            onGenerate={() => props.onGenerate(quote)}
             platforms={postPlatforms(quote, channel)}
             onOpen={() => props.onEdit(quote)}
           />
-          <div className="flex items-center gap-2">
-            <Button asChild variant="outline" className="inline-flex h-[38px] flex-1 items-center justify-center gap-2 rounded-[10px] border-social-border bg-card text-[13px] font-semibold" data-testid={`button-view-quote-${quote.id}`}>
-              <Link href={viewQuoteHref}>
-                <Eye className="h-4 w-4" />
-                View quote
-              </Link>
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              size="icon"
-              className="h-9 w-9 shrink-0 rounded-[10px] border-social-border bg-card text-social-muted"
-              aria-label={penLabel}
-              title={penLabel}
-              disabled={isGenerating}
+          <CardFooter>
+            <Link href={viewQuoteHref} className={cn(CARD_BUTTON, CARD_BUTTON_SECONDARY, FOCUS, "hover:bg-[#F1F4F8]")} data-testid={`button-view-quote-${quote.id}`}>
+              <Eye className="h-4 w-4" />
+              View quote
+            </Link>
+            <PrimaryCardButton
+              label={penLabel}
+              busy={isGenerating}
               onClick={() => (status === "not_generated" ? props.onGenerate(quote) : props.onEdit(quote))}
-              data-testid={`button-edit-post-${quote.id}`}
-            >
-              <Pencil className="h-[18px] w-[18px]" />
-            </Button>
+              testId={`button-edit-post-${quote.id}`}
+            />
             <PostCardMenu
               quoteId={quote.id}
               status={status}
@@ -158,9 +128,9 @@ export function SocialPostCard(props: SocialPostCardProps) {
               onMoveToDrafts={() => props.onMoveToDrafts(quote)}
               onDelete={() => props.onDelete(quote)}
             />
-          </div>
+          </CardFooter>
         </div>
       </div>
-    </article>
+    </CardShell>
   );
 }

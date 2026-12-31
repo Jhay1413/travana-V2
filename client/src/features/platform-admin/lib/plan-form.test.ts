@@ -54,7 +54,7 @@ describe("buildCreateInput", () => {
       ok: true,
       input: {
         code: "team", name: "Team", tagline: null, priceCents: 2000, priceCentsYearly: 20000, seatLimit: null,
-        branchLimit: null, allowances: {}, features: { isellCheck: true }, isPublic: true, sortOrder: 0,
+        branchLimit: null, allowances: {}, extraPrices: {}, features: { isellCheck: true }, isPublic: true, sortOrder: 0,
       },
     });
   });
@@ -68,6 +68,23 @@ describe("buildCreateInput", () => {
   it("carries limits and allowances", () => {
     const r = buildCreateInput({ ...filled(), seatLimit: "5", branchLimit: "2", whatsappMonthly: "1000", smsMonthly: "0", tagline: "Hi" });
     expect(r.ok && r.input).toMatchObject({ seatLimit: 5, branchLimit: 2, allowances: { whatsappMonthly: 1000, smsMonthly: 0 }, tagline: "Hi" });
+  });
+
+  it("carries the social and scrape allowances and the prices per extra", () => {
+    const r = buildCreateInput({
+      ...filled(), socialMonthly: "60", scrapeMonthly: "0", whatsappPence: "4", smsPence: " 5 ", socialPence: "0", scrapePence: "100000",
+    });
+    expect(r.ok && r.input.allowances).toEqual({ socialMonthly: 60, scrapeMonthly: 0 });
+    expect(r.ok && r.input.extraPrices).toEqual({ whatsappPence: 4, smsPence: 5, socialPence: 0, scrapePence: 100_000 });
+  });
+
+  it("rejects allowances and prices outside the contract", () => {
+    expect(buildCreateInput({ ...filled(), socialMonthly: "-1" }).ok).toBe(false);
+    expect(buildCreateInput({ ...filled(), scrapeMonthly: "2147483648" }).ok).toBe(false);
+    expect(buildCreateInput({ ...filled(), whatsappPence: "4.5" }).ok).toBe(false);
+    expect(buildCreateInput({ ...filled(), scrapePence: "100001" })).toEqual({
+      ok: false, error: "Price per extra deal scrape must be at most 100000",
+    });
   });
 
   it("rejects a bad code, missing name, missing or bad prices, and bad numbers", () => {
@@ -89,7 +106,7 @@ describe("buildCreateInput", () => {
 describe("planToForm / buildUpdateInput", () => {
   const plan: PlanCatalogueEntry = {
     id: "1", code: "starter", name: "Starter", tagline: "Small", priceCents: 4900, priceCentsYearly: 49000, currency: "gbp",
-    seatLimit: 10, branchLimit: null, allowances: { smsMonthly: 500 }, features: null, isPublic: false, isActive: true,
+    seatLimit: 10, branchLimit: null, allowances: { smsMonthly: 500 }, extraPrices: {}, features: null, isPublic: false, isActive: true,
     sortOrder: 10, stripeProductId: null, stripePriceMonthlyId: null, stripePriceYearlyId: null, createdAt: "", updatedAt: null,
   };
 
@@ -102,10 +119,26 @@ describe("planToForm / buildUpdateInput", () => {
       ok: true,
       input: {
         name: "Starter", tagline: "Small", priceCents: 4900, priceCentsYearly: 49000, seatLimit: 10, branchLimit: null,
-        allowances: { smsMonthly: 500 }, features: { isellCheck: true }, isPublic: false, sortOrder: 10,
+        allowances: { whatsappMonthly: null, smsMonthly: 500, socialMonthly: null, scrapeMonthly: null, isellDaily: null },
+        extraPrices: { whatsappPence: null, smsPence: null, socialPence: null, scrapePence: null },
+        features: { isellCheck: true }, isPublic: false, sortOrder: 10,
       },
     });
     expect(r.ok && "code" in r.input).toBe(false);
+  });
+
+  it("loads every allowance and price, and sends null for a box the admin cleared", () => {
+    const form = planToForm({
+      ...plan,
+      allowances: { whatsappMonthly: 1000, smsMonthly: 500, socialMonthly: 60, scrapeMonthly: 0 },
+      extraPrices: { whatsappPence: 4, smsPence: 0, socialPence: 20, scrapePence: 10 },
+    });
+    expect(form).toMatchObject({
+      socialMonthly: "60", scrapeMonthly: "0", whatsappPence: "4", smsPence: "0", socialPence: "20", scrapePence: "10",
+    });
+    const r = buildUpdateInput({ ...form, whatsappMonthly: "", socialPence: " " });
+    expect(r.ok && r.input.allowances).toEqual({ whatsappMonthly: null, smsMonthly: 500, socialMonthly: 60, scrapeMonthly: 0, isellDaily: null });
+    expect(r.ok && r.input.extraPrices).toEqual({ whatsappPence: 4, smsPence: 0, socialPence: null, scrapePence: 10 });
   });
 
   it("reads the iSell switch from features: missing counts as on, false is off", () => {
@@ -120,5 +153,22 @@ describe("planToForm / buildUpdateInput", () => {
   it("does not re-prefill yearly when editing an existing plan's monthly price", () => {
     const form = withMonthly(planToForm(plan), "60");
     expect(form.yearly).toBe("490.00");
+  });
+});
+
+describe("iSell checks per day", () => {
+  const plan = { ...emptyPlanForm(), code: "team", name: "Team", monthly: "10" };
+
+  it("is sent as a number, left out of a new plan when blank, and sent as null to clear it on update", () => {
+    const created = buildCreateInput({ ...plan, isellDaily: "800" });
+    expect(created.ok && created.input.allowances).toEqual({ isellDaily: 800 });
+    const blank = buildCreateInput(plan);
+    expect(blank.ok && blank.input.allowances).toEqual({});
+    const cleared = buildUpdateInput(plan);
+    expect(cleared.ok && cleared.input.allowances?.isellDaily).toBeNull();
+  });
+
+  it("refuses a figure that is not a whole number", () => {
+    expect(buildCreateInput({ ...plan, isellDaily: "-1" })).toEqual({ ok: false, error: "iSell checks per day must be a whole number" });
   });
 });

@@ -65,6 +65,30 @@ describe("balancesRepository.listOwingForIsell", () => {
   });
 });
 
+describe("isellCheckRequestRepository limit reads", () => {
+  it("openRequestBookingIds: only requests still waiting", async () => {
+    const waiting = await deal();
+    const done = await deal({ hays: "HAY-6000007" });
+    for (const [b, ref] of [[waiting, "HAY-6000001"], [done, "HAY-6000007"]] as const) {
+      await isellCheckRequestRepository.upsertManual({ orgId, bookingId: b.id, haysRef: ref, todayYmd: TODAY, now: NOW });
+    }
+    await db.update(bookingIsellCheckRequests).set({ fulfilledAt: NOW }).where(eq(bookingIsellCheckRequests.bookingId, done.id));
+    expect([...(await isellCheckRequestRepository.openRequestBookingIds([waiting.id, done.id]))]).toEqual([waiting.id]);
+  });
+
+  it("countRequestedOnDay: distinct bookings of the agency requested on the London day, whatever the reason", async () => {
+    const a = await deal();
+    const b = await deal({ hays: "HAY-6000008" });
+    const old = await deal({ hays: "HAY-6000009" });
+    await isellCheckRequestRepository.upsertManual({ orgId, bookingId: a.id, haysRef: "HAY-6000001", todayYmd: TODAY, now: NOW });
+    await isellCheckRequestRepository.insertIfAbsent({ orgId, bookingId: a.id, haysRef: "HAY-6000001", reason: "after_booking", targetDate: TODAY, firstRequestedOn: TODAY, createdAt: NOW });
+    await isellCheckRequestRepository.insertIfAbsent({ orgId, bookingId: b.id, haysRef: "HAY-6000008", reason: "pre_balance", targetDate: TODAY, firstRequestedOn: TODAY, createdAt: NOW });
+    await isellCheckRequestRepository.upsertManual({ orgId, bookingId: old.id, haysRef: "HAY-6000009", todayYmd: "2026-12-22", now: new Date("2026-12-22T12:00:00Z") });
+    expect(await isellCheckRequestRepository.countRequestedOnDay(orgId, TODAY)).toBe(2);
+    expect(await isellCheckRequestRepository.countRequestedOnDay(otherOrgId, TODAY)).toBe(0);
+  });
+});
+
 describe("isellCheckRequestRepository bulk reads and writes", () => {
   it("checkedTodayBookingIds: a check taken today (London day) or a request fulfilled today counts; yesterday's and unfulfilled ones do not", async () => {
     const a = await deal();
