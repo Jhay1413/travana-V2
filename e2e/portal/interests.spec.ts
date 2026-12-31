@@ -1,5 +1,5 @@
 /**
- * Customer portal: Travel interests in the new look. Written, not yet run. The first-login redirect, choosing and
+ * Customer portal: Travel interests in the new look. The first-login redirect, choosing and
  * saving, returning to `next` (including the reset-PIN pass-through), and editing from Account.
  */
 import type { Page } from "@playwright/test";
@@ -45,6 +45,63 @@ test.describe("customer portal: Travel interests", () => {
     await save.click();
     await expect(page).toHaveURL(/\/portal$/);
     expect(await myTagNames(page)).toEqual([c.tagName]);
+  });
+
+  test("with no interests to choose from, the step is skipped and a direct visit can continue", async ({ page }) => {
+    const c = await seedPortalCustomer({ withInterest: false });
+    await startSignedIn(page, c);
+    // Tags are global and other specs add them, so "there are none" is answered in the browser.
+    await page.route("**/api/portal/tags", (route) => route.fulfill({ json: [] }));
+
+    const tagsLoaded = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/portal/tags");
+    const hasTagsLoaded = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/portal/has-tags");
+    await page.goto("/portal/quotes");
+    await Promise.all([tagsLoaded, hasTagsLoaded]);
+    await page.waitForTimeout(1000);
+    await expect(page).toHaveURL(/\/portal\/quotes$/);
+
+    await page.goto(`/portal/tags?next=${encodeURIComponent("/portal/bookings")}`);
+    await expect(page.getByTestId("interests-none")).toBeVisible();
+    await expect(page.getByTestId("text-interests-count")).toHaveCount(0);
+    await page.getByTestId("button-save-interests").click();
+    await expect(page).toHaveURL(/\/portal\/bookings$/);
+  });
+
+  test("with no interests to choose from, nothing links to the interests page", async ({ page }) => {
+    const c = await seedPortalCustomer({ withInterest: false });
+    await startSignedIn(page, c);
+    await page.route("**/api/portal/tags", (route) => route.fulfill({ json: [] }));
+
+    await page.goto("/portal");
+    await expect(page.getByTestId("home-browse-deals")).toBeVisible();
+    await expect(page.getByTestId("home-interests-nudge")).toHaveCount(0);
+    await page.getByTestId("button-portal-menu").click();
+    await expect(page.getByTestId("menu-item-account")).toBeVisible();
+    await expect(page.getByTestId("menu-item-interests")).toHaveCount(0);
+
+    await page.goto("/portal/account");
+    await expect(page.getByTestId("account-row-referrals")).toBeVisible();
+    await expect(page.getByTestId("account-row-interests")).toHaveCount(0);
+
+    await page.goto("/portal/deals?tab=for-you");
+    await expect(page.getByTestId("deals-empty")).toBeVisible();
+    await expect(page.getByTestId("button-empty-for-you-tags")).toHaveCount(0);
+    await expect(page.getByTestId("link-travel-interests")).toHaveCount(0);
+  });
+
+  test("with interests to choose from, the links to the interests page are there", async ({ page }) => {
+    const c = await seedPortalCustomer();
+    await startSignedIn(page, c);
+
+    await page.goto("/portal");
+    await page.getByTestId("button-portal-menu").click();
+    await expect(page.getByTestId("menu-item-interests")).toBeVisible();
+
+    await page.goto("/portal/account");
+    await expect(page.getByTestId("account-row-interests")).toBeVisible();
+
+    await page.goto("/portal/deals");
+    await expect(page.getByTestId("link-travel-interests")).toBeVisible();
   });
 
   test("saving returns to `next` when the visit carried one", async ({ page }) => {

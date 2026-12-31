@@ -1,12 +1,5 @@
 import { AppError } from "../../utils/error-handler";
-import { sendSevenRequest, useSampleData, warnSendSevenOnce, type SsQuery } from "../../utils/sendseven";
-import {
-  sampleBadgeCounts,
-  sampleBulkClose,
-  sampleConversationById,
-  sampleConversationList,
-  sampleConversationPatched,
-} from "./conversations.fixtures";
+import { isSendSevenConfigured, sendSevenRequest, type SsQuery } from "../../utils/sendseven";
 import type {
   ListConversationsParams,
   SsBadgeCounts,
@@ -19,16 +12,9 @@ import type {
 // API (via the shared client). Thin gateway — responses are forwarded as-is;
 // typing/mapping happens client-side.
 //
-// TEMPORARY: while the API is unconfigured, read + status-change ops serve
-// sample fixture data instead of erroring, so the inbox is usable end-to-end.
-// The fixture store is STATEFUL (in-process memory, reset on restart): status
-// writes (close/reopen/snooze/unsnooze/update/assign/bulk-close) are applied to
-// it, so a closed conversation really leaves the Open list and the badge counts
-// drop. It used to return a patched copy without storing it, so the inbox
-// refetch after a close brought the conversation straight back. `merge` has no
-// fixture branch (it needs message re-parenting) and returns 503 when unconfigured.
-
-const warnOnce = warnSendSevenOnce;
+// An org with no SendSeven link has no conversations: the list and badge counts
+// answer empty (so the Inbox and menu badge render cleanly); everything else goes
+// through sendSevenRequest and fails closed with a 503 "not configured".
 
 // `path` is relative to `/conversations` (e.g. "", "/${id}", "/badge-counts").
 function request<T>(method: string, path: string, opts: { query?: SsQuery; body?: unknown } = {}): Promise<T> {
@@ -49,10 +35,6 @@ function listQuery(p: ListConversationsParams): SsQuery {
   };
 }
 
-function notFound(id: string): never {
-  throw new AppError(`Conversation ${id} not found`, 404);
-}
-
 export const conversationsRepository = {
   // The WhatsApp 24h window lives under /whatsapp, not /conversations.
   getWhatsappWindow(id: string): Promise<SsWhatsappWindowStatus> {
@@ -61,25 +43,29 @@ export const conversationsRepository = {
 
   // ── Reads ──
   list(params: ListConversationsParams): Promise<SsConversationList> {
-    if (useSampleData()) {
-      warnOnce();
-      return Promise.resolve(sampleConversationList(params));
+    if (!isSendSevenConfigured()) {
+      return Promise.resolve({
+        items: [],
+        pagination: { total: 0, page: params.page ?? 1, page_size: params.pageSize ?? 20, total_pages: 0, has_next: false, has_prev: false },
+      });
     }
     return request("GET", "", { query: listQuery(params) });
   },
 
   getById(id: string): Promise<SsConversation> {
-    if (useSampleData()) {
-      warnOnce();
-      return Promise.resolve(sampleConversationById(id) ?? notFound(id));
-    }
     return request("GET", `/${id}`, {});
   },
 
   badgeCounts(inboxId?: string): Promise<SsBadgeCounts> {
-    if (useSampleData()) {
-      warnOnce();
-      return Promise.resolve(sampleBadgeCounts());
+    if (!isSendSevenConfigured()) {
+      return Promise.resolve({
+        unanswered_assigned_to_me: 0,
+        unassigned_count: 0,
+        total_unanswered: 0,
+        open_count: 0,
+        snoozed_count: 0,
+        is_multi_agent: false,
+      });
     }
     return request("GET", "/badge-counts", { query: { inbox_id: inboxId } });
   },
@@ -116,46 +102,32 @@ export const conversationsRepository = {
     return request("GET", `/${id}/transcript/${jobId}`, {});
   },
 
-  // ── Writes: single conversation (fixture-backed status changes) ──
+  // ── Writes: single conversation ──
   create(body: unknown): Promise<SsConversation> {
     return request("POST", "", { body });
   },
 
   update(id: string, body: Record<string, unknown>): Promise<SsConversation> {
-    if (useSampleData()) return Promise.resolve(sampleConversationPatched(id, body) ?? notFound(id));
     return request("PATCH", `/${id}`, { body });
   },
 
   assign(id: string, userId: string): Promise<SsConversation> {
-    if (useSampleData()) {
-      return Promise.resolve(sampleConversationPatched(id, { assigned_user_id: userId, status: "assigned" }) ?? notFound(id));
-    }
     return request("POST", `/${id}/assign/${userId}`, {});
   },
 
   close(id: string, body: unknown): Promise<SsConversation> {
-    if (useSampleData()) {
-      return Promise.resolve(
-        sampleConversationPatched(id, { status: "closed", closed_at: new Date().toISOString(), snoozed_until: null }) ?? notFound(id),
-      );
-    }
     return request("POST", `/${id}/close`, { body });
   },
 
   reopen(id: string): Promise<SsConversation> {
-    if (useSampleData()) return Promise.resolve(sampleConversationPatched(id, { status: "open", closed_at: null }) ?? notFound(id));
     return request("POST", `/${id}/reopen`, {});
   },
 
   snooze(id: string, body: { snoozed_until: string; reopen_on_message?: boolean }): Promise<SsConversation> {
-    if (useSampleData()) {
-      return Promise.resolve(sampleConversationPatched(id, { status: "snoozed", snoozed_until: body.snoozed_until }) ?? notFound(id));
-    }
     return request("POST", `/${id}/snooze`, { body });
   },
 
   unsnooze(id: string): Promise<SsConversation> {
-    if (useSampleData()) return Promise.resolve(sampleConversationPatched(id, { status: "open", snoozed_until: null }) ?? notFound(id));
     return request("DELETE", `/${id}/snooze`, {});
   },
 
@@ -185,7 +157,6 @@ export const conversationsRepository = {
 
   // ── Writes: collection-level ──
   bulkClose(body: unknown): Promise<unknown> {
-    if (useSampleData()) return Promise.resolve(sampleBulkClose(body));
     return request("POST", "/bulk-close", { body });
   },
 

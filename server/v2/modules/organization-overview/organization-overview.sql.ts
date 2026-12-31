@@ -15,9 +15,12 @@ export function bookingInWindow(w: SqlWindow): SQL {
 /**
  * Profit in the window = booking commission (bookings created in it) + upsell
  * commission (upsells added in it, on any booking). Matches kpis.monthCommission.
+ * A query reading several windows passes `once` (utils/money-once, joined by the caller) so the money is not run per window.
  */
-export function windowProfitExpr(w: SqlWindow): SQL<number> {
-  return sql<number>`COALESCE(SUM(CASE WHEN ${bookingInWindow(w)} THEN ${totalBookingCommissionExpr(booking.id)} ELSE 0 END), 0) + COALESCE(SUM(${totalUpsellCommissionExpr(booking.id, { start: w.from.toISOString(), end: w.to.toISOString() })}), 0)`;
+export function windowProfitExpr(w: SqlWindow, once?: { commission: SQL<number>; upsell: SQL<number> }): SQL<number> {
+  const commission = once?.commission ?? totalBookingCommissionExpr(booking.id);
+  const upsell = once?.upsell ?? totalUpsellCommissionExpr(booking.id, { start: w.from.toISOString(), end: w.to.toISOString() });
+  return sql<number>`COALESCE(SUM(CASE WHEN ${bookingInWindow(w)} THEN ${commission} ELSE 0 END), 0) + COALESCE(SUM(${upsell}), 0)`;
 }
 
 export function windowBookingsExpr(w: SqlWindow): SQL<number> {

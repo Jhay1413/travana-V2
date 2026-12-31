@@ -17,6 +17,7 @@ import {
   usePortalFaceId,
   usePortalPush,
   type PortalPushState,
+  useOfferInterests,
 } from "@/features/portal";
 import PortalLayout from "./portal-layout";
 import PortalSetupWizard, { OPEN_SETUP_WIZARD_EVENT } from "./portal-setup-wizard";
@@ -199,6 +200,7 @@ export default function PortalAccountPage() {
 
   const pushToggleable = push.state === "on" || push.state === "off";
   const installed = typeof window !== "undefined" && window.matchMedia("(display-mode: standalone)").matches;
+  const offerInterests = useOfferInterests();
   const faceIdSupported = faceId.affordance !== "unavailable";
 
   return (
@@ -215,9 +217,11 @@ export default function PortalAccountPage() {
 
       <PortalSection className="pb-14 pt-10" data-testid="portal-account">
 
-        <Group label="Rewards and interests">
+        <Group label={offerInterests ? "Rewards and interests" : "Rewards"}>
           <Row title="Referrals & rewards" description="Refer a friend and track what you've earned." aside={rewardsAside} onClick={() => setLocation("/portal/referrals")} testId="account-row-referrals" />
-          <Row title="Travel interests" description="Tell us what you love so we show you the right deals." onClick={() => setLocation("/portal/tags")} testId="account-row-interests" />
+          {offerInterests && (
+            <Row title="Travel interests" description="Tell us what you love so we show you the right deals." onClick={() => setLocation("/portal/tags")} testId="account-row-interests" />
+          )}
         </Group>
 
         <Group label="Security">

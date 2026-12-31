@@ -144,6 +144,8 @@ export interface MemberRecord {
   userId: string;
   name: string;
   isActive: boolean;
+  /** Invited, hasn't accepted yet (the membership is still inactive). */
+  pending?: true;
 }
 
 export interface MonthAmountRow {
@@ -268,6 +270,8 @@ export interface SellerRecord {
   branchId: string;
   userId: string;
   name: string;
+  /** Invited, hasn't accepted yet. */
+  pending?: true;
 }
 
 export interface GridRow {
@@ -281,7 +285,9 @@ export interface GridRow {
   profit: GridMetric;
   bookings: GridBookingsMetric;
   /** Shop rows: the people the shop target is shared between (name order). */
-  sellers?: Array<{ userId: string; name: string }>;
+  sellers?: Array<{ userId: string; name: string; pending?: true }>;
+  /** Agent and homeworker rows: invited, hasn't accepted yet. */
+  pending?: true;
   /** Shop rows only: break-even profit for January to December; null when every month is 0 (not set). */
   breakEven?: number[] | null;
   bonus: { atTarget: number | null; atStretch: number | null } | null;

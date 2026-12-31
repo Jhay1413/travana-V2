@@ -96,6 +96,59 @@ test.describe("super admin plans", () => {
     expect(audit.map((a) => a.action)).toEqual(["plan.create", "plan.update"]);
   });
 
+  test("sets social and scrape allowances and prices per extra, then removes a cleared one", async ({ page }) => {
+    const platform = await seedPlatformAdmin();
+    const code = unique("pl");
+    const readPlan = async () => {
+      const [plan] = await queryRows<{ allowances: Record<string, number>; extra_prices: Record<string, number> }>(
+        `select allowances, extra_prices from plans where code = $1`, [code]);
+      return plan;
+    };
+
+    await signIn(page, platform.email);
+    await openPlans(page);
+    await page.getByTestId("button-plan-new").click();
+    await page.getByTestId("input-plan-name").fill("E2E Usage");
+    await page.getByTestId("input-plan-code").fill(code);
+    await page.getByTestId("input-plan-monthly").fill("20");
+    await page.getByTestId("input-plan-whatsapp").fill("1000");
+    await page.getByTestId("input-plan-social").fill("60");
+    await page.getByTestId("input-plan-scrape").fill("200");
+    await page.getByTestId("input-plan-isell-daily").fill("800");
+    await page.getByTestId("input-plan-price-whatsapp").fill("4");
+    await page.getByTestId("input-plan-price-sms").fill("5");
+    await page.getByTestId("input-plan-price-social").fill("20");
+    await page.getByTestId("input-plan-price-scrape").fill("4.5");
+    await page.getByTestId("button-plan-save").click();
+    await expect(page.getByTestId("text-plan-error")).toContainText("whole number");
+    await page.getByTestId("input-plan-price-scrape").fill("10");
+    await page.getByTestId("button-plan-save").click();
+    await expect(page.getByTestId("dialog-plan-form")).toBeHidden();
+
+    // toEqual: blank boxes (texts) are not stored at all, not even as null.
+    let plan = await readPlan();
+    expect(plan.allowances).toEqual({ whatsappMonthly: 1000, socialMonthly: 60, scrapeMonthly: 200, isellDaily: 800 });
+    expect(plan.extra_prices).toEqual({ whatsappPence: 4, smsPence: 5, socialPence: 20, scrapePence: 10 });
+
+    await page.getByTestId(`button-plan-edit-${code}`).click();
+    await expect(page.getByTestId("input-plan-social")).toHaveValue("60");
+    await expect(page.getByTestId("input-plan-price-scrape")).toHaveValue("10");
+    await page.getByTestId("input-plan-social").fill("");
+    await page.getByTestId("input-plan-price-sms").fill("");
+    await page.getByTestId("input-plan-scrape").fill("250");
+    await page.getByTestId("input-plan-isell-daily").fill("");
+    await page.getByTestId("button-plan-save").click();
+    await expect(page.getByTestId("dialog-plan-form")).toBeHidden();
+
+    plan = await readPlan();
+    expect(plan.allowances).toEqual({ whatsappMonthly: 1000, scrapeMonthly: 250 });
+    expect(plan.extra_prices).toEqual({ whatsappPence: 4, socialPence: 20, scrapePence: 10 });
+
+    await page.getByTestId(`button-plan-edit-${code}`).click();
+    await expect(page.getByTestId("input-plan-social")).toHaveValue("");
+    await expect(page.getByTestId("input-plan-price-sms")).toHaveValue("");
+  });
+
   test("archiving hides a plan from agencies; a private plan is hidden too; neither can be assigned", async ({ page }) => {
     const platform = await seedPlatformAdmin();
     const agency = await seedAgency();

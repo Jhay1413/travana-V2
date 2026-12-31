@@ -4,6 +4,7 @@ vi.mock("./plan.repository", () => ({ planRepository: { findByOrg: vi.fn(), find
 vi.mock("../branch/branch.repository", () => ({ branchRepository: { countByOrg: vi.fn() } }));
 
 import { planService } from "./plan.service";
+import { toCatalogueEntry, toPublicPlan } from "./plan.mapper";
 import { planRepository } from "./plan.repository";
 import { branchRepository } from "../branch/branch.repository";
 
@@ -65,5 +66,23 @@ describe("planService.list", () => {
     vi.mocked(planRepository.findActivePublic).mockResolvedValue([plan("starter", 1)] as never);
     vi.mocked(planRepository.findByOrg).mockResolvedValue(plan("starter", 1) as never);
     expect((await planService.list("o1")).map((p) => p.code)).toEqual(["starter"]);
+  });
+});
+
+describe("plan mapper extraPrices", () => {
+  const row = {
+    id: "1", code: "starter", name: "Starter", createdAt: new Date("2026-12-01T00:00:00Z"), updatedAt: null,
+    allowances: { socialMonthly: 30, scrapeMonthly: 50 }, extraPrices: { whatsappPence: 4, scrapePence: 0 },
+  } as never;
+
+  it("carries extraPrices and the new allowances to both shapes", () => {
+    for (const out of [toCatalogueEntry(row), toPublicPlan(row)]) {
+      expect(out.extraPrices).toEqual({ whatsappPence: 4, scrapePence: 0 });
+      expect(out.allowances).toEqual({ socialMonthly: 30, scrapeMonthly: 50 });
+    }
+  });
+
+  it("defaults extraPrices to an empty object", () => {
+    expect(toPublicPlan({ code: "x", createdAt: new Date(), updatedAt: null } as never).extraPrices).toEqual({});
   });
 });

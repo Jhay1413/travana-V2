@@ -1,9 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
+vi.mock("../whatsapp-templates/whatsapp-recipient.service", () => ({ resolveWhatsappRecipient: vi.fn() }));
 vi.mock("./quote-share.service", () => ({ quoteShareService: { verifyAccess: vi.fn() } }));
 vi.mock("../quote-message/quote-message.service", () => ({ quoteMessageService: { getSendOptions: vi.fn(), orgIdForQuote: vi.fn() } }));
 vi.mock("../neon-client/neon-client.service", () => ({ neonClientService: { getNeonClientById: vi.fn() } }));
-vi.mock("../contact-link/contact-link.service", () => ({ contactLinkService: { getByClient: vi.fn(), linkIfUnlinked: vi.fn() } }));
+vi.mock("../contact-link/contact-link.service", () => ({ contactLinkService: { linkIfUnlinked: vi.fn() } }));
 vi.mock("../channels/channels.service", () => ({ channelsService: { listChannels: vi.fn() } }));
 vi.mock("../conversations/conversations.service", () => ({
   conversationsService: { checkExisting: vi.fn(), openOrCreate: vi.fn(), getById: vi.fn() },
@@ -23,7 +24,6 @@ vi.mock("../sms/sms.service", () => ({
 import { quoteWhatsappService } from "./quote-whatsapp.service";
 import { quoteMessageService } from "../quote-message/quote-message.service";
 import { neonClientService } from "../neon-client/neon-client.service";
-import { contactLinkService } from "../contact-link/contact-link.service";
 import { channelsService } from "../channels/channels.service";
 import { conversationsService } from "../conversations/conversations.service";
 import { messagesService } from "../messages/messages.service";
@@ -33,6 +33,7 @@ import { organizationRepository } from "../organization/organization.repository"
 import { isSendSevenConfigured } from "../../utils/sendseven";
 import { buildPublicQuoteMessage, resolveQuoteToken } from "../sms/sms.service";
 import type { Scope } from "../../utils/scope";
+import { resolveWhatsappRecipient } from "../whatsapp-templates/whatsapp-recipient.service";
 
 const scope = { orgId: "o1", branchId: null, orgRole: "agent", orgRoles: ["agent"], userId: "u1", branchType: null, ownsHomeworkerBranch: false } as Scope;
 const MSG = { text: "Hi Ann", quoteUrl: "https://x/view-quote/tok" };
@@ -51,7 +52,7 @@ beforeEach(() => {
   vi.mocked(resolveQuoteToken).mockResolvedValue({ id: "q1", token: "tok" });
   vi.mocked(buildPublicQuoteMessage).mockReturnValue(MSG);
   vi.mocked(isSendSevenConfigured).mockReturnValue(true);
-  vi.mocked(contactLinkService.getByClient).mockResolvedValue({ clientId: "c1", contactId: "k1", linkedAt: null });
+  vi.mocked(resolveWhatsappRecipient).mockResolvedValue({ contactId: "k1", replacesContactId: null });
   vi.mocked(channelsService.listChannels).mockResolvedValue([{ id: "ch1", channel_type: "whatsapp", is_active: true, is_verified: true }] as never);
   vi.mocked(messagesService.send).mockResolvedValue({ status: "sent" } as never);
   vi.mocked(organizationRepository.findById).mockResolvedValue({ name: "Tinas Travel" } as never);
@@ -86,7 +87,7 @@ describe("quote WhatsApp send with the agency's quote message settings", () => {
     vi.mocked(conversationsService.checkExisting).mockResolvedValue(WINDOW_OPEN);
     await send();
     expect(vi.mocked(buildPublicQuoteMessage).mock.calls[0]?.[0]).toMatchObject({ body: OPTIONS.body, signOffName: "James", details: OPTIONS.details });
-    expect(messagesService.send).toHaveBeenCalledWith("o1", expect.objectContaining({ text: "Hi Ann", message_type: "text" }), "u1");
+    expect(messagesService.send).toHaveBeenCalledWith("o1", expect.objectContaining({ text: "Hi Ann", message_type: "text" }), "u1", expect.objectContaining({ type: "quote_link" }));
     expect(whatsappTemplatesRepository.send).not.toHaveBeenCalled();
   });
 

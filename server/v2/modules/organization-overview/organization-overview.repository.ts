@@ -47,7 +47,8 @@ import type {
   TeamRosterBranch,
   TeamRosterEntry,
 } from "./organization-overview.types";
-import { totalBookingCommissionExpr, totalQuoteCommissionExpr, totalUpsellCommissionExpr, totalUpsellSalesExpr } from "../../utils/commission-sql";
+import { totalBookingCommissionExpr, totalQuoteCommissionExpr, totalUpsellCommissionExpr } from "../../utils/commission-sql";
+import { commissionOnce, upsellsOnce } from "../../utils/money-once";
 import { quoteStatsConds } from "../../utils/quote-conditions";
 import {
   ukStartOfDay,
@@ -166,24 +167,30 @@ export const organizationOverviewRepository = {
     ] = await Promise.all([
       this.getOrgProfile(orgId),
 
-      db
-        .select({
-          todayCommission: sql<number>`COALESCE(SUM(CASE WHEN ${booking.date_created} >= ${todayStart.toISOString()} THEN ${totalBookingCommissionExpr(booking.id)} ELSE 0 END), 0) + COALESCE(SUM(${totalUpsellCommissionExpr(booking.id, { start: todayStart.toISOString() })}), 0)`,
-          weekCommission: sql<number>`COALESCE(SUM(CASE WHEN ${booking.date_created} >= ${weekStart.toISOString()} THEN ${totalBookingCommissionExpr(booking.id)} ELSE 0 END), 0) + COALESCE(SUM(${totalUpsellCommissionExpr(booking.id, { start: weekStart.toISOString() })}), 0)`,
-          monthCommission: sql<number>`COALESCE(SUM(CASE WHEN ${booking.date_created} >= ${monthStart.toISOString()} AND ${booking.date_created} < ${monthEnd.toISOString()} THEN ${totalBookingCommissionExpr(booking.id)} ELSE 0 END), 0) + COALESCE(SUM(${totalUpsellCommissionExpr(booking.id, { start: monthStart.toISOString(), end: monthEnd.toISOString() })}), 0)`,
-          ytdCommission: sql<number>`COALESCE(SUM(CASE WHEN ${booking.date_created} >= ${yearStart.toISOString()} THEN ${totalBookingCommissionExpr(booking.id)} ELSE 0 END), 0) + COALESCE(SUM(${totalUpsellCommissionExpr(booking.id, { start: yearStart.toISOString() })}), 0)`,
-          todayUpsellCommission: sql<number>`COALESCE(SUM(${totalUpsellCommissionExpr(booking.id, { start: todayStart.toISOString() })}), 0)`,
-          weekUpsellCommission: sql<number>`COALESCE(SUM(${totalUpsellCommissionExpr(booking.id, { start: weekStart.toISOString() })}), 0)`,
-          monthUpsellCommission: sql<number>`COALESCE(SUM(${totalUpsellCommissionExpr(booking.id, { start: monthStart.toISOString(), end: monthEnd.toISOString() })}), 0)`,
-          monthBookingsCount: sql<number>`COUNT(*) FILTER (WHERE ${booking.date_created} >= ${monthStart.toISOString()} AND ${booking.date_created} < ${monthEnd.toISOString()})`,
-          todayBookingsCount: sql<number>`COUNT(*) FILTER (WHERE ${booking.date_created} >= ${todayStart.toISOString()})`,
-          weekBookingsCount: sql<number>`COUNT(*) FILTER (WHERE ${booking.date_created} >= ${weekStart.toISOString()})`,
-          monthSales: sql<number>`COALESCE(SUM(CASE WHEN ${booking.date_created} >= ${monthStart.toISOString()} AND ${booking.date_created} < ${monthEnd.toISOString()} THEN COALESCE(${booking.sales_price}, 0) ELSE 0 END), 0) + COALESCE(SUM(${totalUpsellSalesExpr(booking.id, { start: monthStart.toISOString(), end: monthEnd.toISOString() })}), 0)`,
-        })
-        .from(booking)
-        .innerJoin(transaction, eq(booking.transaction_id, transaction.id))
-        .innerJoin(clientTable, eq(transaction.client_id, clientTable.id))
-        .where(and(liveBookingCond(), scopeCond())),
+      (() => {
+        const booked = commissionOnce();
+        const upsells = upsellsOnce({ today: { start: todayStart }, week: { start: weekStart }, month: { start: monthStart, end: monthEnd }, ytd: { start: yearStart } });
+        return db
+          .select({
+            todayCommission: sql<number>`COALESCE(SUM(CASE WHEN ${booking.date_created} >= ${todayStart.toISOString()} THEN ${booked.commission} ELSE 0 END), 0) + COALESCE(SUM(${upsells.commission("today")}), 0)`,
+            weekCommission: sql<number>`COALESCE(SUM(CASE WHEN ${booking.date_created} >= ${weekStart.toISOString()} THEN ${booked.commission} ELSE 0 END), 0) + COALESCE(SUM(${upsells.commission("week")}), 0)`,
+            monthCommission: sql<number>`COALESCE(SUM(CASE WHEN ${booking.date_created} >= ${monthStart.toISOString()} AND ${booking.date_created} < ${monthEnd.toISOString()} THEN ${booked.commission} ELSE 0 END), 0) + COALESCE(SUM(${upsells.commission("month")}), 0)`,
+            ytdCommission: sql<number>`COALESCE(SUM(CASE WHEN ${booking.date_created} >= ${yearStart.toISOString()} THEN ${booked.commission} ELSE 0 END), 0) + COALESCE(SUM(${upsells.commission("ytd")}), 0)`,
+            todayUpsellCommission: sql<number>`COALESCE(SUM(${upsells.commission("today")}), 0)`,
+            weekUpsellCommission: sql<number>`COALESCE(SUM(${upsells.commission("week")}), 0)`,
+            monthUpsellCommission: sql<number>`COALESCE(SUM(${upsells.commission("month")}), 0)`,
+            monthBookingsCount: sql<number>`COUNT(*) FILTER (WHERE ${booking.date_created} >= ${monthStart.toISOString()} AND ${booking.date_created} < ${monthEnd.toISOString()})`,
+            todayBookingsCount: sql<number>`COUNT(*) FILTER (WHERE ${booking.date_created} >= ${todayStart.toISOString()})`,
+            weekBookingsCount: sql<number>`COUNT(*) FILTER (WHERE ${booking.date_created} >= ${weekStart.toISOString()})`,
+            monthSales: sql<number>`COALESCE(SUM(CASE WHEN ${booking.date_created} >= ${monthStart.toISOString()} AND ${booking.date_created} < ${monthEnd.toISOString()} THEN COALESCE(${booking.sales_price}, 0) ELSE 0 END), 0) + COALESCE(SUM(${upsells.sales("month")}), 0)`,
+          })
+          .from(booking)
+          .innerJoin(transaction, eq(booking.transaction_id, transaction.id))
+          .innerJoin(clientTable, eq(transaction.client_id, clientTable.id))
+          .leftJoin(booked.join, sql`true`)
+          .leftJoin(upsells.join, sql`true`)
+          .where(and(liveBookingCond(), scopeCond()));
+      })(),
 
       db
         .select({ count: sql<number>`COUNT(DISTINCT ${transaction.client_id})` })
@@ -1227,20 +1234,22 @@ export const organizationOverviewRepository = {
       ? and(testCond, eq(clientTable.orgId, orgId), branchCond)
       : and(testCond, branchCond);
 
+    const booked = commissionOnce();
     const [aggRows, quoteAggRows, upsellAggRows, openDealsByUser] = await Promise.all([
       db
         .select({
           agentId: transaction.user_id,
-          today: sql<number>`COALESCE(SUM(CASE WHEN ${booking.date_created} >= ${todayStart.toISOString()} THEN ${totalBookingCommissionExpr(booking.id)} ELSE 0 END), 0)`,
-          week: sql<number>`COALESCE(SUM(CASE WHEN ${booking.date_created} >= ${weekStart.toISOString()} THEN ${totalBookingCommissionExpr(booking.id)} ELSE 0 END), 0)`,
-          month: sql<number>`COALESCE(SUM(CASE WHEN ${booking.date_created} >= ${monthStart.toISOString()} AND ${booking.date_created} < ${monthEnd.toISOString()} THEN ${totalBookingCommissionExpr(booking.id)} ELSE 0 END), 0)`,
+          today: sql<number>`COALESCE(SUM(CASE WHEN ${booking.date_created} >= ${todayStart.toISOString()} THEN ${booked.commission} ELSE 0 END), 0)`,
+          week: sql<number>`COALESCE(SUM(CASE WHEN ${booking.date_created} >= ${weekStart.toISOString()} THEN ${booked.commission} ELSE 0 END), 0)`,
+          month: sql<number>`COALESCE(SUM(CASE WHEN ${booking.date_created} >= ${monthStart.toISOString()} AND ${booking.date_created} < ${monthEnd.toISOString()} THEN ${booked.commission} ELSE 0 END), 0)`,
           rangeBookings: sql<number>`COUNT(*) FILTER (WHERE ${booking.date_created} >= ${from.toISOString()} AND ${booking.date_created} < ${to.toISOString()})`,
-          rangeCommission: sql<number>`COALESCE(SUM(CASE WHEN ${booking.date_created} >= ${from.toISOString()} AND ${booking.date_created} < ${to.toISOString()} THEN ${totalBookingCommissionExpr(booking.id)} ELSE 0 END), 0)`,
+          rangeCommission: sql<number>`COALESCE(SUM(CASE WHEN ${booking.date_created} >= ${from.toISOString()} AND ${booking.date_created} < ${to.toISOString()} THEN ${booked.commission} ELSE 0 END), 0)`,
           rangeSales: sql<number>`COALESCE(SUM(CASE WHEN ${booking.date_created} >= ${from.toISOString()} AND ${booking.date_created} < ${to.toISOString()} THEN COALESCE(${booking.sales_price}, 0) ELSE 0 END), 0)`,
         })
         .from(booking)
         .innerJoin(transaction, eq(booking.transaction_id, transaction.id))
         .innerJoin(clientTable, eq(transaction.client_id, clientTable.id))
+        .leftJoin(booked.join, sql`true`)
         .where(and(liveBookingCond(), scopeCond))
         .groupBy(transaction.user_id),
 
@@ -1410,21 +1419,25 @@ export const organizationOverviewRepository = {
 
     const scopeCond = orgId ? and(testCond, eq(clientTable.orgId, orgId)) : testCond;
 
+    const booked = commissionOnce();
+    const upsells = upsellsOnce({ today: { start: todayStart }, week: { start: weekStart }, month: { start: monthStart, end: monthEnd }, range: { start: from, end: to } });
     const [bookingAgg, quoteAgg, targetRows] = await Promise.all([
       db
         .select({
           branchId: transaction.branch_id,
-          today: sql<number>`COALESCE(SUM(CASE WHEN ${booking.date_created} >= ${todayStart.toISOString()} THEN ${totalBookingCommissionExpr(booking.id)} ELSE 0 END), 0) + COALESCE(SUM(${totalUpsellCommissionExpr(booking.id, { start: todayStart.toISOString() })}), 0)`,
-          week: sql<number>`COALESCE(SUM(CASE WHEN ${booking.date_created} >= ${weekStart.toISOString()} THEN ${totalBookingCommissionExpr(booking.id)} ELSE 0 END), 0) + COALESCE(SUM(${totalUpsellCommissionExpr(booking.id, { start: weekStart.toISOString() })}), 0)`,
-          month: sql<number>`COALESCE(SUM(CASE WHEN ${booking.date_created} >= ${monthStart.toISOString()} AND ${booking.date_created} < ${monthEnd.toISOString()} THEN ${totalBookingCommissionExpr(booking.id)} ELSE 0 END), 0) + COALESCE(SUM(${totalUpsellCommissionExpr(booking.id, { start: monthStart.toISOString(), end: monthEnd.toISOString() })}), 0)`,
+          today: sql<number>`COALESCE(SUM(CASE WHEN ${booking.date_created} >= ${todayStart.toISOString()} THEN ${booked.commission} ELSE 0 END), 0) + COALESCE(SUM(${upsells.commission("today")}), 0)`,
+          week: sql<number>`COALESCE(SUM(CASE WHEN ${booking.date_created} >= ${weekStart.toISOString()} THEN ${booked.commission} ELSE 0 END), 0) + COALESCE(SUM(${upsells.commission("week")}), 0)`,
+          month: sql<number>`COALESCE(SUM(CASE WHEN ${booking.date_created} >= ${monthStart.toISOString()} AND ${booking.date_created} < ${monthEnd.toISOString()} THEN ${booked.commission} ELSE 0 END), 0) + COALESCE(SUM(${upsells.commission("month")}), 0)`,
           rangeBookings: sql<number>`COUNT(*) FILTER (WHERE ${booking.date_created} >= ${from.toISOString()} AND ${booking.date_created} < ${to.toISOString()})`,
-          rangeCommission: sql<number>`COALESCE(SUM(CASE WHEN ${booking.date_created} >= ${from.toISOString()} AND ${booking.date_created} < ${to.toISOString()} THEN ${totalBookingCommissionExpr(booking.id)} ELSE 0 END), 0) + COALESCE(SUM(${totalUpsellCommissionExpr(booking.id, { start: from.toISOString(), end: to.toISOString() })}), 0)`,
-          rangeBookingCommission: sql<number>`COALESCE(SUM(CASE WHEN ${booking.date_created} >= ${from.toISOString()} AND ${booking.date_created} < ${to.toISOString()} THEN ${totalBookingCommissionExpr(booking.id)} ELSE 0 END), 0)`,
-          rangeSales: sql<number>`COALESCE(SUM(CASE WHEN ${booking.date_created} >= ${from.toISOString()} AND ${booking.date_created} < ${to.toISOString()} THEN COALESCE(${booking.sales_price}, 0) ELSE 0 END), 0) + COALESCE(SUM(${totalUpsellSalesExpr(booking.id, { start: from.toISOString(), end: to.toISOString() })}), 0)`,
+          rangeCommission: sql<number>`COALESCE(SUM(CASE WHEN ${booking.date_created} >= ${from.toISOString()} AND ${booking.date_created} < ${to.toISOString()} THEN ${booked.commission} ELSE 0 END), 0) + COALESCE(SUM(${upsells.commission("range")}), 0)`,
+          rangeBookingCommission: sql<number>`COALESCE(SUM(CASE WHEN ${booking.date_created} >= ${from.toISOString()} AND ${booking.date_created} < ${to.toISOString()} THEN ${booked.commission} ELSE 0 END), 0)`,
+          rangeSales: sql<number>`COALESCE(SUM(CASE WHEN ${booking.date_created} >= ${from.toISOString()} AND ${booking.date_created} < ${to.toISOString()} THEN COALESCE(${booking.sales_price}, 0) ELSE 0 END), 0) + COALESCE(SUM(${upsells.sales("range")}), 0)`,
         })
         .from(booking)
         .innerJoin(transaction, eq(booking.transaction_id, transaction.id))
         .innerJoin(clientTable, eq(transaction.client_id, clientTable.id))
+        .leftJoin(booked.join, sql`true`)
+        .leftJoin(upsells.join, sql`true`)
         .where(and(liveBookingCond(), scopeCond, inArray(transaction.branch_id, branchIds)))
         .groupBy(transaction.branch_id),
       db

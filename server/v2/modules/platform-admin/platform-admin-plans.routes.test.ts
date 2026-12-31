@@ -20,6 +20,7 @@ import {
   orgBillingModeSchema,
   planCodeParamSchema,
   updatePlanSchema,
+  updateUnlimitedSchema,
 } from "./platform-admin.validator";
 
 interface Layer {
@@ -149,5 +150,28 @@ describe("changePlanSchema (no static enum)", () => {
   it("accepts any well-formed code, rejects a malformed one", async () => {
     expect(await run(changePlanSchema, { plan: "custom-deal" }, { id: ORG })).toBeUndefined();
     expect((await run(changePlanSchema, { plan: "Custom Deal" }, { id: ORG }))?.statusCode).toBe(400);
+  });
+});
+
+describe("unlimited routes (Super Admin only)", () => {
+  it.each(["get", "patch"])("%s /organizations/:id/unlimited sits behind requirePlatformAdmin and validation", (method) => {
+    const layer = stack.find((l) => l.route?.path === "/organizations/:id/unlimited" && l.route.methods[method]);
+    expect(layer!.route!.stack[0]!.handle).toBe(guards.requirePlatformAdmin);
+    expect(layer!.route!.stack).toHaveLength(3);
+  });
+
+  it("accepts booleans for the three switches only, at least one of them", async () => {
+    const id = { id: "11111111-1111-4111-8111-111111111111" };
+    expect(await run(updateUnlimitedSchema, { isellChecks: true }, id)).toBeUndefined();
+    expect(await run(updateUnlimitedSchema, { whatsapp: false, sms: true }, id)).toBeUndefined();
+    for (const body of [{}, { sms: "true" }, { social: true }]) expect((await run(updateUnlimitedSchema, body, id))?.statusCode).toBe(400);
+    expect((await run(updateUnlimitedSchema, { sms: true }, { id: "nope" }))?.statusCode).toBe(400);
+  });
+
+  it("plans accept the iSell daily figure and reject a negative one", async () => {
+    const valid = { code: "team-plus", name: "Team Plus", priceCents: 2000 };
+    expect(await run(createPlanSchema, { ...valid, allowances: { isellDaily: 800 } })).toBeUndefined();
+    expect(await run(updatePlanSchema, { allowances: { isellDaily: null } }, { code: "starter" })).toBeUndefined();
+    expect((await run(createPlanSchema, { ...valid, allowances: { isellDaily: -1 } }))?.statusCode).toBe(400);
   });
 });

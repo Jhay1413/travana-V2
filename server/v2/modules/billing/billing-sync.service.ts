@@ -88,11 +88,11 @@ export const billingSyncService = {
    * - Account fields (status, plan, interval, periods, cancel, pause, pending change) are always written.
    * - The organisation's plan and seat limit change only for agencies in billingMode "stripe" and only while the
    *   subscription is live; a canceled one leaves organization.plan alone.
-   * - Allowances (texts, WhatsApp) are copied from the plan only when the plan CHANGES, judged against
-   *   organization.plan (what was really applied, so the first move from manual to Stripe copies them). Nothing marks a
-   *   Super Admin override on those columns, so re-copying on every webhook would undo one.
+   * - Allowances (texts, WhatsApp) are never copied: they are read from the plan when needed (usage-allowance.service),
+   *   and the figures on the agency are Super Admin overrides. The usage limits' plan label follows a plan CHANGE,
+   *   judged against organization.plan (what was really applied).
    * - A price that is not in the catalogue (a grandfathered, archived Price) is matched through price.metadata.planCode;
-   *   the subscriber then gets that plan's CURRENT seat and allowance values. With neither match the plan code is kept and logged.
+   *   the subscriber then gets that plan's CURRENT seat limit and allowances. With neither match the plan code is kept and logged.
    * - Locked (owner-only) while unpaid, paused or ended, for Stripe-managed agencies only.
    */
   async applySubscriptionState(orgId: string, sub: GatewaySubscription): Promise<ApplyResult> {
@@ -160,22 +160,9 @@ export const billingSyncService = {
     return { account, matchedPlanCode: match ? match.plan.code : null, planChanged, scheduleSpent, seatWarning };
   },
 
-  async applyPlanToOrganization(
-    orgId: string,
-    plan: { code: string; seatLimit: number | null; allowances: { smsMonthly?: number; whatsappMonthly?: number } },
-    copyAllowances: boolean,
-  ): Promise<void> {
-    await billingRepository.applyOrganizationPlan(orgId, {
-      plan: plan.code,
-      seatLimit: plan.seatLimit,
-      ...(copyAllowances && plan.allowances.smsMonthly !== undefined ? { monthlySmsCreditLimit: plan.allowances.smsMonthly } : {}),
-    });
-    if (copyAllowances) {
-      await usageRepository.upsertLimits(orgId, {
-        planTier: plan.code,
-        ...(plan.allowances.whatsappMonthly !== undefined ? { monthlySendsevenMsgLimit: plan.allowances.whatsappMonthly } : {}),
-      });
-    }
+  async applyPlanToOrganization(orgId: string, plan: { code: string; seatLimit: number | null }, planChanged: boolean): Promise<void> {
+    await billingRepository.applyOrganizationPlan(orgId, { plan: plan.code, seatLimit: plan.seatLimit });
+    if (planChanged) await usageRepository.upsertLimits(orgId, { planTier: plan.code });
   },
 
   /** Seats in use beyond the limit just applied (a downgrade with too many people): reported, never removes anyone. */

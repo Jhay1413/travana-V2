@@ -3,7 +3,7 @@ import { pgTable, pgEnum, smallint, text, varchar, integer, bigint, decimal, num
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 import { LEAD_SOURCES } from "./lead-source";
-import type { PlanAllowances } from "./billing/plan.contract";
+import type { PlanAllowances, PlanExtraPrices } from "./billing/plan.contract";
 import type { BillingInterval, BillingMode, BillingStatus, WebhookEventStatus } from "./billing/billing-account.contract";
 import type { IsellMode, IsellPauseReason, IsellPlatformStatus } from "./isell-check/isell-settings.contract";
 import type { IsellImportCode, IsellImportSnapshot, IsellImportStatus } from "./isell-import/isell-import.contract";
@@ -35,6 +35,9 @@ export const enrollment_status_enum = pgEnum('enrollment_status_enum', ['in_prog
 
 // ─── Multi-tenancy: Organizations & Branches ─────────────────────────────────
 
+/** The monthly text allowance used when neither the agency (override) nor its plan sets one. */
+export const DEFAULT_MONTHLY_SMS_CREDIT_LIMIT = 100;
+
 export const organization = pgTable("organization", {
   id: uuid("id").default(sql`gen_random_uuid()`).primaryKey(),
   name: varchar("name").notNull(),
@@ -48,7 +51,8 @@ export const organization = pgTable("organization", {
   homeworkerCommission: integer("homeworker_commission"),
   createdAt: timestamp("created_at").notNull().defaultNow(),
   trialEndsAt: timestamp("trial_ends_at"),
-  monthlySmsCreditLimit: integer("monthly_sms_credit_limit").notNull().default(100),
+  // The agency's own text allowance, set by Super Admin. NULL = follow the plan.
+  monthlySmsCreditLimit: integer("monthly_sms_credit_limit"),
   smsOveragePriceCents:  integer("sms_overage_price_cents").notNull().default(5),
   smsCreditsEnabled:     boolean("sms_credits_enabled").notNull().default(true),
 });
@@ -115,6 +119,8 @@ export const plans = pgTable("plans", {
   stripePriceMonthlyId: varchar("stripe_price_monthly_id"),
   stripePriceYearlyId: varchar("stripe_price_yearly_id"),
   allowances: jsonb("allowances").$type<PlanAllowances>().notNull().default(sql`'{}'::jsonb`),
+  // Price per extra over each allowance, in pence. Display-only estimates: nothing is billed from these.
+  extraPrices: jsonb("extra_prices").$type<PlanExtraPrices>().notNull().default(sql`'{}'::jsonb`),
   createdAt: timestamp("created_at").notNull().defaultNow(),
   updatedAt: timestamp("updated_at"),
 });
@@ -3659,11 +3665,16 @@ export const orgUsageLimits = pgTable("org_usage_limits", {
   planTier:                  varchar("plan_tier").notNull().default("starter"),
   monthlyAiTokenLimit:       integer("monthly_ai_token_limit"),
   monthlyAiMessageLimit:     integer("monthly_ai_message_limit"),
+  // The agency's own WhatsApp allowance, set by Super Admin. NULL = follow the plan.
   monthlySendsevenMsgLimit:  integer("monthly_sendseven_msg_limit"),
   aiLimitsEnabled:           boolean("ai_limits_enabled").notNull().default(true),
   sendsevenLimitsEnabled:    boolean("sendseven_limits_enabled").notNull().default(true),
   enforcementMode:           varchar("enforcement_mode").notNull().default("monitor"),
   warnThresholdPct:          integer("warn_threshold_pct").notNull().default(80),
+  // Super Admin "Unlimited" switches, one agency at a time: no "Check unpaid in iSell" limits, no WhatsApp / text allowance.
+  isellChecksUnlimited:      boolean("isell_checks_unlimited").notNull().default(false),
+  whatsappUnlimited:         boolean("whatsapp_unlimited").notNull().default(false),
+  smsUnlimited:              boolean("sms_unlimited").notNull().default(false),
   createdAt:                 timestamp("created_at").notNull().defaultNow(),
   updatedAt:                 timestamp("updated_at").notNull().defaultNow(),
 });
@@ -3736,6 +3747,60 @@ export const modelPricing = pgTable("model_pricing", {
 
 export type ModelPricing       = typeof modelPricing.$inferSelect;
 export type InsertModelPricing = typeof modelPricing.$inferInsert;
+
+// ─── Monthly usage (WhatsApp, texts, social posts, deal scrapes) ──────────────
+// One row per counted unit (or batch of units). Display only: no caps, nothing billed.
+
+export const usageEvent = pgTable("usage_event", {
+  id:         uuid("id").default(sql`gen_random_uuid()`).primaryKey(),
+  orgId:      uuid("org_id").notNull().references(() => organization.id, { onDelete: "cascade" }),
+  branchId:   uuid("branch_id").references(() => branches.id, { onDelete: "set null" }),
+  userId:     text("user_id").references(() => user.id, { onDelete: "set null" }),
+  metric:     varchar("metric", { length: 16 }).notNull(),
+  type:       varchar("type", { length: 40 }).notNull(),
+  channel:    varchar("channel", { length: 24 }),
+  source:     varchar("source", { length: 12 }).notNull().default("manual"),
+  count:      integer("count").notNull().default(1),
+  // Set when the same thing must only ever count once (e.g. one social post per account). Null = always counts.
+  dedupeKey:  varchar("dedupe_key", { length: 120 }),
+  occurredAt: timestamp("occurred_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => ({
+  idx_org_occurred:        index("idx_usage_event_org_occurred").on(table.orgId, table.occurredAt),
+  idx_org_metric_occurred: index("idx_usage_event_org_metric_occurred").on(table.orgId, table.metric, table.occurredAt),
+  idx_occurred:            index("idx_usage_event_occurred").on(table.occurredAt),
+  unique_dedupe:           unique("usage_event_org_metric_dedupe_unique").on(table.orgId, table.metric, table.dedupeKey),
+}));
+
+export type UsageEvent       = typeof usageEvent.$inferSelect;
+export type InsertUsageEvent = typeof usageEvent.$inferInsert;
+
+// One row per org; absent row = both emails on.
+export const orgUsageAlertSettings = pgTable("org_usage_alert_settings", {
+  orgId:         uuid("org_id").primaryKey().references(() => organization.id, { onDelete: "cascade" }),
+  emailAt80:     boolean("email_at_80").notNull().default(true),
+  emailWhenOver: boolean("email_when_over").notNull().default(true),
+  updatedBy:     text("updated_by").references(() => user.id, { onDelete: "set null" }),
+  createdAt:     timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt:     timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export type OrgUsageAlertSettings       = typeof orgUsageAlertSettings.$inferSelect;
+export type InsertOrgUsageAlertSettings = typeof orgUsageAlertSettings.$inferInsert;
+
+// Claims an alert email so each is sent once per metric per month.
+export const usageAlertSent = pgTable("usage_alert_sent", {
+  id:          uuid("id").default(sql`gen_random_uuid()`).primaryKey(),
+  orgId:       uuid("org_id").notNull().references(() => organization.id, { onDelete: "cascade" }),
+  metric:      varchar("metric", { length: 16 }).notNull(),
+  periodStart: date("period_start").notNull(),
+  kind:        varchar("kind", { length: 12 }).$type<"warn80" | "over">().notNull(),
+  sentAt:      timestamp("sent_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => ({
+  unique_claim: unique("usage_alert_sent_org_metric_period_kind_unique").on(table.orgId, table.metric, table.periodStart, table.kind),
+}));
+
+export type UsageAlertSent       = typeof usageAlertSent.$inferSelect;
+export type InsertUsageAlertSent = typeof usageAlertSent.$inferInsert;
 
 // ─── Multi-role per user (org-level roles; platform_admin is NOT here) ─────────
 
@@ -4318,6 +4383,10 @@ export const bookingIsellChecks = pgTable("booking_isell_checks", {
   depositPaid: numeric("deposit_paid", { precision: 10, scale: 2 }).notNull(),
   depositMethod: varchar("deposit_method", { length: 60 }),
   depositDate: date("deposit_date", { mode: "string" }),
+  // Reader checks only: the Overview tab's "Total Cost" and "Profit" (profit can be negative). Null when the Overview was not
+  // read or understood; the override of a booking's figures needs the profit.
+  isellTotalCost: numeric("isell_total_cost", { precision: 10, scale: 2 }),
+  isellProfit: numeric("isell_profit", { precision: 10, scale: 2 }),
   // The Costings "Deposit" column (can differ from the Receipts total: that is flagged).
   costingsDeposit: numeric("costings_deposit", { precision: 10, scale: 2 }),
   balanceDue: numeric("balance_due", { precision: 10, scale: 2 }).notNull(),

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { freeQuotesQueryValidator, freeQuoteIdValidator, freeQuoteStatusCountsValidator, recentEngagementQueryValidator, setAcceptedValidator, detachQuoteTagValidator } from "./quote.validator";
+import { parseFreeQuoteBoardFilters, freeQuotesQueryValidator, freeQuoteIdValidator, freeQuoteStatusCountsValidator, recentEngagementQueryValidator, setAcceptedValidator, detachQuoteTagValidator } from "./quote.validator";
 
 describe("freeQuotesQueryValidator", () => {
   it.each(["not_generated", "draft", "scheduled", "posted"])("accepts socialStatus %s", (socialStatus) => {
@@ -84,5 +84,30 @@ describe("freeQuoteIdValidator", () => {
   it("accepts a uuid and rejects anything else", () => {
     expect(freeQuoteIdValidator.safeParse({ params: { id: "3f1c2b4e-5a6d-4e8f-9a0b-1c2d3e4f5a6b" } }).success).toBe(true);
     expect(freeQuoteIdValidator.safeParse({ params: { id: "status-counts" } }).success).toBe(false);
+  });
+});
+
+describe("board filters on the free-quote query", () => {
+  const ok = (query: Record<string, unknown>) => freeQuotesQueryValidator.safeParse({ query }).success;
+
+  it("accepts known types, destinations and featured", () => {
+    expect(ok({ types: "med,other,cruise", dests: "Majorca", featured: "true" })).toBe(true);
+  });
+
+  it("rejects an unknown type or a bad featured value", () => {
+    expect(ok({ types: "med,mars" })).toBe(false);
+    expect(ok({ featured: "yes" })).toBe(false);
+  });
+
+  it("parses escaped commas, repeats and blanks", () => {
+    expect(parseFreeQuoteBoardFilters({ types: "med,usa,med", dests: "Majorca\\, Alcudia,, Rome ", featured: "true" })).toEqual({
+      types: ["med", "usa"],
+      dests: ["Majorca, Alcudia", "Rome"],
+      featured: true,
+    });
+  });
+
+  it("defaults to no board filters", () => {
+    expect(parseFreeQuoteBoardFilters({})).toEqual({ types: [], dests: [], featured: false });
   });
 });

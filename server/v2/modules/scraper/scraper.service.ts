@@ -826,6 +826,32 @@ async function maintainRepairState(args: RepairMaintenanceArgs): Promise<void> {
   }
 }
 
+/**
+ * Monthly usage: one "scrape" event per deal handed to an agency. The type is the supplier's name, else the URL's
+ * host. Nothing without an agency (the deal finder). Never throws: the agent already has the deal.
+ */
+async function recordScrapeUsage(
+  scope: ScraperCallContext & { branchId?: string | null },
+  userId: string | null,
+  url: string,
+  supplierName?: string,
+): Promise<void> {
+  if (!scope.orgId) return;
+  try {
+    const type = (supplierName?.trim() || new URL(url).hostname).toLowerCase().slice(0, 40);
+    await usageService.recordUsage({
+      orgId: scope.orgId,
+      metric: 'scrape',
+      type,
+      source: userId ? 'manual' : 'auto',
+      userId,
+      branchId: scope.branchId ?? null,
+    });
+  } catch (err) {
+    console.error('[scraper] could not record usage:', err instanceof Error ? err.message : err);
+  }
+}
+
 export const scraperService = {
   async list(scope: Scope): Promise<SupplierScraperView[]> {
     const rows = await scraperRepository.findAll();
@@ -1427,6 +1453,8 @@ export const scraperService = {
       });
     }
 
+    void recordScrapeUsage(scope, scope.userId ?? userId ?? null, input.url, resolved.supplierName);
+
     return {
       quote,
       validation,
@@ -1466,6 +1494,7 @@ export const scraperService = {
       if ((noMatch || tableMissing) && looksEasyJet && hasEnvCreds) {
         // Env-configured easyJet (buildDefaultContext) as a transitional fallback.
         const quote = await easyjetService.scrapeQuoteFromLink({ url, ...occupancy });
+        void recordScrapeUsage(scope, scope.userId, url);
         // No rendered-DOM text or spec reaches this layer on this path either —
         // see the ValidationContext.text comment — so text is '' here too.
         return { quote, validation: validateQuote(quote, { url, text: '' }) };
@@ -1487,6 +1516,7 @@ export const scraperService = {
     // currency-from-text/symbol) degrades to "no evidence" rather than false
     // positives (see the ValidationContext.text comment in extraction.validate.ts).
     const validation = validateQuote(quote, { url, text: '', spec: resolved.config.extraction });
+    void recordScrapeUsage(scope, scope.userId, url, resolved.supplierName);
     return { quote, validation };
   },
 

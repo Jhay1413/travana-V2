@@ -18,6 +18,8 @@ vi.mock("../platform-admin/platform-admin-credits.repository", () => ({
   platformAdminCreditsRepository: { consumeOneCredit: vi.fn(), attachMessageToCharge: vi.fn() },
   startOfMonthUtc: vi.fn(),
 }));
+vi.mock("../usage/usage-allowance.service", () => ({ usageAllowanceService: { getTextAllowance: vi.fn(async () => ({ allowance: 500 })) } }));
+vi.mock("../usage/usage-event.repository", () => ({ usageEventRepository: { insert: vi.fn(), deleteByDedupeKeys: vi.fn() } }));
 vi.mock("../../utils/public-url", () => ({ getPublicBaseUrl: () => "https://app.test" }));
 vi.mock("../balances/balances.service", () => ({ balancesService: { stillToPayForMessage: vi.fn().mockResolvedValue(100000) } }));
 const dispatcher = vi.hoisted(() => ({ fireAutoTrigger: vi.fn() }));
@@ -25,6 +27,7 @@ vi.mock("../customer-messaging/customer-messaging.service", () => ({ customerMes
 
 import { fireAutoTriggerForClient, isSmsConfigured, purposesFor, sendAutoSmsTemplates, sendTrackedSms } from "./sms.service";
 import { smsRepository as repo } from "./sms.repository";
+import { usageEventRepository as usage } from "../usage/usage-event.repository";
 import { platformAdminCreditsRepository as credits } from "../platform-admin/platform-admin-credits.repository";
 
 const fetchMock = vi.fn();
@@ -300,5 +303,44 @@ describe("the balance due date (a placeholder, not the operator's payment term)"
     const send = fetchMock.mock.calls.find((c) => String(c[0]).endsWith("/api/schedule-message"));
     expect(JSON.parse(send?.[1].body).message).toBe("Balance by 26 Nov 2026; departs 10 Dec 2026");
     expect(Object.keys(repo)).not.toContain("findBalanceDueWeeks");
+  });
+});
+
+describe("texts counted for the Monthly usage page", () => {
+  const input = { orgId: "o1", templateId: null, templateName: "T", clientId: "c1", clientName: "Ann", phone: "+447700900123", body: "Hi", triggerSource: "t" };
+  const reject = () => fetchMock.mockImplementation(async (url: string) => (String(url).endsWith("/api/issue-token") ? tokenResponse() : { ok: false, status: 500, json: async () => ({ message: "provider down" }) }));
+
+  it("a staff send is counted with its type and sender", async () => {
+    await sendTrackedSms({ ...input, usageType: "quote_link", userId: "u1", branchId: "b1" });
+    expect(usage.insert).toHaveBeenCalledTimes(1);
+    expect(usage.insert).toHaveBeenCalledWith(expect.objectContaining({ orgId: "o1", metric: "sms", type: "quote_link", source: "manual", userId: "u1", branchId: "b1", channel: "sms", count: 1 }));
+  });
+
+  it("with no type or sender it counts as sent by hand, automatic", async () => {
+    await sendTrackedSms(input);
+    expect(usage.insert).toHaveBeenCalledWith(expect.objectContaining({ type: "manual", source: "auto", userId: null }));
+  });
+
+  it("an automatic template send is counted as its message type, with no user", async () => {
+    await sendAutoSmsTemplates({ clientId: "c1", autoTrigger: "on_booking_create" });
+    expect(usage.insert).toHaveBeenCalledWith(expect.objectContaining({ type: "booking_confirmation", source: "auto", userId: null }));
+  });
+
+  it("a text the provider rejects is not counted, and still uses credit as before", async () => {
+    reject();
+    expect((await sendTrackedSms(input)).ok).toBe(false);
+    expect(usage.insert).not.toHaveBeenCalled();
+    expect(credits.consumeOneCredit).toHaveBeenCalledTimes(1);
+    expect(credits.attachMessageToCharge).toHaveBeenCalledWith("ch-1", "row-1");
+  });
+
+  it("a failed usage write never fails the send or changes the log and credit", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    vi.mocked(usage.insert).mockRejectedValue(new Error("db"));
+    await expect(sendTrackedSms(input)).resolves.toEqual({ ok: true, providerMessageId: "msg-1" });
+    expect(repo.createMessage).toHaveBeenCalledTimes(1);
+    expect(repo.createMessage).toHaveBeenCalledWith(expect.objectContaining({ status: "sent" }));
+    expect(credits.consumeOneCredit).toHaveBeenCalledTimes(1);
+    expect(credits.attachMessageToCharge).toHaveBeenCalledWith("ch-1", "row-1");
   });
 });

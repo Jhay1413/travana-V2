@@ -50,6 +50,7 @@ import type { SsWebhookEvent } from "../../sendseven-webhook/sendseven-webhook.t
 import { autoMessagesRepository } from "../auto-messages.repository";
 import { outOfHoursRepository } from "./out-of-hours.repository";
 import { outOfHoursService } from "./out-of-hours.service";
+import { usageService } from "../../usage/usage.service";
 
 const ORG = "org-1";
 const CONV = "conv-1";
@@ -118,6 +119,16 @@ describe("SendSeven channels: the reply", () => {
     });
     expect(sendsevenWebhookRepository.markOurMessage).toHaveBeenCalledWith("out-1", ORG);
     expect(realtimeService.publish).toHaveBeenCalledWith(ORG, { type: "message.sent", conversationId: CONV });
+  });
+
+  it("records an automatic out-of-hours send with the conversation's channel and no user, without waiting on it", async () => {
+    vi.mocked(conversationsRepository.getById).mockResolvedValue({ id: CONV, channel_id: "ch1", channel_type: "messenger" } as never);
+    vi.mocked(usageService.recordSendsevenSend).mockReturnValue(new Promise<void>(() => undefined));
+    expect(await outOfHoursService.handleSendSevenMessage(ORG, event(), NIGHT)).toEqual({ status: "sent" });
+    expect(usageService.recordSendsevenSend).toHaveBeenCalledWith(
+      { orgId: ORG, source: "auto" },
+      { type: "out_of_hours", channelId: "ch1", channelType: "messenger" },
+    );
   });
 
   it("keys the ledger by the start of this closed period", async () => {

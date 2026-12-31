@@ -16,9 +16,17 @@
 
     <link rel="icon" type="image/png" href="/favicon.png" />
     <link rel="manifest" href="/manifest.json" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Poppins:ital,wght@0,300;0,400;0,500;0,600;0,700;1,400&family=Fraunces:opsz,wght@9..144,300..900&family=Fira+Code:wght@300..700&display=swap" rel="stylesheet" />
+    <!-- Staff and marketing fonts. Customer pages (Hub and public quote) bundle their own and never contact Google. -->
+    <script>
+      (function () {
+        var path = window.location.pathname;
+        if (path === "/portal" || path.indexOf("/portal/") === 0 || path.indexOf("/view-quote/") === 0) return;
+        var link = document.createElement("link");
+        link.rel = "stylesheet";
+        link.href = "https://fonts.googleapis.com/css2?family=Poppins:ital,wght@0,300;0,400;0,500;0,600;0,700;1,400&family=Fraunces:opsz,wght@9..144,300..900&family=Fira+Code:wght@300..700&display=swap";
+        document.head.appendChild(link);
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

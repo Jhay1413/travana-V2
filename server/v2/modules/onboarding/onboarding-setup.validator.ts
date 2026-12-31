@@ -24,6 +24,7 @@ const shopSchema = z.object({
   email: z.string().trim().email("Shop email must be valid").max(200),
   // Blank means "no manager to invite".
   managerEmail: z.union([z.literal(""), z.string().trim().email("Manager email must be valid").max(200)]),
+  managerAlsoSells: z.boolean().default(false),
 });
 
 export const shopsSchema = z.object({

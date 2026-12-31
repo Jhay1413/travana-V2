@@ -1142,3 +1142,56 @@ describe("break-even per shop per month", () => {
     expect(items[0]).toMatchObject({ action: "targets.breakeven.set", kind: "shop", metric: "profit", entityName: "Alpha", total: 700 });
   });
 });
+
+describe("invited people who haven't accepted yet", () => {
+  const invited = { branchId: "s1", userId: "p1", name: "new@agency.test", isActive: false, pending: true as const };
+  const seller = { branchId: "s1", userId: "p1", name: "new@agency.test", pending: true as const };
+
+  beforeEach(() => {
+    vi.mocked(repo.listBranchesByOrg).mockResolvedValue([shop("s1", "Alpha")]);
+    vi.mocked(repo.listMembers).mockResolvedValue([invited]);
+    vi.mocked(repo.listSellers).mockResolvedValue([seller]);
+  });
+
+  it("lists a pending seller with no target, flagged, and counted in the shop", async () => {
+    const g = await service.getTargetsGrid(admin, 2026, NOW);
+    expect(g.rows.find((r) => r.kind === "agent")).toMatchObject({ key: "agent:s1:p1", name: "new@agency.test", pending: true });
+    expect(g.rows[0]).toMatchObject({ kind: "shop", memberCount: 1, sellers: [{ userId: "p1", name: "new@agency.test", pending: true }] });
+  });
+
+  it("leaves out a pending person who doesn't sell, and a removed member", async () => {
+    vi.mocked(repo.listMembers).mockResolvedValue([invited, { branchId: "s1", userId: "gone", name: "Gone", isActive: false }]);
+    vi.mocked(repo.listSellers).mockResolvedValue([]);
+    const g = await service.getTargetsGrid(admin, 2026, NOW);
+    expect(g.rows.map((r) => r.kind)).toEqual(["shop"]);
+  });
+
+  it("saves a pending agent with no existing target and returns the row", async () => {
+    const row = await service.saveGridRow(admin, ACTOR, { year: 2026, metric: "profit", kind: "agent", branchId: "s1", userId: "p1", months: twelve(100), stretchPercent: 10 }, NOW);
+    expect(row).toMatchObject({ key: "agent:s1:p1", pending: true });
+    expect(repo.upsertAgentTargetRows).toHaveBeenCalled();
+  });
+
+  it("shares a shop target with a pending agent like any other seller", async () => {
+    await service.saveGridRow(admin, ACTOR, { year: 2026, metric: "profit", kind: "shop", branchId: "s1", months: twelve(500), stretchPercent: 10 }, NOW);
+    const writes = vi.mocked(repo.upsertAgentTargetRows).mock.calls[0][1];
+    expect(writes).toHaveLength(12);
+    expect(writes[0]).toMatchObject({ userId: "p1", targetAmount: "500", source: "auto" });
+  });
+
+  it("the shop manager's year view lists them, not as deactivated", async () => {
+    const year = await service.getTargetsYear(manager, 2026, NOW);
+    expect(year.agents).toHaveLength(1);
+    expect(year.agents[0]).toMatchObject({ userId: "p1" });
+    expect(year.agents[0]).not.toHaveProperty("inactive");
+  });
+
+  it("flags a pending homeworker on their row", async () => {
+    vi.mocked(repo.listBranchesByOrg).mockResolvedValue([hw("h1", "u8", "Amy")]);
+    vi.mocked(repo.listMembers).mockResolvedValue([{ branchId: "h1", userId: "u8", name: "Amy", isActive: false, pending: true }]);
+    vi.mocked(repo.listSellers).mockResolvedValue([]);
+    const g = await service.getTargetsGrid(admin, 2026, NOW);
+    expect(g.rows).toHaveLength(1);
+    expect(g.rows[0]).toMatchObject({ kind: "homeworker", name: "Amy", pending: true });
+  });
+});

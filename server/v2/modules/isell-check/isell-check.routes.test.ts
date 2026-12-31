@@ -11,6 +11,10 @@ vi.mock("./isell-mcp.controller", () => ({
   isellMcpController: { handle: vi.fn(), notAllowed: vi.fn() },
 }));
 
+vi.mock("./isell-check-override.controller", () => ({
+  isellCheckOverrideController: { apply: vi.fn() },
+}));
+
 import router, { ISELL_MAX_BODY_BYTES, isellIpLimiter, isellPlatformTokenLimiter, isellTokenLimiter, limitIsellBody } from "./isell-check.routes";
 import staffRouter from "./isell-check-staff.routes";
 import { noResponseLog } from "../../middlewares/no-response-log";
@@ -114,8 +118,8 @@ describe("mounting in the v2 router (source order check)", () => {
 });
 
 describe("staff iSell router", () => {
-  it("is one read-only GET", () => {
+  it("is one GET plus the request and override POSTs", () => {
     const routes = (staffRouter.stack as unknown as Layer[]).filter((l) => l.route).map((l) => `${Object.keys(l.route!.methods).join(",").toUpperCase()} ${l.route!.path}`);
-    expect(routes.sort()).toEqual(["GET /", "POST /request"]);
+    expect(routes.sort()).toEqual(["GET /", "POST /override", "POST /request"]);
   });
 });

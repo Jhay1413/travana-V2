@@ -1,5 +1,4 @@
 import { Clock, Facebook, Instagram, Pencil } from "lucide-react";
-import { Spinner } from "@/components/ui/spinner";
 import type { SocialPostStatus } from "@/features/social/lib/post-status";
 import { cn } from "@/lib/utils";
 import { whenLabel, type PostPlatform } from "./card-fields";
@@ -7,9 +6,7 @@ import { whenLabel, type PostPlatform } from "./card-fields";
 interface PostCardStatusBarProps {
   status: SocialPostStatus;
   postSchedule: string | null | undefined;
-  isGenerating: boolean;
   onSchedule: () => void;
-  onGenerate: () => void;
   platforms?: PostPlatform[];
   onOpen?: () => void;
 }
@@ -40,7 +37,7 @@ const DASHED = cn(BAR, "justify-between border-[1.5px] border-dashed border-[#C9
 const ACTION = "inline-flex h-[30px] items-center gap-1.5 whitespace-nowrap rounded-[10px] border px-3 text-[12.5px] font-semibold disabled:opacity-60";
 
 /** One-line schedule state strip at the bottom of a card body. */
-export function PostCardStatusBar({ status, postSchedule, isGenerating, onSchedule, onGenerate, platforms = [], onOpen }: PostCardStatusBarProps) {
+export function PostCardStatusBar({ status, postSchedule, onSchedule, platforms = [], onOpen }: PostCardStatusBarProps) {
   if (status === "scheduled") {
     return (
       <button
@@ -95,17 +92,8 @@ export function PostCardStatusBar({ status, postSchedule, isGenerating, onSchedu
     );
   }
   return (
-    <div className={DASHED}>
+    <div className={cn(DASHED, "min-h-[42px]")}>
       <span>Not scheduled</span>
-      <button
-        type="button"
-        disabled={isGenerating}
-        onClick={onGenerate}
-        className={cn(ACTION, "border-social-border bg-card text-foreground")}
-      >
-        {isGenerating && <Spinner className="h-3 w-3" />}
-        Generate post
-      </button>
     </div>
   );
 }

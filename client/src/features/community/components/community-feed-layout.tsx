@@ -1,5 +1,8 @@
 import { Fragment, useState, type ReactNode } from "react";
-import { Search } from "lucide-react";
+import { BOARD_GRID, FOCUS } from "@/components/shared/post-board/classes";
+import { GradientTiles } from "@/components/shared/post-board/gradient-tiles";
+import { HeroTabs, PostBoardHero } from "@/components/shared/post-board/hero";
+import { BoardSearchBox, EmptyResults, RemovablePill, ShowMoreFooter } from "@/components/shared/post-board/results";
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 import { SORT_OPTIONS, clearFeedFilters, feedPills, removePill, toggleValue, type FeedFilters } from "../lib/community-feed";
@@ -18,8 +21,6 @@ import {
 } from "../lib/community-feed-view";
 import type { CommunityFacets, CommunitySummary } from "../types";
 import { CommunityFilterPanel } from "./community-filter-panel";
-
-const FOCUS = "focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-[#F59E0B]";
 
 export interface CommunityFeedLayoutProps<T extends { id: string }> {
   filters: FeedFilters;
@@ -67,63 +68,27 @@ export function CommunityFeedLayout<T extends { id: string }>(props: CommunityFe
 
   return (
     <div className="flex flex-col gap-[18px] text-[14px] text-[#1F2937]" data-testid="community-feed">
-      <div className="flex flex-wrap items-end justify-between gap-[18px] rounded-[20px] bg-[linear-gradient(120deg,#0F1B2E,#2D4262)] px-[26px] py-[22px] text-white">
-        <div>
-          <div className="text-[13px] text-[#CBD5E1]">Community · {todayText()}</div>
-          <h1 className="m-0 mt-1 text-[28px] font-semibold" data-testid="text-community-title">Community posts</h1>
-          <p className="m-0 mt-1 min-h-[21px] text-[#E2E8F0]" data-testid="text-community-counts">{heroSub(summary)}</p>
-        </div>
-        <div role="tablist" aria-label="When posted" className="flex gap-1 rounded-[14px] bg-white/10 p-1">
-          {tabs.map((t) => {
-            const on = filters.when === t.key;
-            return (
-              <button
-                key={t.key}
-                type="button"
-                role="tab"
-                aria-selected={on}
-                onClick={() => onFiltersChange({ ...filters, when: t.key })}
-                className={cn(
-                  "inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-[10px] border-0 px-3.5 text-[13px] font-semibold",
-                  FOCUS,
-                  on ? "bg-[#F59E0B] text-[#1F2D44]" : "bg-transparent text-white",
-                )}
-                data-testid={`tab-when-${t.key}`}
-              >
-                {t.label}
-                <span className={cn("rounded-full px-[7px] py-px text-[11px]", on ? "bg-[rgba(31,45,68,.15)]" : "bg-white/15")}>{t.count}</span>
-              </button>
-            );
-          })}
-        </div>
-      </div>
+      <PostBoardHero eyebrow={`Community · ${todayText()}`} title="Community posts" sub={heroSub(summary)} titleTestId="text-community-title" subTestId="text-community-counts">
+        <HeroTabs
+          label="When posted"
+          tabs={tabs.map((t) => ({ ...t, testId: `tab-when-${t.key}` }))}
+          value={filters.when}
+          onPick={(when) => onFiltersChange({ ...filters, when })}
+        />
+      </PostBoardHero>
 
       {props.toolbar}
 
-      <div role="group" aria-label="Holiday type" className="flex gap-2 overflow-x-auto pb-0.5">
-        {tiles.map((tile) => {
-          const [from, to] = regionColours(tile.key);
-          return (
-            <button
-              key={tile.key}
-              type="button"
-              aria-pressed={tile.on}
-              onClick={() => pickTile(tile.key)}
-              className={cn(
-                "flex-[1_0_128px] cursor-pointer rounded-[14px] bg-white px-3 py-2.5 text-left",
-                FOCUS,
-                tile.on ? "border-2 border-[#1F2D44] shadow-[0_0_0_3px_#E2E8F0]" : "border border-[#E3E8EF]",
-                tile.count === 0 && !tile.on && "opacity-50",
-              )}
-              data-testid={`tile-region-${tile.key}`}
-            >
-              <span className="mb-2 block h-1.5 rounded-full" style={{ background: `linear-gradient(90deg, ${from}, ${to})` }} />
-              <span className="block whitespace-nowrap text-[13px] font-semibold text-[#1F2937]">{tile.label}</span>
-              <span className="block text-[11px] text-[#4B5563]">{tile.countText}</span>
-            </button>
-          );
-        })}
-      </div>
+      <GradientTiles
+        label="Holiday type"
+        tiles={tiles.map((tile) => ({
+          ...tile,
+          faded: tile.count === 0 && !tile.on,
+          colours: regionColours(tile.key),
+          testId: `tile-region-${tile.key}`,
+        }))}
+        onPick={pickTile}
+      />
 
       <div className="flex flex-col items-start gap-5 lg:flex-row">
         <CommunityFilterPanel
@@ -139,18 +104,7 @@ export function CommunityFeedLayout<T extends { id: string }>(props: CommunityFe
 
         <section aria-labelledby="community-results" className="flex min-w-0 flex-1 flex-col gap-3.5 self-stretch">
           <div className="flex flex-wrap items-center gap-2.5">
-            <label className="flex h-11 flex-[1_1_260px] items-center gap-2 rounded-xl border border-[#CBD5E1] bg-white px-3">
-              <Search className="h-4 w-4 text-[#4B5563]" aria-hidden="true" />
-              <span className="sr-only">Search posts</span>
-              <input
-                type="search"
-                placeholder="Search posts, hotels or resorts"
-                value={props.searchInput}
-                onChange={(e) => props.onSearchInputChange(e.target.value)}
-                className="min-w-0 flex-1 border-0 bg-transparent text-[14px] outline-none"
-                data-testid="input-search-community-posts"
-              />
-            </label>
+            <BoardSearchBox label="Search posts" placeholder="Search posts, hotels or resorts" value={props.searchInput} onChange={props.onSearchInputChange} testId="input-search-community-posts" />
             <label className="flex items-center gap-2 text-[13px] text-[#4B5563]">
               Sort by
               <select
@@ -169,17 +123,13 @@ export function CommunityFeedLayout<T extends { id: string }>(props: CommunityFe
           <div className="flex flex-wrap items-center gap-1.5">
             <h2 id="community-results" className="m-0 mr-2 text-[16px] font-semibold" data-testid="text-result-count">{resultText(props.total)}</h2>
             {pills.map((pill) => (
-              <button
+              <RemovablePill
                 key={`${pill.key}:${pill.value}`}
-                type="button"
-                onClick={() => onFiltersChange(removePill(filters, pill))}
-                aria-label={pill.aria}
-                className={cn("inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-full border border-[#FDE68A] bg-[#FFFBEB] px-2.5 text-[12px] font-semibold text-[#92400E]", FOCUS)}
-                data-testid={`pill-${pill.key}-${pill.value}`}
-              >
-                {pill.label}
-                <span aria-hidden="true" className="text-[14px]">×</span>
-              </button>
+                label={pill.label}
+                ariaLabel={pill.aria}
+                onRemove={() => onFiltersChange(removePill(filters, pill))}
+                testId={`pill-${pill.key}-${pill.value}`}
+              />
             ))}
           </div>
 
@@ -188,39 +138,18 @@ export function CommunityFeedLayout<T extends { id: string }>(props: CommunityFe
           ) : props.isError ? (
             <p className="py-16 text-center text-sm font-medium text-red-600">Failed to load community deals. Please try refreshing the page.</p>
           ) : items.length === 0 ? (
-            <div className="rounded-[18px] border border-dashed border-[#CBD5E1] bg-white p-8 text-center" data-testid="empty-community-posts">
-              <div className="text-[16px] font-semibold">No posts match all of these filters</div>
-              <p className="m-0 mb-3 mt-1 text-[#4B5563]">{emptyHint(pills.length)}</p>
-              <button
-                type="button"
-                onClick={clearAll}
-                className={cn("h-11 cursor-pointer rounded-xl border-0 bg-[#F59E0B] px-[18px] font-bold text-[#1F2D44]", FOCUS)}
-                data-testid="button-clear-all-filters"
-              >
-                Clear all filters
-              </button>
-            </div>
+            <EmptyResults title="No posts match all of these filters" hint={emptyHint(pills.length)} onClear={clearAll} testId="empty-community-posts" />
           ) : (
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">{items.map((item) => <Fragment key={item.id}>{props.renderCard(item)}</Fragment>)}</div>
+            <div className={BOARD_GRID}>{items.map((item) => <Fragment key={item.id}>{props.renderCard(item)}</Fragment>)}</div>
           )}
 
           {!props.isLoading && !props.isError && props.hasMore && (
-            <div className="flex flex-col items-center gap-1.5 pt-1.5">
-              <span className="text-[12px] text-[#4B5563]" data-testid="text-shown-count">{shownText(items.length, props.total)}</span>
-              <span className="block h-1 w-[220px] overflow-hidden rounded-full bg-[#E3E8EF]">
-                <span className="block h-full rounded-full bg-[#F59E0B]" style={{ width: `${shownPercent(items.length, props.total)}%` }} />
-              </span>
-              <button
-                type="button"
-                disabled={props.isFetchingMore}
-                onClick={props.onShowMore}
-                className={cn("mt-1.5 inline-flex h-11 cursor-pointer items-center gap-2 rounded-xl border border-[#CBD5E1] bg-white px-5 font-semibold disabled:cursor-default disabled:opacity-60", FOCUS)}
-                data-testid="button-show-more"
-              >
-                {props.isFetchingMore && <Spinner className="h-4 w-4" />}
-                {showMoreLabel(items.length, props.total)}
-              </button>
-            </div>
+            <ShowMoreFooter
+              progress={{ text: shownText(items.length, props.total), percent: shownPercent(items.length, props.total) }}
+              label={showMoreLabel(items.length, props.total)}
+              busy={props.isFetchingMore}
+              onClick={props.onShowMore}
+            />
           )}
         </section>
       </div>

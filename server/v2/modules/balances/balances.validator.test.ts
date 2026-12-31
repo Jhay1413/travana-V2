@@ -28,6 +28,17 @@ describe("listValidator", () => {
     expect(ok({ pageSize: "101" })).toBe(false);
     expect(ok({ q: "a".repeat(400) })).toBe(false);
   });
+  it("takes real due dates, either end open, From on or before To", () => {
+    expect(ok({ filter: "due" })).toBe(true);
+    expect(ok({ filter: "later" })).toBe(false);
+    expect(ok({ dueFrom: "2027-03-01" })).toBe(true);
+    expect(ok({ dueTo: "2027-03-31" })).toBe(true);
+    expect(ok({ dueFrom: "2027-03-01", dueTo: "2027-03-01" })).toBe(true);
+    expect(ok({ dueFrom: "2027-03-02", dueTo: "2027-03-01" })).toBe(false);
+    expect(ok({ dueFrom: "2027-02-30" })).toBe(false);
+    expect(ok({ dueTo: "31/03/2027" })).toBe(false);
+    expect(ok({ dueTo: "" })).toBe(false);
+  });
   it("the summary takes only a branch", () => {
     expect(summaryValidator.safeParse({ query: { branchId: ID } }).success).toBe(true);
     expect(summaryValidator.safeParse({ query: { filter: "all" } }).success).toBe(false);

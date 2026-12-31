@@ -31,6 +31,7 @@ import {
   tour_operator,
   travel_deal,
   quoteImages,
+  quote_accomodation,
   user,
 } from "../../shared/schema";
 import {
@@ -128,6 +129,11 @@ export async function seedReferenceData(): Promise<void> {
   }
   if (!(await firstId(await db.select().from(airport).where(eq(airport.airport_code, REF.airport2.code))))) {
     await db.insert(airport).values({ airport_name: REF.airport2.name, airport_code: REF.airport2.code, country_id: spainId });
+  }
+  // Airports are not wiped between runs, and the iSell integration tests leave a "Test Palma" under PMI: tests look
+  // airports up by code, so the names are put right here.
+  for (const a of [REF.airport, REF.airport2]) {
+    await db.update(airport).set({ airport_name: a.name }).where(eq(airport.airport_code, a.code));
   }
   for (const name of [REF.operator, REF.unlinkedOperator]) {
     if (!(await firstId(await db.select().from(tour_operator).where(eq(tour_operator.name, name))))) {
@@ -644,6 +650,11 @@ export async function seedSocialPost(input: {
     })
     .returning();
   return { quoteId: q.id, dealId: deal.id, title: input.title };
+}
+
+/** Gives a quote a primary hotel; the reference one (Hotel Playa Azul) puts it in Majorca, Spain. */
+export async function givePrimaryAccommodation(quoteId: string, accommodationId: string): Promise<void> {
+  await db.insert(quote_accomodation).values({ quote_id: quoteId, accomodation_id: accommodationId, is_primary: true });
 }
 
 export async function dbDeal(id: string) {

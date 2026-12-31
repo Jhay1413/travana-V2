@@ -9,7 +9,8 @@ import {
 import { and, desc, eq, sql } from 'drizzle-orm';
 
 export interface OrgCreditConfig {
-  monthlySmsCreditLimit: number;
+  /** The agency's override; null = follow the plan. */
+  monthlySmsCreditLimit: number | null;
   smsOveragePriceCents:  number;
   smsCreditsEnabled:     boolean;
 }
@@ -47,8 +48,8 @@ export const platformAdminCreditsRepository = {
     return row ?? null;
   },
 
-  async setMonthlyLimit(orgId: string, limit: number, enabled?: boolean): Promise<void> {
-    const patch: { monthlySmsCreditLimit: number; smsCreditsEnabled?: boolean } = {
+  async setMonthlyLimit(orgId: string, limit: number | null, enabled?: boolean): Promise<void> {
+    const patch: { monthlySmsCreditLimit: number | null; smsCreditsEnabled?: boolean } = {
       monthlySmsCreditLimit: limit,
     };
     if (enabled !== undefined) patch.smsCreditsEnabled = enabled;
@@ -138,14 +139,16 @@ export const platformAdminCreditsRepository = {
   /**
    * Atomically: lock the current-month usage row (creating if missing),
    * increment creditsUsed by 1, and create a pending overage charge if the
-   * new count exceeds (limit + granted). Pricing is snapshotted from
+   * new count exceeds (monthlyLimit + granted); the caller resolves
+   * `monthlyLimit` (usage-allowance.service). Pricing is snapshotted from
    * `organization.smsOveragePriceCents` at the moment of consumption.
+   * A null `monthlyLimit` (unlimited agency) still counts the text but never creates a charge.
    *
    * Uses raw SQL so the SELECT FOR UPDATE happens inside a real transaction
    * and the locking semantics are unambiguous. The caller is responsible for
    * skipping this call entirely when sms_credits_enabled is false.
    */
-  async consumeOneCredit(orgId: string, periodStart: string): Promise<ConsumptionRecord> {
+  async consumeOneCredit(orgId: string, periodStart: string, monthlyLimit: number | null): Promise<ConsumptionRecord> {
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
@@ -153,11 +156,10 @@ export const platformAdminCreditsRepository = {
       // Fetch the org's credit config inside the transaction so we snapshot
       // the price at consumption time even if it changes mid-flight.
       const orgRes = await client.query<{
-        monthly_sms_credit_limit: number;
         sms_overage_price_cents: number;
         sms_credits_enabled: boolean;
       }>(
-        `SELECT monthly_sms_credit_limit, sms_overage_price_cents, sms_credits_enabled
+        `SELECT sms_overage_price_cents, sms_credits_enabled
            FROM "organization" WHERE id = $1`,
         [orgId],
       );
@@ -193,8 +195,7 @@ export const platformAdminCreditsRepository = {
       const usage = usageRes.rows[0];
 
       const newUsed   = usage.credits_used + 1;
-      const allowance = cfg.monthly_sms_credit_limit + usage.credits_granted;
-      const overage   = newUsed > allowance;
+      const overage   = monthlyLimit !== null && newUsed > monthlyLimit + usage.credits_granted;
 
       await client.query(
         `UPDATE "sms_credit_usage"

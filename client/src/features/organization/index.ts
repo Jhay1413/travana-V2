@@ -15,3 +15,5 @@ export * from "./api/use-branch-overview-queries";
 export * from "./api/use-plan-queries";
 export * from "./api/use-organization-mutations";
 export * from "./api/use-branch-mutations";
+export type { Branch, BranchInput, BranchOpeningHour, BranchOpeningPattern } from "./api/branch.api";
+export { OpeningHoursEditor } from "./components/agency/OpeningHoursEditor";

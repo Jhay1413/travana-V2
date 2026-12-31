@@ -4,7 +4,7 @@ import { cn } from "@/lib/utils";
 import type { OrgMember } from "@/features/organization/api/organization.api";
 import type { HomeworkerListItem } from "@/features/homeworkers";
 import { HOMEWORKER_ROLE_LOCK_HINT } from "../../lib/role-helpers";
-import { alsoSells } from "../../lib/member-status";
+import { inviteSellsControl, sellsControl } from "../../lib/member-status";
 import { permissionRows, canSentence } from "../../lib/team-permissions";
 import type { ShopRef } from "../../lib/team-rows";
 import { shopLabel } from "../../lib/team-rows";
@@ -13,6 +13,7 @@ import { useManageDraft } from "../../state/use-manage-draft";
 import type { TeamRow } from "../../types";
 import { ConfirmDialog } from "../dialogs/confirm-dialog";
 import { PermissionList } from "./permission-list";
+import { SellsSwitch } from "./sells-switch";
 import { Avatar, Chip, FOCUS, SEG_GROUP, SegButton, StatusMark } from "./team-bits";
 
 export interface ManagePanelActions {
@@ -56,7 +57,11 @@ export function ManagePanel(props: ManagePanelProps) {
 
   const roleOptions = PAGE_ROLES.filter((r) => isAssignableInPanel(r, m.baseline.role));
   let roleHint = roleHelp(role);
-  if (isInvite) roleHint = `${roleHint} Roles can be changed once they accept.`.trim();
+  if (isInvite) {
+    // A pending manager's "Also sells" switch works now, so only the main role has to wait.
+    const waits = row.roles[0] === "branch_manager" ? "The main role" : "Roles";
+    roleHint = `${roleHint} ${waits} can be changed once they accept.`.trim();
+  }
   else if (!isAdmin) roleHint = "Only the owner can change roles.";
   else if (self) roleHint = "You can't change your own role.";
   else if (row.homeworker) roleHint = HOMEWORKER_ROLE_LOCK_HINT;
@@ -64,6 +69,9 @@ export function ManagePanel(props: ManagePanelProps) {
 
   const worksFromLine = row.homeworker ? "Home" : row.worksFrom;
   const line = [roleName(row.roles[0]), worksFromLine, row.seen].filter(Boolean).join(" · ");
+
+  let sells = member && !isInvite ? sellsControl(member, { isAdmin, suspended }) : null;
+  if (isInvite) sells = inviteSellsControl(row.roles, { isAdmin });
 
   const canPause = !!member && isAdmin && !self && !isInvite;
   const showShare = row.kind === "member" && row.homeworker && (isAdmin || !!homeworker);
@@ -107,11 +115,7 @@ export function ManagePanel(props: ManagePanelProps) {
         <p className="mb-0 mt-2 text-[12px] text-[#4B5563]" data-testid="manage-role-help">
           {roleHint}
         </p>
-        {member && alsoSells(member) && (
-          <p className="mb-0 mt-1 text-[12px] text-[#4B5563]" data-testid="manage-also-sells">
-            Also sells: they hold the Agent role too, so they take bookings themselves.
-          </p>
-        )}
+        {sells && <SellsSwitch userId={row.id} name={row.name} self={self} control={sells} disabled={m.saving} />}
       </div>
 
       <div>

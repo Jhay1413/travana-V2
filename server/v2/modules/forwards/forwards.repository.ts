@@ -15,6 +15,8 @@ import {
 import { organizationOverviewRepository } from "../organization-overview/organization-overview.repository";
 import { destinationExpr } from "../departures/departures.sql";
 import { totalBookingCommissionExpr } from "../../utils/commission-sql";
+import { NO_FLATTEN_LIMIT } from "../../utils/money-once";
+import { bookingMoneyOnce } from "../balances/balances.sql";
 import { forwardCommissionExpr, forwardConds, forwardSalesExpr, fullyPaidExpr, paymentMonthExpr } from "./forwards.sql";
 import type {
   AgentTotalsRaw,
@@ -58,13 +60,15 @@ export const forwardsRepository = {
    */
   async getMonthlyTotals(orgId: string, travelFrom: string, travelTo: string): Promise<MonthlyTotalsRaw[]> {
     const up = upsellTotals();
+    const money = bookingMoneyOnce();
+    // NO_FLATTEN_LIMIT: flattened, every SUM / FILTER below would run its own copy of the commission and paid subqueries.
     const per = db
       .select({
         month: paymentMonthExpr().as("pay_month"),
         travelDate: booking.travel_date,
         commission: forwardCommissionExpr(up.commission).as("commission"),
         sales: forwardSalesExpr(up.sales).as("sales"),
-        paid: fullyPaidExpr().as("paid"),
+        paid: fullyPaidExpr(money).as("paid"),
       })
       .from(booking)
       .innerJoin(transaction, eq(booking.transaction_id, transaction.id))
@@ -72,7 +76,9 @@ export const forwardsRepository = {
       .leftJoin(bookingDepartureChecks, eq(bookingDepartureChecks.bookingId, booking.id))
       .leftJoin(bookingBalanceState, eq(bookingBalanceState.bookingId, booking.id))
       .leftJoin(up, eq(up.bookingId, booking.id))
+      .leftJoin(money.join, sql`true`)
       .where(forwardConds(orgId, travelFrom, travelTo))
+      .limit(NO_FLATTEN_LIMIT)
       .as("per");
 
     const rows = await db
@@ -158,6 +164,7 @@ export const forwardsRepository = {
   /** The bookings themselves, soonest travel date (= payment date) first. */
   async listBookings(orgId: string, travelFrom: string, travelTo: string): Promise<ForwardBookingRaw[]> {
     const up = upsellTotals();
+    const money = bookingMoneyOnce();
     const rows = await db
       .select({
         bookingId: booking.id,
@@ -171,7 +178,7 @@ export const forwardsRepository = {
         operatorName: tour_operator.name,
         commission: forwardCommissionExpr(up.commission),
         sales: forwardSalesExpr(up.sales),
-        fullyPaid: fullyPaidExpr(),
+        fullyPaid: fullyPaidExpr(money),
         agentName: user.name,
       })
       .from(booking)
@@ -182,6 +189,7 @@ export const forwardsRepository = {
       .leftJoin(bookingBalanceState, eq(bookingBalanceState.bookingId, booking.id))
       .leftJoin(user, eq(user.id, transaction.user_id))
       .leftJoin(up, eq(up.bookingId, booking.id))
+      .leftJoin(money.join, sql`true`)
       .where(forwardConds(orgId, travelFrom, travelTo))
       .orderBy(
         asc(booking.travel_date),

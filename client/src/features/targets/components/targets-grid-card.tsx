@@ -3,6 +3,7 @@ import type { GridRow, TargetMetric } from "../types";
 import { MONTH_FULL, MONTH_SHORT, METRIC_LABEL, METRICS } from "../lib/grid-format";
 import { COMPANY_KEY, buildGroups, buildRowModel, type BarTone, type CellModel, type GridClock, type GridMode, type GridView } from "../lib/grid-model";
 import { CARD, FOCUS, GROUP, SegButton } from "./seg-button";
+import { PendingPill } from "./shared/pending-pill";
 
 export const BOOKINGS_BASIS = "Bookings targets are worked out from each profit target and that person's own average profit per booking over the last 12 months.";
 const COLUMNS = "grid grid-cols-[190px_repeat(12,minmax(0,1fr))_110px_56px] gap-1";
@@ -155,7 +156,10 @@ export function TargetsGridCard({ rows, year, mode, clock, view, onView, metric,
                     data-testid={`targets-row-${row.key}`}
                   >
                     <div role="rowheader" className="min-w-0 p-1.5">
-                      <b className="block overflow-hidden text-ellipsis whitespace-nowrap font-semibold">{model.name}</b>
+                      <span className="flex min-w-0 items-center gap-1.5">
+                        <b className="block overflow-hidden text-ellipsis whitespace-nowrap font-semibold">{model.name}</b>
+                        {row.pending && <PendingPill testId={`targets-pending-${row.key}`} />}
+                      </span>
                       <span className="text-[12px] text-[#4B5563]">{model.sub}</span>
                     </div>
                     {model.cells.map((c) => (

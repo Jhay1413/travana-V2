@@ -37,7 +37,7 @@ describe("the quote link an automatic message may carry", () => {
 
 describe("a live sign-in code is never stored for staff to read", () => {
   it("the staff text send masks the body it logs and still sends the real one", () => {
-    const src = readFileSync(new URL("./sms.controller.ts", import.meta.url), "utf8");
+    const src = readFileSync(new URL("./sms-bulk.service.ts", import.meta.url), "utf8");
     expect(src).toContain("body: maskLoginCodes(body)");
     expect(src).toMatch(/sendSms\(\{ to: phone, body \}\)/);
   });

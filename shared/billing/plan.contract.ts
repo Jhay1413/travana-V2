@@ -7,14 +7,60 @@ import { z } from "zod";
 
 const MAX_INT = 2_147_483_647;
 
-/** What a plan includes each month. A missing key means "not set" (shown as not included / unlimited by the page). */
+/** Highest monthly allowance a plan can carry. */
+export const MAX_PLAN_ALLOWANCE = MAX_INT;
+/** Highest price per extra, in pence. */
+export const MAX_EXTRA_PRICE_PENCE = 100_000;
+
+const allowance = z.number().int().min(0).max(MAX_PLAN_ALLOWANCE);
+
+/**
+ * What a plan includes each month, plus `isellDaily`: the iSell checks an agency may request per London day (missing = the
+ * default, ISELL_LIMITS.defaultChecksPerDay). A missing key means "not set" (shown as not included / unlimited by the page).
+ */
 export const planAllowancesSchema = z
   .object({
-    whatsappMonthly: z.number().int().min(0).max(MAX_INT).optional(),
-    smsMonthly: z.number().int().min(0).max(MAX_INT).optional(),
+    whatsappMonthly: allowance.optional(),
+    smsMonthly: allowance.optional(),
+    socialMonthly: allowance.optional(),
+    scrapeMonthly: allowance.optional(),
+    isellDaily: allowance.optional(),
   })
   .strict();
 export type PlanAllowances = z.infer<typeof planAllowancesSchema>;
+
+const price = z.number().int().min(0).max(MAX_EXTRA_PRICE_PENCE);
+const extraPrice = price.optional();
+
+/** Price per extra over the allowance, in pence. Shown as an estimate only: nothing is billed. */
+export const planExtraPricesSchema = z
+  .object({
+    whatsappPence: extraPrice,
+    smsPence: extraPrice,
+    socialPence: extraPrice,
+    scrapePence: extraPrice,
+  })
+  .strict();
+export type PlanExtraPrices = z.infer<typeof planExtraPricesSchema>;
+
+/** On update only: `null` removes a key from the stored plan, a missing key keeps it. Never stored as null. */
+const planAllowancesPatchSchema = z
+  .object({
+    whatsappMonthly: allowance.nullable().optional(),
+    smsMonthly: allowance.nullable().optional(),
+    socialMonthly: allowance.nullable().optional(),
+    scrapeMonthly: allowance.nullable().optional(),
+    isellDaily: allowance.nullable().optional(),
+  })
+  .strict();
+const planExtraPricesPatchSchema = z
+  .object({
+    whatsappPence: price.nullable().optional(),
+    smsPence: price.nullable().optional(),
+    socialPence: price.nullable().optional(),
+    scrapePence: price.nullable().optional(),
+  })
+  .strict();
 
 /** Switches a plan can turn on or off. A missing key counts as on (every plan has the feature unless it says false). */
 export const planFeaturesSchema = z
@@ -44,6 +90,7 @@ export const createPlanBodySchema = z
     seatLimit: limit.optional(),
     branchLimit: limit.optional(),
     allowances: planAllowancesSchema.optional(),
+    extraPrices: planExtraPricesSchema.optional(),
     features: planFeaturesSchema.optional(),
     isPublic: z.boolean().optional(),
     sortOrder: z.number().int().min(0).max(10_000).optional(),
@@ -60,7 +107,8 @@ export const updatePlanBodySchema = z
     priceCentsYearly: priceCents.nullable(),
     seatLimit: limit,
     branchLimit: limit,
-    allowances: planAllowancesSchema,
+    allowances: planAllowancesPatchSchema,
+    extraPrices: planExtraPricesPatchSchema,
     features: planFeaturesSchema,
     isPublic: z.boolean(),
     sortOrder: z.number().int().min(0).max(10_000),
@@ -82,6 +130,7 @@ export interface PlanCatalogueEntry {
   seatLimit: number | null;
   branchLimit: number | null;
   allowances: PlanAllowances;
+  extraPrices: PlanExtraPrices;
   features: Record<string, unknown> | null;
   isPublic: boolean;
   isActive: boolean;

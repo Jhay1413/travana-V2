@@ -247,13 +247,13 @@ test.describe("general posts", () => {
     await expectToast(page, "Add some text or a photo before scheduling this post");
   });
 
-  test("the status chips count general posts and the not-generated chip shows none", async ({ page }) => {
+  test("the Status group counts general posts and Not scheduled shows none", async ({ page }) => {
     await world(page);
     await fakeExternalCalls(page);
     const id = await apiCreate(page, { title: "Counted draft" });
     await page.goto("/social-posts");
     await expect(card(page, id)).toBeVisible();
-    await expect(page.getByTestId("chip-status-draft")).toContainText(/Drafts [1-9]/);
+    await expect(page.getByTestId("chip-status-draft")).toContainText(/Drafts\s*[1-9]/);
     await page.getByTestId("chip-status-draft").click();
     await expect(card(page, id)).toBeVisible();
     await page.getByTestId("chip-status-scheduled").click();

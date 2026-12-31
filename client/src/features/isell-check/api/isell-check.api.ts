@@ -9,6 +9,7 @@ import type {
   IsellCheckRequestResult,
   IsellCredentialsView,
   IsellLoginInput,
+  IsellOverrideResult,
   IsellTestLoginResult,
   IntegrationTokenSummary,
   OwnerIsellSettingsView,
@@ -63,6 +64,10 @@ export const isellCheckApi = {
   },
   requestCheck: async (bookingId: string): Promise<IsellCheckRequestResult> => {
     const { data } = await axiosClient.post<IsellCheckRequestResult>(ISELL_CHECK_ENDPOINTS.bookingCheckRequest(bookingId), {});
+    return data;
+  },
+  applyOverride: async (bookingId: string, checkId: string): Promise<IsellOverrideResult> => {
+    const { data } = await axiosClient.post<IsellOverrideResult>(ISELL_CHECK_ENDPOINTS.bookingOverride(bookingId), { checkId });
     return data;
   },
   bookingChecks: async (bookingId: string): Promise<BookingIsellChecksView> => {

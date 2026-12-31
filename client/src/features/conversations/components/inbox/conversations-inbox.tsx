@@ -1,16 +1,20 @@
 import { useRef, useState } from "react";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import { useToast } from "@/hooks/use-toast";
+import { useRole } from "@/hooks/use-role";
+import { useChannelWorkspaceStatus } from "@/features/integrations/api/use-channels-extra";
 import { clientDisplayName } from "@/lib/utils";
+import { useChannels } from "../../api/use-channels";
 import { useUpdateTemplate, useWhatsappWindow } from "../../api/use-whatsapp-updates";
 import { useConversationsRealtimeState, type TypingPresence } from "../conversations-realtime-provider";
 import { GenerateEnquiryButton } from "../generate-enquiry-button";
 import { TestAiModal } from "../test-ai-modal";
 import { ClientPane, useClientTicketDialog, useConversationClient } from "./client-pane";
 import { Composer } from "./composer";
-import { InboxSwitcher, ListPane } from "./list";
+import { InboxSwitcher, ListPane, NoChannelsNotice } from "./list";
 import { NewMessageDialog } from "./new-message";
 import { composerMode, conversationFeatures } from "./lib";
+import { channelNoticeKind } from "./lib/channel-notice";
 import { isDone, useInboxState, useThreadActions } from "./state";
 import { enquiryHref, firstNameFor } from "./enquiry";
 import { ThreadPane } from "./thread";
@@ -47,6 +51,13 @@ export function ConversationsInbox() {
     isWhatsapp,
     window: whatsappWindow.data,
     templateConfigured: updateTemplate.data?.configured,
+  });
+
+  const { orgRole } = useRole();
+  const channelNotice = channelNoticeKind({
+    provisioned: useChannelWorkspaceStatus().data?.provisioned,
+    channels: useChannels().data,
+    orgRole,
   });
 
   const pagination = state.pagination;
@@ -100,6 +111,7 @@ export function ConversationsInbox() {
           />
         }
         onNewMessage={() => state.setNewMessageOpen(true)}
+        channelNotice={channelNotice && <NoChannelsNotice canConnect={channelNotice === "connect"} />}
         now={now}
       />
 

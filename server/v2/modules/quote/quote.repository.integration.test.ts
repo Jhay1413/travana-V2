@@ -1,12 +1,15 @@
-import { describe, it, expect, beforeEach } from "vitest";
-import { eq } from "drizzle-orm";
+import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { eq, inArray } from "drizzle-orm";
 import { newQuoteRepository } from "./quote.repository";
 import { db } from "../../config/database";
-import { passengers, quote, transaction as transactionTable } from "@shared/schema";
+import {
+  accomodation_list, country, destination, lodges, park, passengers, quote, quote_accomodation, quote_cruise, resorts,
+  transaction as transactionTable,
+} from "@shared/schema";
 import type { InsertQuote } from "@shared/schema";
 import { agentProfileRepository } from "../agent-profile/agent-profile.repository";
 import {
-  truncateAll, makeOrg, makeBranch, makeUser, makeTransaction, makeClient, makePackageType,
+  truncateAll, makeOrg, makeBranch, makeUser, makeTransaction, makeClient, makePackageType, ensurePackageType,
   makeQuote, makePassenger,
 } from "../../test/factories";
 
@@ -266,5 +269,112 @@ describe("newQuoteRepository.findWithDetails", () => {
 
   it("returns undefined for an unknown id", async () => {
     expect(await newQuoteRepository.findWithDetails("00000000-0000-0000-0000-000000000000")).toBeUndefined();
+  });
+});
+
+describe("Social posts board filters and facets", () => {
+  // Catalogue tables are not cleared by truncateAll, so every row made here is removed again.
+  const made = { countries: [] as string[], destinations: [] as string[], resorts: [] as string[], hotels: [] as string[], parks: [] as string[], lodges: [] as string[] };
+  const tag = `zz${Date.now()}`;
+  const admin = () => scope({ orgId: orgA.id, orgRole: "org_admin", orgRoles: ["org_admin"], userId: agentUser.id });
+
+  afterEach(async () => {
+    await truncateAll();
+    if (made.hotels.length) await db.delete(accomodation_list).where(inArray(accomodation_list.id, made.hotels));
+    if (made.resorts.length) await db.delete(resorts).where(inArray(resorts.id, made.resorts));
+    if (made.destinations.length) await db.delete(destination).where(inArray(destination.id, made.destinations));
+    if (made.countries.length) await db.delete(country).where(inArray(country.id, made.countries));
+    if (made.lodges.length) await db.delete(lodges).where(inArray(lodges.id, made.lodges));
+    if (made.parks.length) await db.delete(park).where(inArray(park.id, made.parks));
+    for (const list of Object.values(made)) list.length = 0;
+  });
+
+  async function hotelIn(countryName: string, destinationName: string): Promise<string> {
+    const [c] = await db.insert(country).values({ country_name: countryName }).returning();
+    const [d] = await db.insert(destination).values({ name: destinationName, country_id: c.id }).returning();
+    const [r] = await db.insert(resorts).values({ name: `Resort ${tag}`, destination_id: d.id }).returning();
+    const [h] = await db.insert(accomodation_list).values({ name: `Hotel ${tag}`, resorts_id: r.id }).returning();
+    made.countries.push(c.id);
+    made.destinations.push(d.id);
+    made.resorts.push(r.id);
+    made.hotels.push(h.id);
+    return h.id;
+  }
+
+  async function free(over: Partial<InsertQuote> = {}, hotelId?: string, transactionId: string = txnA1.id) {
+    const q = await makeQuote({ transaction_id: transactionId, isFreeQuote: true, ...over });
+    if (hotelId) await db.insert(quote_accomodation).values({ quote_id: q.id, accomodation_id: hotelId, is_primary: true });
+    return q;
+  }
+
+  async function seed() {
+    const majorca = `Majorca ${tag}`;
+    const spain = await hotelIn("Spain", majorca);
+    const florida = await hotelIn("United States", `Florida ${tag}`);
+    const [p] = await db.insert(park).values({ name: `Park ${tag}` }).returning();
+    const [l] = await db.insert(lodges).values({ park_id: p.id, lodge_name: "Lodge" }).returning();
+    made.parks.push(p.id);
+    made.lodges.push(l.id);
+    const cruiseType = await ensurePackageType("Cruise Package");
+
+    const med = await free({ is_featured: true }, spain);
+    const usa = await free({}, florida);
+    const cruiseByType = await free({ holiday_type_id: cruiseType.id }, spain);
+    const cruiseByRow = await free();
+    await db.insert(quote_cruise).values({ quote_id: cruiseByRow.id, pre_cruise_stay: 0, post_cruise_stay: 0 });
+    const lodge = await free({ lodge_id: l.id, quote_type: "hot_tub_break" });
+    const nowhere = await free();
+    await free({}, spain, txnB.id); // other organisation: never listed or counted
+    return { majorca, parkName: `Park ${tag}`, med, usa, cruiseByType, cruiseByRow, lodge, nowhere };
+  }
+
+  type Board = { types?: ("med" | "usa" | "cruise" | "lodge" | "other")[]; dests?: string[]; featured?: boolean };
+  const board = (b: Board) => ({ types: [], dests: [], featured: false, ...b });
+  const listIds = async (b: Board) =>
+    (await newQuoteRepository.findFreeQuotesPaginated(0, 50, false, "none", "", "", "", admin(), false, false, "all", [], undefined, board(b)))
+      .map((r) => r.id)
+      .sort();
+  const facets = (b: Board) =>
+    newQuoteRepository.countFreeQuoteBoardFacets(
+      {
+        search: "", tags: [], scheduledOnly: false, scheduleFilter: "none", rangeStart: "", rangeEnd: "",
+        unscheduledOnly: false, showOnPortal: false, portalStatus: "all", board: board(b),
+      },
+      admin(),
+    );
+  const ids = (...quotes: { id: string }[]) => quotes.map((q) => q.id).sort();
+
+  it("filters by type: country, cruise, lodge and other", async () => {
+    const s = await seed();
+    expect(await listIds({ types: ["med"] })).toEqual(ids(s.med));
+    expect(await listIds({ types: ["usa"] })).toEqual(ids(s.usa));
+    expect(await listIds({ types: ["cruise"] })).toEqual(ids(s.cruiseByType, s.cruiseByRow));
+    expect(await listIds({ types: ["lodge"] })).toEqual(ids(s.lodge));
+    expect(await listIds({ types: ["other"] })).toEqual(ids(s.nowhere));
+    expect(await listIds({ types: ["med", "lodge"] })).toEqual(ids(s.med, s.lodge));
+  });
+
+  it("filters destinations with OR, ignoring case and spaces, using the park when there is no destination", async () => {
+    const s = await seed();
+    expect(await listIds({ dests: [`  ${s.majorca.toUpperCase()} `, s.parkName] })).toEqual(ids(s.med, s.cruiseByType, s.lodge));
+    expect(await listIds({ featured: true })).toEqual(ids(s.med));
+  });
+
+  it("each facet skips its own dimension, the total matches the list and the other organisation is not counted", async () => {
+    const s = await seed();
+    const picked: Board = { types: ["med"], dests: [s.majorca] };
+    const f = await facets(picked);
+    expect(f.total).toBe((await listIds(picked)).length);
+    expect(f.total).toBe(1);
+    // Types skip the type filter but keep the destination one (the Spanish hotel: one Med, one cruise).
+    expect(f.types).toMatchObject({ med: 1, cruise: 1, usa: 0 });
+    // Destinations skip their own filter but keep the type one.
+    expect(f.dests).toEqual([{ value: s.majorca, count: 1 }]);
+
+    const all = await facets({});
+    expect(all.total).toBe(6);
+    expect(all.statuses).toEqual({ all: 6, not_generated: 6, draft: 0, scheduled: 0, posted: 0 });
+    expect(all.types).toEqual({ med: 1, car: 0, usa: 1, uae: 0, uk: 0, lodge: 1, cruise: 2, other: 1 });
+    expect(all.dests.find((d) => d.value === s.parkName)?.count).toBe(1);
   });
 });

@@ -38,7 +38,7 @@ describe("admin menu (Trip Explorer layout)", () => {
 
   it("puts the Daily Brief first and the everyday pages after it, in order", () => {
     expect(admin[0]?.label).toBeUndefined();
-    expect(topLevel).toEqual(["/agency/daily-brief", "/agency/overview", "/community-posts", "/pipeline", "/trip-explorer", "/clients", "/agency/departures", "/agency/balances", "/agency/messages", "/social-posts", "/agency/integrations"]);
+    expect(topLevel).toEqual(["/agency/daily-brief", "/agency/overview", "/community-posts", "/pipeline", "/trip-explorer", "/clients", "/agency/departures", "/agency/balances", "/agency/messages", "/social-posts", "/agency/integrations", "/agency/team"]);
     expect(admin[0]?.items.filter(isNavItem)[0]?.label).toBe("Daily Brief");
     expect(admin[0]?.items.filter(isNavItem)[1]?.label).toBe("Home");
   });
@@ -63,6 +63,12 @@ describe("admin menu (Trip Explorer layout)", () => {
     expect(admin[1]?.label).toBe("Settings");
     const settingsPaths = (admin[1]?.items ?? []).flatMap((e) => (isNavItem(e) ? [e.path] : []));
     expect(settingsPaths).toEqual(["/tools"]);
+  });
+
+  it("calls the usage page Monthly usage", () => {
+    const walk = (entries: Array<NavItem | NavSection>): NavItem[] => entries.flatMap((e) => (isNavItem(e) ? [e] : walk(e.items)));
+    const usage = walk(admin.flatMap((s) => s.items)).find((i) => i.path === "/agency/usage");
+    expect(usage?.label).toBe("Monthly usage");
   });
 
   it("has no duplicate section ids", () => {

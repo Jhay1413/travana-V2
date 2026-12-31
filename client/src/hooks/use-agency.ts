@@ -1,5 +1,6 @@
 import { useCallback, useMemo } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import { SIGN_UP_BRAND_COLOUR } from "@shared/agency-profile/brand-theme";
 import { useHasOrg } from "@/hooks/use-has-org";
 import { useCurrentOrganization, useOrgMembers, organizationKeys } from "@/features/organization/api/use-organization-queries";
 import { useUpdateOrganization } from "@/features/organization/api/use-organization-mutations";
@@ -44,7 +45,7 @@ const FALLBACK_AGENCY: Agency = {
   name: "Your agency",
   slug: "",
   logoUrl: null,
-  brandColor: "#2563eb",
+  brandColor: SIGN_UP_BRAND_COLOUR,
   plan: "starter",
   seatLimit: 0,
   seatsUsed: 0,
@@ -74,7 +75,7 @@ function adaptOrg(org: Organization | undefined, members: OrgMember[] | undefine
     name: org.name,
     slug: org.slug,
     logoUrl: org.logoUrl,
-    brandColor: org.brandColor ?? "#2563eb",
+    brandColor: org.brandColor ?? SIGN_UP_BRAND_COLOUR,
     plan: planFromOrg(org),
     seatLimit: org.seatLimit ?? PLAN_DETAILS[planFromOrg(org)].seats,
     seatsUsed,

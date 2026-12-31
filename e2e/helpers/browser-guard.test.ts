@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { allowedOriginsFor, browserArgsFor } from "./browser-guard";
+import { allowedOriginsFor, browserArgsFor, isIgnoredRequest } from "./browser-guard";
 
 describe("browserArgsFor", () => {
   it("is exactly the main suite's flag for localhost only", () => {
@@ -24,5 +24,29 @@ describe("allowedOriginsFor", () => {
     expect(origins.has("http://portal.localhost:5057")).toBe(true);
     expect(origins.has("http://other.localhost:5057")).toBe(false);
     expect(origins.has("https://evil.example")).toBe(false);
+  });
+});
+
+describe("isIgnoredRequest", () => {
+  const fonts = ["fonts.googleapis.com", "fonts.gstatic.com"];
+
+  it("lets Google Fonts off on staff pages", () => {
+    for (const host of fonts) {
+      expect(isIgnoredRequest(host, "http://localhost:5055/agency/profile")).toBe(true);
+      expect(isIgnoredRequest(host, "http://localhost:5055/portal-settings")).toBe(true);
+    }
+  });
+
+  it("fails them on the Hub and the public quote", () => {
+    for (const host of fonts) {
+      for (const path of ["/portal", "/portal/login?agency=x", "/view-quote/abc"]) {
+        expect(isIgnoredRequest(host, `http://localhost:5055${path}`), path).toBe(false);
+      }
+    }
+  });
+
+  it("never lets off a host that is not listed, and tolerates a request with no page", () => {
+    expect(isIgnoredRequest("evil.example", "http://localhost:5055/dashboard")).toBe(false);
+    expect(isIgnoredRequest("fonts.gstatic.com", "")).toBe(true);
   });
 });

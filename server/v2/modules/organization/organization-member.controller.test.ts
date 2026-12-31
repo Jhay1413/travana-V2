@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 vi.mock("./organization-member.service", () => ({
   orgMemberService: {
     list: vi.fn(), updateRole: vi.fn(), setSuspended: vi.fn(), assignToBranch: vi.fn(),
-    unassignFromBranch: vi.fn(), updateProfile: vi.fn(),
+    unassignFromBranch: vi.fn(), updateProfile: vi.fn(), setSells: vi.fn(),
   },
 }));
 vi.mock("./organization-member-removal.service", () => ({
@@ -129,5 +129,17 @@ describe("orgMemberController HTTP contract", () => {
     await orgMemberController.updateRole(req({ user: undefined, body: { orgRole: "agent" } }), mockRes() as never, next);
     await flush();
     expect(next.mock.calls[0][0]).toMatchObject({ statusCode: 401 });
+  });
+});
+
+describe("orgMemberController.setSells", () => {
+  it.each([true, false])("passes sells=%s with the request actor and returns the envelope", async (sells) => {
+    vi.mocked(orgMemberService.setSells).mockResolvedValue({ userId: "u2", sells });
+    const res = mockRes();
+    await orgMemberController.setSells(req({ body: { sells } }), res as never, vi.fn());
+    await flush();
+    expect(orgMemberService.setSells).toHaveBeenCalledWith("o1", "u2", sells, ACTOR);
+    expect(res.status).toHaveBeenCalledWith(200);
+    expect(res.json.mock.calls[0][0]).toMatchObject({ success: true, data: { userId: "u2", sells } });
   });
 });

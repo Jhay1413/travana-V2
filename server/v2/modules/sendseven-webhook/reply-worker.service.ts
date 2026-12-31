@@ -2127,7 +2127,9 @@ async function sendReply(
           text: `🤖 Suggested reply:\n\n${text}`,
         });
   if (mode === "send" || isHandoff) {
-    void usageService.recordSendsevenSend({ orgId, source: "ai" });
+    // The channel decides whether this counts as WhatsApp (email, Messenger and Instagram AI replies do not).
+    const usageChannelId = channelId ?? (sent as { channel_id?: string | null } | null | undefined)?.channel_id;
+    void usageService.recordSendsevenSend({ orgId, source: "ai" }, { type: "ai_reply", channelId: usageChannelId });
   }
   const sentId = (sent as { id?: string } | null | undefined)?.id;
   if (sentId) await sendsevenWebhookRepository.markOurMessage(sentId, orgId);

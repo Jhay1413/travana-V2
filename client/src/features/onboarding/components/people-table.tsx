@@ -2,11 +2,15 @@ import type { ClipboardEvent } from "react";
 import { Check } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { HOMEWORKER_LABEL, HOMEWORKER_SHOP, ROLE_LABELS, ROLES } from "../lib/roles";
+import { canAlsoSell } from "../lib/rows";
 import type { ShopChoice } from "../lib/schemas";
+import { MANAGER_NOTE } from "../lib/sent";
 import { parsePasted, tableToPeople, type Table } from "../lib/sheet";
 import { rowMessage, type FieldErrors } from "../lib/validation";
 import type { InviteResult, PersonRow } from "../types";
+import { SELLS_HELP, SELLS_SLOT, SellsCheckbox } from "./also-sells";
 import { OptionSelect, type Option } from "./option-select";
+import { OwnerRow } from "./owner-row";
 import { ERROR_TEXT, LINK_BUTTON, SMALL_INPUT_CLASS } from "./styles";
 
 const ROLE_OPTIONS: Option[] = ROLES.map((r) => ({ value: ROLE_LABELS[r], label: ROLE_LABELS[r] }));
@@ -16,7 +20,7 @@ export function shopOptionsFor(shops: ShopChoice[]): Option[] {
   return [...shops.map((s) => ({ value: s.id, label: s.name })), { value: HOMEWORKER_SHOP, label: HOMEWORKER_LABEL }];
 }
 
-interface OwnerRow {
+interface OwnerLabel {
   name: string;
   email: string;
 }
@@ -27,7 +31,7 @@ interface PeopleTableProps {
   withShop: boolean;
   shops?: ShopChoice[];
   /** The signed-in owner, shown first and locked. Never sent as an invite. */
-  owner: OwnerRow | null;
+  owner: OwnerLabel | null;
   /** Errors by row id. Pass an empty object to hide them. */
   errors: Record<string, FieldErrors>;
   /** Per-row invite outcome, keyed by row id. */
@@ -69,31 +73,19 @@ export function PeopleTable({
   const headerCell = "text-[12px] font-medium text-social-muted";
 
   return (
-    <div role="group" aria-label="People to invite" className="max-md:overflow-x-auto max-md:pb-2">
-      <div className="max-md:min-w-[780px]">
+    <div role="group" aria-label="People to invite" className="relative max-md:overflow-x-auto max-md:pb-2">
+      <div className="max-md:min-w-[900px]">
+        <p className="mb-3 mt-0 text-[12px] text-social-muted">{SELLS_HELP}</p>
         <div className="mb-2.5 flex gap-3 pl-8" aria-hidden>
           <div className={headerCell} style={{ flex: cols.first }}>First name</div>
           <div className={headerCell} style={{ flex: cols.last }}>Last name</div>
           <div className={headerCell} style={{ flex: cols.email }}>Email</div>
           {withShop && <div className={headerCell} style={{ flex: cols.shop }}>Shop</div>}
           <div className={headerCell} style={{ flex: cols.role }}>Role</div>
+          <div className={SELLS_SLOT} />
         </div>
 
-        {owner && (
-          <div className="mb-2.5 flex items-center gap-3" data-testid="owner-row">
-            <span className="w-5 flex-none" />
-            <div
-              className="flex h-10 min-w-0 items-center gap-2 rounded-[10px] border border-social-border bg-social-page px-3 text-[13px] text-social-muted"
-              style={{ flex: cols.first + cols.last + cols.email + cols.shop + cols.role }}
-            >
-              <span className="truncate font-semibold text-foreground">{owner.name || "You"}</span>
-              <span className="truncate">{owner.email}</span>
-              <span className="ml-auto flex-none rounded-full bg-social-navy px-2.5 py-0.5 text-[11px] font-semibold text-white">
-                You · Owner/Admin
-              </span>
-            </div>
-          </div>
-        )}
+        {owner && <OwnerRow name={owner.name} email={owner.email} flex={cols.first + cols.last + cols.email + cols.shop + cols.role} />}
 
         {rows.map((row, i) => {
           const rowErrors = errors[row.id] ?? {};
@@ -170,6 +162,19 @@ export function PeopleTable({
                     disabled={locked || isHomeworker}
                     onValueChange={(role) => onChange(row.id, { role })}
                   />
+                </div>
+                <div className={SELLS_SLOT}>
+                  {/* A manager already invited from the shops step keeps whatever was chosen there. */}
+                  {canAlsoSell(row.role, isHomeworker) && result?.message !== MANAGER_NOTE && (
+                    <SellsCheckbox
+                      text="Also sells"
+                      ariaLabel={`Also sells, person ${n}`}
+                      testId={`check-also-sells-${n}`}
+                      checked={Boolean(row.alsoSells)}
+                      disabled={locked}
+                      onChange={(alsoSells) => onChange(row.id, { alsoSells })}
+                    />
+                  )}
                 </div>
               </div>
               {sent && result?.message && (

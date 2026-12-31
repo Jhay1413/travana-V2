@@ -1,4 +1,5 @@
 import { AppError } from "../../utils/error-handler";
+import type { PortalLegalLinks, PortalSocialLinks, PortalTheme } from "../portal/portal-branding.types";
 
 /** The share buttons the public page offers, plus the two the portal's share sheet adds. Nothing else is accepted. */
 export const PUBLIC_SHARE_METHODS = ["WhatsApp", "Facebook", "Email", "Copy Link", "Text message", "Share"] as const;
@@ -20,6 +21,22 @@ export interface AgencyContact {
   iconUrl: string | null;
   email: string | null;
   address: string | null;
+  logoDarkUrl: string | null;
+  /** null unless the agency has saved its theme: the page then keeps Travana's own colours. */
+  theme: PortalTheme | null;
+  whatsappNumber: string | null;
+  whatsappDigits: string | null;
+  social: PortalSocialLinks;
+  legal: PortalLegalLinks;
+  quoteFooter: string | null;
+  atol: string | null;
+  abta: string | null;
+  iata: string | null;
+  registeredName: string | null;
+  companyNumber: string | null;
+  /** On an open quote (and the staff preview) only: always null on a blocked link. */
+  emergencyPhone: string | null;
+  complaintsEmail: string | null;
 }
 
 /** The facts the repository reads to decide whether the public link may open a quote. */
@@ -35,6 +52,7 @@ export interface QuoteAccessRow {
   linkValidUntil?: Date | string | null;
   agencyName: string | null;
   agencyLogoUrl: string | null;
+  agencyBrandColor: string | null;
   agencySettings: unknown;
 }
 

@@ -5,7 +5,8 @@ import { customerPrice } from "../../utils/customer-price";
 import { looksLikeQuoteToken } from "../../utils/quote-token";
 import type { Scope } from "../../utils/scope";
 import { assertQuoteReadable } from "./quote-access";
-import { toPortalBranding } from "../portal/portal-branding.service";
+import { neutralBranding, toPortalBranding } from "../portal/portal-branding.service";
+import type { PortalBranding, PortalBrandingAudience } from "../portal/portal-branding.types";
 import { portalQuotesRepository } from "../portal/portal-quotes.repository";
 import { decisionFor, latestDecisions } from "../portal/portal-quotes.mapper";
 import {
@@ -39,16 +40,49 @@ function isoDate(value: Date | string | null | undefined): string | null {
 
 /** What a link with no agency behind it carries: the same shape, nothing in it. */
 export function noAgency(): AgencyContact {
-  return { name: null, phone: null, logoUrl: null, iconUrl: null, email: null, address: null };
+  return toAgencyContact(neutralBranding());
+}
+
+/** The portal branding fields the quote page shows, named one by one. */
+function toAgencyContact(b: PortalBranding): AgencyContact {
+  return {
+    name: b.name,
+    phone: b.phone,
+    logoUrl: b.logoUrl,
+    iconUrl: b.iconUrl,
+    email: b.email,
+    address: b.address,
+    logoDarkUrl: b.logoDarkUrl,
+    theme: b.theme,
+    whatsappNumber: b.whatsappNumber,
+    whatsappDigits: b.whatsappDigits,
+    social: b.social,
+    legal: b.legal,
+    quoteFooter: b.quoteFooter,
+    atol: b.atol ?? null,
+    abta: b.abta ?? null,
+    iata: b.iata,
+    registeredName: b.registeredName,
+    companyNumber: b.companyNumber,
+    emergencyPhone: b.emergencyPhone ?? null,
+    complaintsEmail: b.complaintsEmail ?? null,
+  };
 }
 
 /**
  * The agency's identity for the page and its "please contact" lines. Built by the portal's own branding allowlist
- * (same fields, same http(s)-or-site-relative URL check), then narrowed to the six fields this page shows.
+ * (same fields, same URL checks). The "customer" audience is for a quote that is shown; a blocked link is "public".
  */
-function agencyContact(row: Pick<QuoteAccessRow, "agencyName" | "agencyLogoUrl" | "agencySettings">): AgencyContact {
-  const b = toPortalBranding({ name: row.agencyName ?? "", logoUrl: row.agencyLogoUrl, brandColor: null, settings: row.agencySettings });
-  return { name: b.name, phone: b.phone, logoUrl: b.logoUrl, iconUrl: b.iconUrl, email: b.email, address: b.address };
+function agencyContact(
+  row: Pick<QuoteAccessRow, "agencyName" | "agencyLogoUrl" | "agencyBrandColor" | "agencySettings">,
+  audience: PortalBrandingAudience,
+): AgencyContact {
+  return toAgencyContact(
+    toPortalBranding(
+      { name: row.agencyName ?? "", logoUrl: row.agencyLogoUrl, brandColor: row.agencyBrandColor, settings: row.agencySettings },
+      { audience },
+    ),
+  );
 }
 
 /** A link ends only when an end date was stored and it has passed; no date (quotes sent before go-live) never ends. */
@@ -65,7 +99,7 @@ export function linkHasEnded(validUntil: Date | string | null | undefined, now: 
  */
 export function blockFor(state: QuoteAccessRow | null, now: Date = new Date()): QuoteBlock | null {
   if (!state) return { code: "UNAVAILABLE", agency: noAgency() };
-  const agency = agencyContact(state);
+  const agency = agencyContact(state, "public");
   if (!state.visible || state.clientDeleted) return { code: "UNAVAILABLE", agency };
   if (state.isBooked) return { code: "BOOKED", agency };
   if (linkHasEnded(state.linkValidUntil, now)) return { code: "ENDED", agency };
@@ -129,7 +163,7 @@ export function toPublicPayload(data: QuoteRecord, state: QuoteAccessRow | null,
       ? { destination: data.destinationGuru.destination, country: data.destinationGuru.country, data: data.destinationGuru.data }
       : null,
     agent: { name: data.agent.name, avatar: data.agent.avatar },
-    agency: state ? agencyContact(state) : noAgency(),
+    agency: state ? agencyContact(state, "customer") : noAgency(),
     expired,
     expiredOn: expired ? isoDate(expiry) : null,
     interestRecorded,

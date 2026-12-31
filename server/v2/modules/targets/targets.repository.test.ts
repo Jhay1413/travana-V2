@@ -98,3 +98,22 @@ describe("Targets actuals use the shared live-booking rule", () => {
     expect(renderWhere(0).text).toContain("<> 'LOST'");
   });
 });
+
+describe("pending invites are targetable, removed members are not", () => {
+  const activeOrInvited = /"branch_members"\."is_active" = \$\d+ or "user"\."inviteToken" is not null/;
+
+  it.each([
+    ["listSellers", () => targetsRepository.listSellers("o1", ["b1"])],
+    ["userBelongsToBranch", () => targetsRepository.userBelongsToBranch("u1", "b1")],
+    ["getActiveBranchMemberIds", () => targetsRepository.getActiveBranchMemberIds("b1", ["u1"])],
+  ])("%s takes active members or invited ones", async (_name, run) => {
+    await run();
+    expect(renderWhere(0).text).toMatch(activeOrInvited);
+  });
+
+  it("marks pending rows and never returns a token", async () => {
+    setRows([{ branchId: "b1", userId: "u1", name: "a@b.test", isActive: false, pending: true }]);
+    const members = await targetsRepository.listMembers("o1", ["b1"]);
+    expect(members).toEqual([{ branchId: "b1", userId: "u1", name: "a@b.test", isActive: false, pending: true }]);
+  });
+});

@@ -15,6 +15,7 @@
  *      POST /sendseven/whatsapp-templates/:name/send        (a template send)
  *      POST /sendseven/conversations/check-existing         (is there an open chat / is the 24h window open)
  *      POST /sendseven/messages                             (a plain text message)
+ *      GET  /sendseven/conversations?contact_id=|search=    (the chats of the contacts in `contactPhones`)
  *  - Stripe (billing): every /v1/* call of the server's Stripe SDK (see helpers/fake-stripe.ts); arranged and read
  *    through the `fakeStripe` client at the bottom of this file. The server reaches it via STRIPE_API_HOST/PORT.
  *
@@ -127,6 +128,8 @@ export interface FakeConfig {
   templateSendFails: boolean;
   /** A template send answers an HTTP error. */
   templateSendErrors: boolean;
+  /** WhatsApp number of each SendSeven contact that has a chat (contact id -> number), read by GET /conversations. */
+  contactPhones: Record<string, string>;
 }
 
 export const FAKE_WHATSAPP_CHANNEL: FakeChannel = { id: "fake-wa-channel", channel_type: "whatsapp", name: "E2E WhatsApp", is_active: true, is_verified: true };
@@ -167,6 +170,7 @@ function defaultConfig(): FakeConfig {
     ],
     templateSendFails: false,
     templateSendErrors: false,
+    contactPhones: {},
   };
 }
 
@@ -338,6 +342,14 @@ function route(state: FakeProvidersState, call: Omit<RecordedCall, "seq">, n: nu
       return ok({ has_existing_open: true, existing_open_conversation_id: `fake-open-conv-${contactId}`, requires_template: false, window_status: { in_window: true, requires_template: false } });
     }
     return ok({ has_existing_open: false, existing_open_conversation_id: null, requires_template: true });
+  }
+  if (call.method === "GET" && call.path === "/conversations") {
+    // Which number a linked contact has, and whether a chat exists for a number (matched on its digits).
+    const { contact_id: contactId, search } = call.query as Record<string, string | undefined>;
+    const items = Object.entries(cfg.contactPhones)
+      .filter(([id, phone]) => (contactId ? id === contactId : !!search && phone.replace(/\D/g, "").includes(search)))
+      .map(([id, phone]) => ({ id: `fake-open-conv-${id}`, channel_id: FAKE_WHATSAPP_CHANNEL.id, channel_type: "whatsapp", status: "open", contact_id: id, contact: { id, phone } }));
+    return ok({ items, pagination: { total: items.length, page: 1, page_size: 50, total_pages: 1, has_next: false, has_prev: false } });
   }
   const conv = /^\/conversations\/([^/]+)$/.exec(call.path);
   if (call.method === "GET" && conv) {

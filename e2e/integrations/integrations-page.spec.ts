@@ -594,6 +594,15 @@ test.describe("who can see it", () => {
     await expect(tile(page, "connected")).toHaveText("—");
     await expect(page.getByTestId("integrations-detail")).toHaveCount(0);
   });
+
+  test("Set up messaging says why it cannot, when the server has no platform token", async ({ page }) => {
+    // The test server is never given SENDSEVEN_PLATFORM_TOKEN (helpers/safety-guard.ts), so nothing can be created.
+    const agency = await seedMessagesAgency({ connect: false });
+    await openHero(page, agency.adminEmail);
+    await page.getByTestId("button-setup-messaging").click();
+    await expect(page.getByTestId("text-setup-messaging-error")).toHaveText("Messaging isn't switched on for Travana yet. Please contact support.");
+    await expect(page.getByTestId("button-setup-messaging")).toBeEnabled();
+  });
 });
 
 /** Like openPage, but for an agency that has no channels to show. */

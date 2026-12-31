@@ -35,12 +35,30 @@ const openState = (over: Partial<QuoteAccessRow> = {}): QuoteAccessRow => ({
   dateExpiry: null,
   agencyName: "Tinas Travel",
   agencyLogoUrl: "https://cdn.example.com/logo.png",
+  agencyBrandColor: "#1A5FB4",
   agencySettings: {
     profile: { phone: "0191 594 7999", email: "hello@agency.example", addressLine1: "1 High Street", town: "Newcastle", postcode: "NE1 1AA" },
     branding: { iconUrl: "/uploads/icon.png" },
   },
   ...over,
 });
+
+const EMPTY_EXTRAS = {
+  logoDarkUrl: null,
+  theme: null,
+  whatsappNumber: null,
+  whatsappDigits: null,
+  social: { facebook: null, instagram: null, tiktok: null, youtube: null, linkedin: null, reviews: null },
+  legal: { termsUrl: null, privacyUrl: null, bookingConditionsUrl: null },
+  quoteFooter: null,
+  atol: null,
+  abta: null,
+  iata: null,
+  registeredName: null,
+  companyNumber: null,
+  emergencyPhone: null,
+  complaintsEmail: null,
+};
 
 /** The agency block the default state produces. */
 const AGENCY = {
@@ -50,8 +68,9 @@ const AGENCY = {
   iconUrl: "/uploads/icon.png",
   email: "hello@agency.example",
   address: "1 High Street, Newcastle, NE1 1AA",
+  ...EMPTY_EXTRAS,
 };
-const NO_AGENCY = { name: null, phone: null, logoUrl: null, iconUrl: null, email: null, address: null };
+const NO_AGENCY = { name: null, phone: null, logoUrl: null, iconUrl: null, email: null, address: null, ...EMPTY_EXTRAS };
 
 /** A record as the repository returns it: full of the things the public payload must never carry. */
 function dirtyRecord(over: Record<string, unknown> = {}) {
@@ -207,9 +226,9 @@ describe("quotePublicService.getPublicQuote: state matrix", () => {
     expect(blockFor(openState())).toBeNull();
   });
 
-  it("the agency block has exactly six keys and only safe URLs", () => {
+  it("the agency block has exactly the allowed keys and only safe URLs", () => {
     const block = blockFor(openState({ visible: false }));
-    expect(Object.keys(block!.agency).sort()).toEqual(["address", "email", "iconUrl", "logoUrl", "name", "phone"]);
+    expect(Object.keys(block!.agency).sort()).toEqual(Object.keys(NO_AGENCY).sort());
     for (const unsafe of ["javascript:alert(1)", "data:image/png;base64,AAAA", "//evil.example/x.png", "ftp://x/y.png"]) {
       const { agency } = blockFor(openState({ visible: false, agencyLogoUrl: unsafe, agencySettings: { branding: { iconUrl: unsafe } } }))!;
       expect(agency.logoUrl, unsafe).toBeNull();
@@ -220,9 +239,39 @@ describe("quotePublicService.getPublicQuote: state matrix", () => {
     expect(agency.iconUrl).toBe("http://cdn.example.com/i.png");
   });
 
-  it("never carries settings the page does not show (plan, ATOL, ABTA, colour, billing)", () => {
-    const { agency } = blockFor(openState({ visible: false, agencySettings: { profile: { phone: "1", atol: "ATOL 1", abta: "ABTA 2" }, plan: "pro", billing: { x: 1 } } }))!;
-    expect(JSON.stringify(agency)).not.toMatch(/ATOL|ABTA|pro|billing/);
+  it("never carries settings the page does not show (plan, billing), nor the colour while the theme is off", () => {
+    const { agency } = blockFor(openState({ visible: false, agencySettings: { profile: { phone: "1", vatNumber: "GB9" }, plan: "pro", billing: { x: 1 } } }))!;
+    expect(JSON.stringify(agency)).not.toMatch(/GB9|"pro"|billing|1a5fb4/i);
+  });
+
+  const branded = {
+    profile: { atol: "ATOL 1", abta: "ABTA 2", iata: "IATA 3", emergencyPhone: "07700 900999", complaintsEmail: "c@agency.example", whatsappNumber: "07700 900123" },
+    branding: { hubThemeEnabled: true, buttonColor: "#AA5500", headingFont: "poppins" },
+    social: { facebook: "https://facebook.com/tinas" },
+    legal: { quoteFooter: "Prices subject to availability" },
+  };
+
+  it("an open quote carries the theme, contact details, licences, emergency number and complaints email", async () => {
+    vi.mocked(quotePublicRepository.findAccessState).mockResolvedValue(openState({ agencySettings: branded }));
+    const { agency } = await quotePublicService.getPublicQuote(TOKEN);
+    expect(agency).toMatchObject({
+      theme: { main: "#1a5fb4", button: "#aa5500", text: null, headingFont: "poppins" },
+      atol: "ATOL 1",
+      abta: "ABTA 2",
+      iata: "IATA 3",
+      whatsappDigits: "447700900123",
+      quoteFooter: "Prices subject to availability",
+      emergencyPhone: "07700 900999",
+      complaintsEmail: "c@agency.example",
+    });
+    expect(agency.social.facebook).toBe("https://facebook.com/tinas");
+  });
+
+  it("a blocked link keeps the theme but not the emergency number or complaints email", () => {
+    const { agency } = blockFor(openState({ visible: false, agencySettings: branded }))!;
+    expect(agency.theme?.main).toBe("#1a5fb4");
+    expect(agency.emergencyPhone).toBeNull();
+    expect(agency.complaintsEmail).toBeNull();
   });
 });
 

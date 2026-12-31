@@ -1,7 +1,6 @@
 import { z } from "zod";
 import { COMMUNITY_POST_STATUSES } from "@shared/schema";
 import { COMMUNITY_REGION_KEYS } from "@shared/community/community-region";
-import { splitListParam, unescapeListValue } from "@shared/community/community-list-param";
 import {
   COMMUNITY_PRICE_KEYS,
   COMMUNITY_SORT_KEYS,
@@ -9,6 +8,7 @@ import {
   COMMUNITY_WHO_FOR,
   type CommunityPriceKey,
 } from "@shared/community/community-feed.contract";
+import { listOf } from "../../utils/list-param";
 import {
   COMMUNITY_ADDED_FILTERS,
   COMMUNITY_DEFAULT_PAGE_SIZE,
@@ -21,28 +21,6 @@ import {
 const pageField = z.coerce.number().int().min(1).max(100_000).optional();
 const pageSizeField = z.coerce.number().int().min(1).max(COMMUNITY_MAX_PAGE_SIZE).optional();
 const searchField = z.string().trim().max(100).optional();
-
-const MAX_LIST_VALUES = 50;
-
-/**
- * A list parameter: "a,b" (comma separated; a literal comma in a value is "\," and a backslash "\\", see
- * shared/community/community-list-param.ts) or a repeated key (?dests=a&dests=b, each one value). Values are trimmed, blanks
- * dropped, repeats removed; each at most 100 characters, at most 50 values.
- */
-function listOf<T extends string = string>(allowed?: readonly T[]) {
-  return z
-    .union([z.string(), z.array(z.string())])
-    .optional()
-    .transform((raw) => {
-      if (raw === undefined) return [] as string[];
-      // "a,b\,c" is two values (a comma inside a value is escaped as "\,", a backslash as "\\"); a repeated key is one value each.
-      const parts = Array.isArray(raw) ? raw.map(unescapeListValue) : splitListParam(raw);
-      return Array.from(new Set(parts.map((p) => p.trim()).filter(Boolean)));
-    })
-    .refine((values) => values.length <= MAX_LIST_VALUES && values.every((v) => v.length <= 100), "Too many or too long filter values")
-    .refine((values) => !allowed || values.every((v) => (allowed as readonly string[]).includes(v)), "Unknown filter value")
-    .transform((values) => values as T[]);
-}
 
 /** The feed query shared by GET /community-posts and GET /deal-finder/posts (the same params, defaults and limits). */
 export const communityFeedQueryShape = {

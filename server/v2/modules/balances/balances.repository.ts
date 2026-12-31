@@ -17,6 +17,7 @@ import {
 } from "@shared/schema";
 import { BALANCE_LIMITS, type BalanceFilter } from "@shared/balances/balances.contract";
 import { liveBookingCond } from "../../utils/live-booking";
+import { NO_FLATTEN_LIMIT } from "../../utils/money-once";
 import { bookingDealScopeConds } from "../agent-profile/agent-profile.sql";
 import { clientNameExpr, destinationExpr, searchCond } from "../departures/departures.sql";
 import { penceToDecimal, toPence } from "./balances.math";
@@ -165,9 +166,13 @@ function upcomingConds(access: BalanceAccess, todayYmd: string): SQL[] {
 
 type Core = ReturnType<typeof derived>;
 
-/** The derived table of the scope; outer conditions and aggregates read its columns. */
+/**
+ * The derived table of the scope; outer conditions and aggregates read its columns, each computed once per booking.
+ * NO_FLATTEN_LIMIT: without it every outer aggregate gets its own copy of the money subqueries, and with JIT on the
+ * summary then takes most of a minute to compile.
+ */
 function derived(todayYmd: string, conds: SQL[]) {
-  return coreQuery(todayYmd, conds).as("core");
+  return coreQuery(todayYmd, conds).limit(NO_FLATTEN_LIMIT).as("core");
 }
 
 function rules(core: Core) {
@@ -179,7 +184,9 @@ function rules(core: Core) {
   const week = sql<boolean>`(${owing} AND ${core.daysToDue} BETWEEN 0 AND ${sql.raw(String(BALANCE_LIMITS.weekDays))})`;
   const month = sql<boolean>`(${owing} AND ${core.daysToDue} BETWEEN ${sql.raw(String(BALANCE_LIMITS.weekDays + 1))} AND ${sql.raw(String(BALANCE_LIMITS.monthDays))})`;
   const later = sql<boolean>`(${owing} AND ${core.daysToDue} > ${sql.raw(String(BALANCE_LIMITS.monthDays))})`;
-  return { paidInFull, owing, noTotal, stillToPay, overdue, week, month, later };
+  // "Balances due": overdue or due within a month (no lower limit).
+  const due = sql<boolean>`(${owing} AND ${core.daysToDue} <= ${sql.raw(String(BALANCE_LIMITS.monthDays))})`;
+  return { paidInFull, owing, noTotal, stillToPay, due, overdue, week, month, later };
 }
 
 function filterCond(core: Core, filter: BalanceFilter): SQL | undefined {
@@ -187,12 +194,20 @@ function filterCond(core: Core, filter: BalanceFilter): SQL | undefined {
   switch (filter) {
     // "All" = everything that still needs attention: owing, plus bookings with no price ("No price set"). Paid ones sit under "Paid".
     case "all": return sql`(${r.owing} OR ${r.noTotal})`;
+    case "due": return r.due;
     case "paid": return r.paidInFull;
     case "overdue": return r.overdue;
     case "week": return r.week;
     case "month": return r.month;
-    case "later": return r.later;
   }
+}
+
+/** The effective due date inside the picked range (inclusive, either end open). */
+function dueRangeConds(core: Core, input: Pick<ListQueryInput, "dueFrom" | "dueTo">): SQL[] {
+  const conds: SQL[] = [];
+  if (input.dueFrom) conds.push(sql`${core.effectiveDue}::date >= ${input.dueFrom}::date`);
+  if (input.dueTo) conds.push(sql`${core.effectiveDue}::date <= ${input.dueTo}::date`);
+  return conds;
 }
 
 const num = (v: string | number | null | undefined): number => Number(v ?? 0);
@@ -203,7 +218,7 @@ export const balancesRepository = {
     return withDbTransaction(fn);
   },
 
-  /** One page of the list: filtered in SQL (scope, agent, search, then the status filter), owing first by due date. */
+  /** One page of the list: filtered in SQL (scope, agent, search, then the status filter and due dates), owing first by due date. */
   async listPage(access: BalanceAccess, todayYmd: string, input: ListQueryInput): Promise<CorePage> {
     const conds = upcomingConds(access, todayYmd);
     if (input.agentId) conds.push(eq(transaction.user_id, input.agentId));
@@ -211,7 +226,7 @@ export const balancesRepository = {
     if (search) conds.push(search);
     const core = derived(todayYmd, conds);
     const r = rules(core);
-    const where = filterCond(core, input.filter);
+    const where = and(filterCond(core, input.filter), ...dueRangeConds(core, input));
     const order = [
       sql`(CASE WHEN ${r.owing} THEN 0 WHEN ${r.noTotal} THEN 1 ELSE 2 END) ASC`,
       sql`(CASE WHEN ${r.owing} THEN ${core.effectiveDue} END) ASC NULLS LAST`,

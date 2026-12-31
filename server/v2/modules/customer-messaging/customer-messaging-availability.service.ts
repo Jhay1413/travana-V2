@@ -3,10 +3,10 @@ import { AppError } from "../../utils/error-handler";
 import { holdsHomeworkerRole, type Scope } from "../../utils/scope";
 import { isSendSevenConfigured } from "../../utils/sendseven";
 import { channelsService } from "../channels/channels.service";
-import { contactLinkRepository } from "../contact-link/contact-link.repository";
 import { neonClientService } from "../neon-client/neon-client.service";
 import { isSmsConfigured, normalisePhone } from "../sms/sms.service";
 import { pickWhatsappChannel } from "../whatsapp-templates/whatsapp-delivery.service";
+import { resolveWhatsappRecipient } from "../whatsapp-templates/whatsapp-recipient.service";
 import { whatsappSettingsService } from "../whatsapp-templates/whatsapp-settings.service";
 import { customerMessagingService, SettingsUnavailableError } from "./customer-messaging.service";
 import { DEFAULT_AUTO_CHANNEL, type AutoChannel } from "./customer-messaging.types";
@@ -52,8 +52,8 @@ async function whatsappAvailability(client: NeonClient, purpose: StaffPurpose, s
   // The sign-in link needs the sign-in template, or a chat the customer already has with the agency; without either it opens on the device.
   if (!settings.templateName) {
     try {
-      const link = await contactLinkRepository.findByClient(scope.orgId, client.id);
-      if (!link?.sendsevenContactId) return onDevice;
+      const recipient = await resolveWhatsappRecipient({ orgId: scope.orgId, clientId: client.id, profilePhone: client.phoneNumber });
+      if (!recipient.contactId) return onDevice;
     } catch (err) {
       console.warn(`[customer-messaging] availability could not read the chat link for client ${client.id}:`, err);
       return onDevice;

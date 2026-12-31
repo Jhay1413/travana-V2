@@ -1,9 +1,16 @@
 import { usageRepository } from "./usage.repository";
+import { usageEventRepository } from "./usage-event.repository";
+import { channelsService } from "../channels/channels.service";
+import { planRepository } from "../plan/plan.repository";
+import { effectiveWhatsappAllowance, usageAllowanceService } from "./usage-allowance.service";
+import type { UsageMetric } from "@shared/usage/usage.contract";
 import { startOfMonthUtc } from "../platform-admin/platform-admin-credits.repository";
 import type { ModelPricing, InsertModelPricing, OrgUsageLimits, InsertOrgUsageLimits } from "@shared/schema";
 import type {
   RecordAiUsageInput,
   RecordSendsevenSendInput,
+  RecordUsageInput,
+  SendsevenSendDetail,
   UsageCheckResult,
   OrgUsageSummary,
   OrgUsageHistory,
@@ -13,6 +20,9 @@ import type {
 } from "./usage.types";
 
 const MTOK = 1_000_000;
+// The plan planService.getOrgPlan falls back to, and the warning level of an agency with no usage limits row.
+const FALLBACK_PLAN_CODE = "starter";
+const DEFAULT_WARN_THRESHOLD_PCT = 80;
 
 /**
  * Pure cost calculation: (prompt - cached) * input rate + cached * cached
@@ -94,10 +104,59 @@ export async function recordAiUsage(input: RecordAiUsageInput): Promise<void> {
 }
 
 /**
+ * Record one usage event for the Monthly usage page. FAIL-OPEN: never throws, so metering can never break
+ * the action that was counted. Does nothing without an org or with a count below 1.
+ */
+export async function recordUsage(input: RecordUsageInput): Promise<void> {
+  const count = input.count ?? 1;
+  if (!input.orgId || count < 1) return;
+  try {
+    await usageEventRepository.insert({
+      orgId: input.orgId,
+      branchId: input.branchId ?? null,
+      userId: input.userId ?? null,
+      metric: input.metric,
+      type: input.type,
+      channel: input.channel ?? null,
+      source: input.source,
+      count,
+      dedupeKey: input.dedupeKey ?? null,
+    });
+  } catch (err) {
+    // The driver's error can echo the row's values, so only its code is logged.
+    console.error("[usage] recordUsage failed (fail-open):", input.metric, (err as { code?: string })?.code ?? "unknown error");
+  }
+}
+
+/** Removes events that should no longer count (e.g. a social post deleted before it went out). FAIL-OPEN. */
+export async function removeUsageByDedupeKeys(orgId: string, metric: UsageMetric, keys: string[]): Promise<void> {
+  try {
+    await usageEventRepository.deleteByDedupeKeys(orgId, metric, keys);
+  } catch (err) {
+    console.error("[usage] removeUsageByDedupeKeys failed (fail-open):", metric, (err as { code?: string })?.code ?? "unknown error");
+  }
+}
+
+/** The send's channel type when it can be determined, else null. */
+async function sendChannelType(orgId: string, detail: SendsevenSendDetail): Promise<string | null> {
+  const given = detail.channelType?.trim().toLowerCase();
+  if (given) return given;
+  if (!detail.channelId) return null;
+  try {
+    return await channelsService.getChannelTypeCached(orgId, detail.channelId);
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Record one outbound SendSeven customer-facing message. FAIL-OPEN — never
  * block a send on a metering DB blip. Phase 1 has no cap enforcement here.
+ *
+ * The monthly counter counts every channel. The WhatsApp usage event is only written for a WhatsApp send, or
+ * one whose channel type cannot be determined.
  */
-export async function recordSendsevenSend(input: RecordSendsevenSendInput): Promise<void> {
+export async function recordSendsevenSend(input: RecordSendsevenSendInput, detail: SendsevenSendDetail = {}): Promise<void> {
   try {
     await usageRepository.consumeSendsevenMessage(input.orgId, startOfMonthUtc(), {
       isAi: input.source === "ai",
@@ -105,6 +164,20 @@ export async function recordSendsevenSend(input: RecordSendsevenSendInput): Prom
   } catch (err) {
     console.error("[usage] recordSendsevenSend failed (fail-open; send already completed):", err);
   }
+
+  if (detail.failed) return;
+  const channelType = await sendChannelType(input.orgId, detail);
+  if (channelType !== null && channelType !== "whatsapp") return;
+  await recordUsage({
+    orgId: input.orgId,
+    metric: "whatsapp",
+    type: detail.type ?? "inbox_reply",
+    source: input.source,
+    userId: detail.userId,
+    branchId: detail.branchId,
+    channel: channelType,
+    dedupeKey: detail.dedupeKey,
+  });
 }
 
 /**
@@ -128,15 +201,17 @@ export async function checkAiAllowed(orgId: string): Promise<UsageCheckResult> {
 
 export async function checkSendsevenAllowed(orgId: string): Promise<UsageCheckResult> {
   const limits = await usageRepository.getLimits(orgId);
-  if (!limits || !limits.sendsevenLimitsEnabled) {
-    return { allowed: true, remaining: null, warnThresholdCrossed: false };
-  }
+  const unlimited = { allowed: true, remaining: null, warnThresholdCrossed: false };
+  if (limits && !limits.sendsevenLimitsEnabled) return unlimited;
+
+  const { allowance } = await usageAllowanceService.getWhatsappAllowance(orgId, limits?.monthlySendsevenMsgLimit ?? null, limits?.whatsappUnlimited ?? false);
+  if (allowance === null) return unlimited;
 
   const monthly = await usageRepository.getSendsevenMonthly(orgId, startOfMonthUtc());
   const used = monthly?.sentCount ?? 0;
-  const enforce = limits.enforcementMode === "enforce";
+  const enforce = limits?.enforcementMode === "enforce";
 
-  return evaluateLimit(used, limits.monthlySendsevenMsgLimit, limits.warnThresholdPct, enforce);
+  return evaluateLimit(used, allowance, limits?.warnThresholdPct ?? DEFAULT_WARN_THRESHOLD_PCT, enforce);
 }
 
 export async function getOrgUsageSummary(orgId: string): Promise<OrgUsageSummary> {
@@ -149,6 +224,7 @@ export async function getOrgUsageSummary(orgId: string): Promise<OrgUsageSummary
     checkAiAllowed(orgId),
     checkSendsevenAllowed(orgId),
   ]);
+  const whatsappAllowance = await usageAllowanceService.getWhatsappAllowance(orgId, limits?.monthlySendsevenMsgLimit ?? null, limits?.whatsappUnlimited ?? false);
 
   const ai: AiUsagePeriodSummary = {
     periodStart,
@@ -169,6 +245,7 @@ export async function getOrgUsageSummary(orgId: string): Promise<OrgUsageSummary
     orgId,
     ai,
     sendseven,
+    whatsappAllowance,
     limits: limits
       ? {
           planTier: limits.planTier,
@@ -227,8 +304,15 @@ export async function upsertLimits(
  * multiple months per org.
  */
 export async function getUsageOverview(periodFrom: string): Promise<OrgUsageOverviewRow[]> {
-  const rows = await usageRepository.getUsageOverview(periodFrom);
-  return [...rows].sort((a, b) => b.costMicros - a.costMicros);
+  const [rows, plans] = await Promise.all([usageRepository.getUsageOverview(periodFrom), planRepository.findAll()]);
+  const byCode = new Map(plans.map((p) => [p.code, p]));
+  return rows
+    .map(({ orgPlan, ...row }) => {
+      // Same fallback as planService.getOrgPlan, resolved here so the list costs one plans query.
+      const plan = (orgPlan ? byCode.get(orgPlan) : undefined) ?? byCode.get(FALLBACK_PLAN_CODE);
+      return { ...row, whatsappAllowance: effectiveWhatsappAllowance(row.monthlySendsevenMsgLimit, plan?.allowances ?? {}, row.whatsappUnlimited ?? false).allowance };
+    })
+    .sort((a, b) => b.costMicros - a.costMicros);
 }
 
 /** One row per model: the latest active pricing (platform-admin only). */
@@ -248,6 +332,8 @@ export const usageService = {
   computeCostMicros,
   recordAiUsage,
   recordSendsevenSend,
+  recordUsage,
+  removeUsageByDedupeKeys,
   checkAiAllowed,
   checkSendsevenAllowed,
   getOrgUsageSummary,

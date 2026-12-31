@@ -137,6 +137,7 @@ test.describe("switching on", () => {
     await page.getByTestId(`auto-template-chip-${template.name}::${template.language}`).getByRole("button").click();
     await page.getByTestId("button-save-auto").click();
     await expect(page.getByTestId("auto-saved")).toBeVisible();
+    await page.getByTestId("button-auto-close").click();
     await expect(page.getByTestId("auto-template-booking_confirmation")).toHaveText(template.name);
     await expect(toggle(page, "booking_confirmation")).not.toHaveAttribute("aria-disabled", "true");
 
@@ -246,11 +247,13 @@ test.describe("quiet hours, days and coming up", () => {
       await page.getByTestId(`button-edit-${key}`).click();
       await expect(page.getByTestId("auto-editor")).toHaveAttribute("data-key", key);
       await expect(page.getByTestId("input-auto-days"), key).toHaveCount(0);
+      await page.getByTestId("button-auto-close").click();
     }
     for (const key of ["departure_reminder", "quote_follow_up", "welcome_home"]) {
       await page.getByTestId(`button-edit-${key}`).click();
       await expect(page.getByTestId("auto-editor")).toHaveAttribute("data-key", key);
       await expect(page.getByTestId("input-auto-days"), key).toBeVisible();
+      await page.getByTestId("button-auto-close").click();
     }
     // Days are checked in each message's own range.
     await page.getByTestId("button-edit-quote_follow_up").click();
@@ -292,6 +295,7 @@ test.describe("quiet hours, days and coming up", () => {
     await expect(page.getByTestId("auto-upcoming-rows")).toContainText("Dora");
     await expect(page.getByTestId("auto-upcoming-rows")).not.toContainText("Faye");
     await expect(page.getByTestId("auto-upcoming-row-0")).toContainText(/\d/);
+    await page.getByTestId("button-auto-close").click();
     // An event message has no schedule to show.
     await page.getByTestId("button-edit-booking_confirmation").click();
     await expect(page.getByTestId("auto-upcoming-event")).toBeVisible();

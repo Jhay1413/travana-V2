@@ -24,12 +24,12 @@ describe("public image key allow-list", () => {
     expect([...DEAL_IMAGE_KEY_PREFIXES]).toEqual(["quote-images/", "booking-images/", "hub-images/", "social-upscale/", "image-upscale/"]);
     expect([...PUBLIC_IMAGE_KEY_PREFIXES]).toEqual([
       "quote-images/", "booking-images/", "hub-images/", "social-upscale/", "image-upscale/", "social-media/", "community-posts/",
-      "tour-operator-logos/", "training-assets/", "training-thumbnails/", "training-videos/",
+      "tour-operator-logos/", "training-assets/", "training-thumbnails/", "training-videos/", "org-branding/",
     ]);
   });
 
   it("accepts keys under those prefixes, including the upscaler's source copies", () => {
-    for (const key of ["quote-images/1-a.jpg", "booking-images/1-a.png", "hub-images/x.webp", "social-upscale/r.png", "social-upscale/source/s.jpg", "image-upscale/r.png", "image-upscale/source/s.jpg", "tour-operator-logos/1-a.png", "training-assets/1-a.jpg", "training-thumbnails/1-a.jpg", "training-videos/1-a.mp4"]) {
+    for (const key of ["quote-images/1-a.jpg", "booking-images/1-a.png", "hub-images/x.webp", "social-upscale/r.png", "social-upscale/source/s.jpg", "image-upscale/r.png", "image-upscale/source/s.jpg", "tour-operator-logos/1-a.png", "training-assets/1-a.jpg", "training-thumbnails/1-a.jpg", "training-videos/1-a.mp4", "org-branding/o1/logo/1-a.png"]) {
       expect(isPublicImageKey(key), key).toBe(true);
     }
   });

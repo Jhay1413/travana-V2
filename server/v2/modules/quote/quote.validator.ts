@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { ALLOWED_IMAGE_MIME_TYPES } from "../../utils/image-storage";
-import { ENGAGEMENT_PERIODS, SOCIAL_STATUSES } from "./quote.types";
+import { ENGAGEMENT_PERIODS, SOCIAL_STATUSES, type FreeQuoteBoardFilters } from "./quote.types";
+import { COMMUNITY_REGION_KEYS, type CommunityRegion } from "@shared/community/community-region";
+import { listOf } from "../../utils/list-param";
 
 export const addImagesValidator = z.object({
   body: z.object({
@@ -44,12 +46,27 @@ export const presignQuoteImagesValidator = z.object({
 
 export type PresignQuoteImagesBody = z.infer<typeof presignQuoteImagesValidator>["body"];
 
-// GET /free — only socialStatus is validated here; every other existing param
-// keeps flowing through untouched.
+/** The Social posts board filters (see shared/social/social-board.contract.ts). */
+const freeQuoteBoardShape = {
+  types: listOf<CommunityRegion>([...COMMUNITY_REGION_KEYS, "other"]),
+  dests: listOf(),
+  featured: z.enum(["true", "false"]).optional(),
+};
+const freeQuoteBoardQuery = z.object(freeQuoteBoardShape);
+
+/** Query -> typed board filters. Assumes the validator already passed. */
+export function parseFreeQuoteBoardFilters(query: unknown): FreeQuoteBoardFilters {
+  const q = freeQuoteBoardQuery.parse(query);
+  return { types: q.types, dests: q.dests, featured: q.featured === "true" };
+}
+
+// GET /free and /free/board-facets — only socialStatus and the board filters are
+// validated here; every other existing param keeps flowing through untouched.
 export const freeQuotesQueryValidator = z.object({
   query: z
     .object({
       socialStatus: z.enum(SOCIAL_STATUSES).optional(),
+      ...freeQuoteBoardShape,
     })
     .passthrough(),
 });

@@ -10,6 +10,8 @@ export const whereCalls: unknown[] = [];
 export const orderByCalls: unknown[][] = [];
 export const havingCalls: unknown[] = [];
 export const valuesCalls: unknown[] = [];
+/** The field objects handed to select(), so a test can render a selected expression (e.g. a FILTER count). */
+export const selectCalls: unknown[] = [];
 let rows: unknown[] = [];
 
 export function setRows(next: unknown[]): void {
@@ -21,6 +23,7 @@ export function resetCapture(): void {
   orderByCalls.length = 0;
   havingCalls.length = 0;
   valuesCalls.length = 0;
+  selectCalls.length = 0;
   rows = [];
 }
 
@@ -64,7 +67,15 @@ function makeChain(): object {
   return proxy;
 }
 
-export const captureDb: object = new Proxy({}, { get: () => () => makeChain() });
+export const captureDb: object = new Proxy(
+  {},
+  {
+    get: (_target, prop) => (fields?: unknown) => {
+      if (prop === "select") selectCalls.push(fields);
+      return makeChain();
+    },
+  },
+);
 
 const dialect = new PgDialect();
 

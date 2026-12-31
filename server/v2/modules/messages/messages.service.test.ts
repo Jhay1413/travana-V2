@@ -12,6 +12,7 @@ vi.mock("../../realtime/realtime.service", () => ({ realtimeService: { publish: 
 vi.mock("../conversations/conversations.service", () => ({
   conversationsService: { autoAssignReplier: vi.fn() },
 }));
+vi.mock("../conversations/conversations.repository", () => ({ conversationsRepository: { getById: vi.fn() } }));
 vi.mock("../sendseven-webhook/sendseven-webhook.service", () => ({
   sendsevenWebhookService: { pauseAiForStaffReply: vi.fn() },
 }));
@@ -22,6 +23,7 @@ import { inboxNoteAuthorRepository } from "./inbox-note-author.repository";
 import { userRepository } from "../user/user.repository";
 import { usageService } from "../usage/usage.service";
 import { conversationsService } from "../conversations/conversations.service";
+import { conversationsRepository } from "../conversations/conversations.repository";
 import { realtimeService } from "../../realtime/realtime.service";
 import { sendsevenWebhookService } from "../sendseven-webhook/sendseven-webhook.service";
 
@@ -33,6 +35,8 @@ beforeEach(() => {
   vi.mocked(messagesRepository.send).mockResolvedValue({ id: "m1", conversation_id: "c1" } as never);
   vi.mocked(messagesRepository.createInternalNote).mockResolvedValue({ id: "n1", conversation_id: "c1" } as never);
   vi.mocked(userRepository.findById).mockResolvedValue(sender as never);
+  vi.mocked(usageService.recordSendsevenSend).mockResolvedValue(undefined);
+  vi.mocked(conversationsRepository.getById).mockResolvedValue({ id: "c1", channel_type: "email" } as never);
 });
 
 describe("messagesService.createInternalNote", () => {
@@ -143,7 +147,10 @@ describe("messagesService.send", () => {
 describe("messagesService.send side effects", () => {
   it("still records usage, auto-assigns, publishes realtime and pauses the AI", async () => {
     await messagesService.send("o1", { conversation_id: "c1", text: "yo" }, "u1");
-    expect(usageService.recordSendsevenSend).toHaveBeenCalledWith({ orgId: "o1", source: "manual" });
+    await vi.waitFor(() => expect(usageService.recordSendsevenSend).toHaveBeenCalledWith(
+      { orgId: "o1", source: "manual" },
+      expect.objectContaining({ type: "inbox_reply", userId: "u1" }),
+    ));
     expect(conversationsService.autoAssignReplier).toHaveBeenCalledWith("o1", "c1", "u1");
     expect(realtimeService.publish).toHaveBeenCalledWith("o1", { type: "message.sent", conversationId: "c1" });
     expect(sendsevenWebhookService.pauseAiForStaffReply).toHaveBeenCalledWith("o1", "c1");
@@ -155,10 +162,51 @@ describe("messagesService.send side effects", () => {
   });
 });
 
+describe("usage detail of a staff send", () => {
+  const detail = () => vi.mocked(usageService.recordSendsevenSend).mock.calls[0]?.[1];
+
+  it("passes the body's channel, the caller's type and branch, and records once", async () => {
+    await messagesService.send("o1", { conversation_id: "c1", channel_id: "ch1", text: "yo" }, "u1", { type: "quote_link", branchId: "b1" });
+    expect(usageService.recordSendsevenSend).toHaveBeenCalledTimes(1);
+    expect(detail()).toMatchObject({ type: "quote_link", userId: "u1", branchId: "b1", channelId: "ch1" });
+    expect(conversationsRepository.getById).not.toHaveBeenCalled();
+  });
+
+  it("uses the channel SendSeven answers with when the body names none", async () => {
+    vi.mocked(messagesRepository.send).mockResolvedValue({ id: "m1", conversation_id: "c1", channel_id: "ch9" } as never);
+    await messagesService.send("o1", { conversation_id: "c1", text: "yo" }, "u1");
+    expect(detail()).toMatchObject({ type: "inbox_reply", channelId: "ch9" });
+    expect(conversationsRepository.getById).not.toHaveBeenCalled();
+  });
+
+  it("reads the conversation's channel type when no channel is named anywhere", async () => {
+    await messagesService.send("o1", { conversation_id: "c1", text: "yo" }, "u1");
+    await vi.waitFor(() => expect(detail()).toMatchObject({ channelType: "email" }));
+  });
+
+  it("still records when that lookup fails", async () => {
+    vi.mocked(conversationsRepository.getById).mockRejectedValue(new Error("down"));
+    await messagesService.send("o1", { conversation_id: "c1", text: "yo" }, "u1");
+    await vi.waitFor(() => expect(usageService.recordSendsevenSend).toHaveBeenCalledTimes(1));
+  });
+
+  it("a usage failure or a usage call that never finishes does not fail the send", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    vi.mocked(usageService.recordSendsevenSend).mockRejectedValue(new Error("db"));
+    await expect(messagesService.send("o1", { conversation_id: "c1", channel_id: "ch1", text: "yo" }, "u1")).resolves.toMatchObject({ id: "m1" });
+    vi.mocked(usageService.recordSendsevenSend).mockReturnValue(new Promise<void>(() => undefined));
+    await expect(messagesService.send("o1", { conversation_id: "c1", channel_id: "ch1", text: "yo" }, "u1")).resolves.toMatchObject({ id: "m1" });
+    warn.mockRestore();
+  });
+});
+
 describe("messagesService.afterStaffSend", () => {
   it("runs the four side effects for a template send", async () => {
     await messagesService.afterStaffSend("o1", "c9", "u1");
-    expect(usageService.recordSendsevenSend).toHaveBeenCalledWith({ orgId: "o1", source: "manual" });
+    await vi.waitFor(() => expect(usageService.recordSendsevenSend).toHaveBeenCalledWith(
+      { orgId: "o1", source: "manual" },
+      expect.objectContaining({ type: "inbox_reply", userId: "u1" }),
+    ));
     expect(conversationsService.autoAssignReplier).toHaveBeenCalledWith("o1", "c9", "u1");
     expect(realtimeService.publish).toHaveBeenCalledWith("o1", { type: "message.sent", conversationId: "c9" });
     expect(sendsevenWebhookService.pauseAiForStaffReply).toHaveBeenCalledWith("o1", "c9");
@@ -180,5 +228,27 @@ describe("messagesService.afterStaffSend", () => {
     vi.mocked(sendsevenWebhookService.pauseAiForStaffReply).mockRejectedValue(new Error("db"));
     await expect(messagesService.afterStaffSend("o1", "c9", "u1")).resolves.toBeUndefined();
     warn.mockRestore();
+  });
+});
+
+describe("a send SendSeven reports as failed", () => {
+  it("is flagged so no usage event is written", async () => {
+    vi.mocked(messagesRepository.send).mockResolvedValue({ id: "m1", conversation_id: "c1", status: "failed" } as never);
+    await messagesService.send("o1", { conversation_id: "c1", channel_id: "ch1", text: "yo" }, "u1");
+    expect(vi.mocked(usageService.recordSendsevenSend).mock.calls[0]?.[1]).toMatchObject({ failed: true });
+  });
+
+  it("is not flagged for a sent message", async () => {
+    vi.mocked(messagesRepository.send).mockResolvedValue({ id: "m1", conversation_id: "c1", status: "sent" } as never);
+    await messagesService.send("o1", { conversation_id: "c1", channel_id: "ch1", text: "yo" }, "u1");
+    expect(vi.mocked(usageService.recordSendsevenSend).mock.calls[0]?.[1]).toMatchObject({ failed: false });
+  });
+});
+
+describe("a send that comes back with an error message", () => {
+  it("is flagged as failed", async () => {
+    vi.mocked(messagesRepository.send).mockResolvedValue({ id: "m1", conversation_id: "c1", status: "pending", error_message: "window closed" } as never);
+    await messagesService.send("o1", { conversation_id: "c1", channel_id: "ch1", text: "yo" }, "u1");
+    expect(vi.mocked(usageService.recordSendsevenSend).mock.calls[0]?.[1]).toMatchObject({ failed: true });
   });
 });

@@ -92,6 +92,7 @@ export const shopSchema = z.object({
     .string()
     .trim()
     .refine((v) => v === "" || z.string().email().safeParse(v).success, "Enter a valid email address."),
+  managerAlsoSells: z.boolean().optional(),
 });
 export type Shop = z.output<typeof shopSchema>;
 
@@ -123,6 +124,7 @@ export const agentSchema = z.object({
     .string()
     .optional()
     .refine((v) => v !== HOMEWORKER_SHOP, SINGLE_HOMEWORKER_HINT),
+  alsoSells: z.boolean().optional(),
 });
 export type Agent = z.output<typeof agentSchema>;
 

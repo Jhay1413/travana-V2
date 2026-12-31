@@ -129,7 +129,9 @@ export interface GridRow {
   bookings: MetricSeries;
   bonus: GridBonus | null;
   /** Shop rows: the people the shop target is shared between (name order). */
-  sellers?: Array<{ userId: string; name: string }>;
+  sellers?: Array<{ userId: string; name: string; pending?: boolean }>;
+  /** Agent and homeworker rows: invited, hasn't accepted yet. */
+  pending?: boolean;
   /** Shop rows, profit only: twelve whole pounds, January first; null when every month is 0. Absent on other rows. */
   breakEven?: number[] | null;
 }

@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 const gate = vi.hoisted(() => ({ ruleVerdict: vi.fn() }));
+vi.mock("../whatsapp-templates/whatsapp-recipient.service", () => ({ relinkAfterPhoneSend: vi.fn() }));
 vi.mock("../auto-messages/auto-messages-gate.service", () => ({ autoMessagesGate: gate }));
 vi.mock("./customer-messaging.repository", () => ({
   LogUnavailableError: class extends Error {},
@@ -18,6 +19,7 @@ vi.mock("../utils/sendseven", () => ({ runWithSendSevenConfigAsync: vi.fn() }));
 
 import { isSwitchedOn } from "./customer-messaging-whatsapp.service";
 import { customerMessagingRepository as repo } from "./customer-messaging.repository";
+import { relinkAfterPhoneSend } from "../whatsapp-templates/whatsapp-recipient.service";
 
 const input = (over: Partial<{ triggerDaysBefore: number; bookingId: string }> = {}) => ({
   orgId: "o1",

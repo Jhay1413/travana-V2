@@ -1,3 +1,4 @@
+import { SIGN_UP_BRAND_COLOUR } from "@shared/agency-profile/brand-theme";
 import { planRepository } from "../plan/plan.repository";
 import bcrypt from "bcryptjs";
 import crypto from "crypto";
@@ -124,7 +125,7 @@ export const onboardingService = {
           plan: "starter",
           isActive: true,
           seatLimit,
-          brandColor: "#2563eb",
+          brandColor: SIGN_UP_BRAND_COLOUR,
           logoUrl: null,
           homeworkerCommission: null,
           trialEndsAt: new Date(Date.now() + 14 * 86_400_000),

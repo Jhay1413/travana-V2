@@ -59,3 +59,17 @@ describe("homeworkerCommissionSchema", () => {
     expect(homeworkerCommissionSchema.safeParse({ body: { percent } }).success).toBe(false);
   });
 });
+
+describe("shopsSchema managerAlsoSells", () => {
+  const parse = (over: Record<string, unknown>) => shopsSchema.safeParse({ body: { shops: [{ ...shop, ...over }] } });
+
+  it("defaults to false", () => {
+    const result = parse({});
+    expect(result.success && result.data.body.shops[0]?.managerAlsoSells).toBe(false);
+  });
+
+  it("takes a boolean only", () => {
+    expect(parse({ managerAlsoSells: true }).success).toBe(true);
+    expect(parse({ managerAlsoSells: "true" }).success).toBe(false);
+  });
+});

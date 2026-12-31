@@ -72,17 +72,17 @@ describe("billingSyncService.applySubscriptionState", () => {
     expect(out).toMatchObject({ matchedPlanCode: "growth", planChanged: true });
   });
 
-  it("for a stripe-mode agency sets organisation plan + seats and copies allowances once, when the plan changes", async () => {
+  it("for a stripe-mode agency sets organisation plan + seats and never copies the plan's allowances onto the agency", async () => {
     vi.mocked(billingRepository.getOrCreate).mockResolvedValue(account({ planCode: "starter" }) as never);
     vi.mocked(planRepository.findByStripePriceId).mockResolvedValue({ plan: PLAN, interval: "month" } as never);
 
     await billingSyncService.applySubscriptionState("o1", sub());
 
-    expect(billingRepository.applyOrganizationPlan).toHaveBeenCalledWith("o1", { plan: "growth", seatLimit: 20, monthlySmsCreditLimit: 500 });
-    expect(usageRepository.upsertLimits).toHaveBeenCalledWith("o1", { planTier: "growth", monthlySendsevenMsgLimit: 1000 });
+    expect(billingRepository.applyOrganizationPlan).toHaveBeenCalledWith("o1", { plan: "growth", seatLimit: 20 });
+    expect(usageRepository.upsertLimits).toHaveBeenCalledWith("o1", { planTier: "growth" });
   });
 
-  it("does not re-copy allowances when the plan is unchanged (a Super Admin override stands), but keeps plan and seats", async () => {
+  it("leaves the usage limits alone when the plan is unchanged, but keeps plan and seats", async () => {
     vi.mocked(billingRepository.getOrCreate).mockResolvedValue(account({ planCode: "growth", status: "active" }) as never);
     vi.mocked(billingRepository.findOrganizationPlan).mockResolvedValue({ plan: "growth", seatLimit: 20 });
     vi.mocked(planRepository.findByStripePriceId).mockResolvedValue({ plan: PLAN, interval: "month" } as never);
@@ -94,7 +94,7 @@ describe("billingSyncService.applySubscriptionState", () => {
     expect(usageRepository.upsertLimits).not.toHaveBeenCalled();
   });
 
-  it("only copies the allowances the plan actually sets", async () => {
+  it("applies a plan with no allowances the same way", async () => {
     vi.mocked(billingRepository.getOrCreate).mockResolvedValue(account() as never);
     vi.mocked(planRepository.findByStripePriceId).mockResolvedValue({ plan: { ...PLAN, allowances: {} }, interval: "year" } as never);
 
@@ -220,7 +220,7 @@ describe("billingSyncService.applySubscriptionState", () => {
     expect(vi.mocked(billingRepository.update).mock.calls[0]![1].lockedAt).toBeNull();
   });
 
-  it("manual -> stripe: the first sync copies the allowances even though the account already remembered the plan code", async () => {
+  it("manual -> stripe: the first sync applies the plan even though the account already remembered the plan code", async () => {
     // The account says "growth" (e.g. set while manual), but the organisation row never had the plan applied.
     vi.mocked(billingRepository.getOrCreate).mockResolvedValue(account({ planCode: "growth", status: "none" }) as never);
     vi.mocked(billingRepository.findOrganizationPlan).mockResolvedValue({ plan: "starter", seatLimit: 10 });
@@ -229,8 +229,8 @@ describe("billingSyncService.applySubscriptionState", () => {
     const out = await billingSyncService.applySubscriptionState("o1", sub());
 
     expect(out.planChanged).toBe(true);
-    expect(billingRepository.applyOrganizationPlan).toHaveBeenCalledWith("o1", { plan: "growth", seatLimit: 20, monthlySmsCreditLimit: 500 });
-    expect(usageRepository.upsertLimits).toHaveBeenCalledWith("o1", { planTier: "growth", monthlySendsevenMsgLimit: 1000 });
+    expect(billingRepository.applyOrganizationPlan).toHaveBeenCalledWith("o1", { plan: "growth", seatLimit: 20 });
+    expect(usageRepository.upsertLimits).toHaveBeenCalledWith("o1", { planTier: "growth" });
   });
 
   it("a grandfathered (archived) price still finds its plan through price.metadata.planCode and gets the plan's current values", async () => {

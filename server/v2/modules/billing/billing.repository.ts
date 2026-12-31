@@ -14,8 +14,6 @@ export type BillingAccountPatch = Partial<Omit<OrgBillingAccount, "id" | "orgId"
 export interface OrganizationPlanPatch {
   plan: string;
   seatLimit: number | null;
-  /** Left untouched when undefined. */
-  monthlySmsCreditLimit?: number;
 }
 
 export interface OrganizationPlanState {
@@ -133,7 +131,6 @@ export const billingRepository = {
       .set({
         plan: patch.plan,
         seatLimit: patch.seatLimit,
-        ...(patch.monthlySmsCreditLimit !== undefined ? { monthlySmsCreditLimit: patch.monthlySmsCreditLimit } : {}),
       })
       .where(eq(organization.id, orgId));
   },

@@ -86,6 +86,41 @@ function assertCompatibleRoleSet(roles: string[]): void {
   }
 }
 
+/**
+ * Roles a user holds in this org outside the junction table: `user.orgRole` and the active
+ * membership role. Either can exist with no `user_org_roles` row, so a primary computed from
+ * the junction alone would demote them.
+ */
+async function findRolesOutsideJunction(userId: string, orgId: string): Promise<{ stored: string[]; membership: string[] }> {
+  const [standing, context] = await Promise.all([
+    userOrgRolesRepository.findUserOrgStanding(userId),
+    branchMemberRepository.findActiveContextByUserId(userId),
+  ]);
+  const known = (orgRole: string | null | undefined, roleOrgId: string | null | undefined): string[] =>
+    roleOrgId === orgId && orgRole && ROLE_RANK[orgRole] !== undefined ? [orgRole] : [];
+  return {
+    stored: known(standing?.orgRole, standing?.orgId),
+    membership: known(context?.orgRole, context?.orgId),
+  };
+}
+
+/**
+ * Writes the junction row for the user's main role when it is missing (auth builds the role
+ * set from the junction). No audit row: the person's access does not change.
+ */
+async function ensureMainRoleRow(
+  userId: string,
+  orgId: string,
+  mainRoles: string[],
+  junction: string[],
+  grantedBy: string,
+): Promise<string[]> {
+  const main = primaryRole(mainRoles);
+  if (!main || junction.includes(main)) return junction;
+  await userOrgRolesRepository.addRole({ userId, orgId, role: main, grantedBy });
+  return [...junction, main];
+}
+
 export const userOrgRolesService = {
   /** Read the union of a user's org roles. */
   async listForUser(userId: string, orgId: string): Promise<string[]> {
@@ -95,7 +130,8 @@ export const userOrgRolesService = {
   /**
    * Add a role to a user. Idempotent — adding a role they already have is a
    * no-op (no audit row). Validates compatibility, recomputes user.orgRole to
-   * the new primary, and writes an audit row.
+   * the new primary, and writes an audit row. The current main role is kept, and
+   * given its junction row first if it has none.
    */
   async addRole(
     userId: string,
@@ -111,18 +147,22 @@ export const userOrgRolesService = {
       throw new AppError('A Deal finder cannot be given an agency role', 400);
     }
     const existing = await userOrgRolesRepository.findRolesByUserAndOrg(userId, orgId);
-    if (existing.includes(newRole)) return; // idempotent
+    const outside = await findRolesOutsideJunction(userId, orgId);
+    const mainRoles = [...outside.stored, ...outside.membership];
+    if (existing.includes(newRole)) {
+      await ensureMainRoleRow(userId, orgId, mainRoles, existing, actor.userId);
+      return; // idempotent
+    }
 
     // Homeworkers are created by invite; a role can never be added into homeworker.
     if (newRole === 'homeworker') {
       throw new AppError(HOMEWORKER_INVITE_ONLY_MESSAGE, 400);
     }
 
-    // Check against junction rows PLUS the active membership role: a homeworker may hold
+    // Check against junction rows PLUS the roles held outside them: a homeworker may hold
     // no junction row for it (membership only), which would otherwise bypass exclusivity.
-    const membership = await branchMemberRepository.findActiveContextByUserId(userId);
-    const membershipRole = membership?.orgId === orgId && membership.orgRole ? [membership.orgRole] : [];
-    assertCompatibleRoleSet([...existing, ...membershipRole, newRole]);
+    assertCompatibleRoleSet([...existing, ...mainRoles, newRole]);
+    const held = await ensureMainRoleRow(userId, orgId, mainRoles, existing, actor.userId);
 
     await userOrgRolesRepository.addRole({
       userId,
@@ -133,7 +173,7 @@ export const userOrgRolesService = {
 
     // Recompute primary and sync the legacy user.orgRole column so single-role
     // call sites stay correct.
-    const newPrimary = primaryRole([...existing, newRole]);
+    const newPrimary = primaryRole([...held, ...mainRoles, newRole]);
     if (newPrimary) {
       await userOrgRolesRepository.updateUserOrgRole(userId, newPrimary);
     }
@@ -149,7 +189,8 @@ export const userOrgRolesService = {
 
   /**
    * Remove a role from a user. Refuses to remove the last role. Recomputes
-   * user.orgRole to the new primary and writes an audit row.
+   * user.orgRole to the new primary (a main role with no junction row still
+   * counts) and writes an audit row.
    */
   async removeRole(
     userId: string,
@@ -164,26 +205,22 @@ export const userOrgRolesService = {
     const existing = await userOrgRolesRepository.findRolesByUserAndOrg(userId, orgId);
     if (!existing.includes(roleToRemove)) return; // idempotent
 
-    const remaining = existing.filter((r) => r !== roleToRemove);
+    const outside = await findRolesOutsideJunction(userId, orgId);
+    const kept = [...outside.stored, ...outside.membership].filter((r) => r !== roleToRemove);
 
     // "Last role" check must consider every source of access, not just
-    // user_org_roles rows. A branch_manager who toggled "also sell" has only
-    // `agent` in user_org_roles but still holds branch_manager via
-    // branch_members.orgRole — removing agent does not leave them roleless.
-    if (remaining.length === 0) {
-      const [membership, userRole] = await Promise.all([
-        branchMemberRepository.findActiveContextByUserId(userId),
-        userOrgRolesRepository.findUserRole(userId),
-      ]);
-      const hasMembershipRole = membership?.orgId === orgId && !!membership.orgRole;
-      const isPlatformAdmin = userRole === 'platform_admin';
-      if (!hasMembershipRole && !isPlatformAdmin) {
+    // user_org_roles rows. A branch_manager who toggled "also sell" may have only
+    // `agent` in user_org_roles but still holds branch_manager on the user or
+    // membership row — removing agent does not leave them roleless.
+    if (kept.length === 0 && existing.every((r) => r === roleToRemove) && outside.membership.length === 0) {
+      if ((await userOrgRolesRepository.findUserRole(userId)) !== 'platform_admin') {
         throw new AppError('Cannot remove the user\'s last role', 400);
       }
     }
 
+    const held = await ensureMainRoleRow(userId, orgId, kept, existing, actor.userId);
     await userOrgRolesRepository.removeRole(userId, orgId, roleToRemove);
-    const newPrimary = primaryRole(remaining);
+    const newPrimary = primaryRole([...held.filter((r) => r !== roleToRemove), ...kept]);
     if (newPrimary) {
       await userOrgRolesRepository.updateUserOrgRole(userId, newPrimary);
     }

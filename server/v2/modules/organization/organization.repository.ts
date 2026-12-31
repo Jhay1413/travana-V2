@@ -25,17 +25,25 @@ export const organizationRepository = {
     return row;
   },
 
+  async transaction<T>(fn: (tx: Tx) => Promise<T>): Promise<T> {
+    return db.transaction(fn);
+  },
+
   /**
    * Updates the org in one statement. `data.settings` is treated as a patch and shallow-merged
    * into the stored jsonb in SQL (top-level keys), so a concurrent settings write is never lost.
    */
-  async update(id: string, data: Partial<InsertOrganization>): Promise<Organization | null> {
+  async update(id: string, data: Partial<InsertOrganization>, tx?: Tx): Promise<Organization | null> {
+    const runner = tx ?? db;
     const { settings, ...rest } = data;
     const values: Partial<InsertOrganization> = { ...rest };
     if (settings !== undefined) {
       values.settings = sql`coalesce(${organization.settings}, '{}'::jsonb) || ${JSON.stringify(settings ?? {})}::jsonb`;
     }
-    const [row] = await db.update(organization).set(values).where(eq(organization.id, id)).returning();
+    // Nothing to set (every change was to a settings section): an empty SET is not valid SQL.
+    const [row] = Object.keys(values).length
+      ? await runner.update(organization).set(values).where(eq(organization.id, id)).returning()
+      : await runner.select().from(organization).where(eq(organization.id, id)).limit(1);
     return row ?? null;
   },
 

@@ -150,3 +150,12 @@ describe("ordering", () => {
     expect(render(groupOrderBy(spec)).sql).toBe(`(to_char(src.travel_date, 'YYYY-MM') IS NULL) ASC, COALESCE(to_char(src.travel_date, 'YYYY-MM'), '') ASC`);
   });
 });
+
+describe("sourceFrom shape", () => {
+  it("is fenced with OFFSET 0 so a column named several times is computed once", () => {
+    const scope = { orgId: "o1", branchId: null, orgRole: "org_admin", orgRoles: ["org_admin"], userId: "u1", branchType: null, ownsHomeworkerBranch: false } as const;
+    const { sql: text } = new PgDialect().sqlToQuery(sourceFrom({ ...scope, orgRoles: [...scope.orgRoles] }));
+    expect(text.startsWith("(SELECT * FROM (")).toBe(true);
+    expect(text.endsWith(") AS stages OFFSET 0) AS src")).toBe(true);
+  });
+});

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useLocation } from "wouter";
-import { Eyebrow, PortalHero, PortalSection, ShareIcon, SplitHeading, FactList, PortalButton, portalButtonClass, agentFirstName } from "@/features/portal";
+import { Eyebrow, PortalHero, PortalSection, ShareIcon, SplitHeading, FactList, PortalButton, portalButtonClass, agentFirstName, whatsappHref } from "@/features/portal";
 import { QuoteDestination } from "@/features/portal/components/quotes/QuoteDestination";
 import { GALLERY_CLOSED, QuoteGallery, QuotePhotoStrip, type GalleryView } from "@/features/portal/components/quotes/QuoteGallery";
 import { QuoteJourney } from "@/features/portal/components/quotes/QuoteJourney";
@@ -113,6 +113,7 @@ export function PublicQuoteView({
   const facts = useMemo(() => publicDetails(q), [q]);
   const toLogin = () => setLocation(interestedHref(token));
   const who = agent === "your agent" ? "your agent" : agent;
+  const whatsapp = whatsappHref(branding.whatsappDigits);
 
   const recordInterest = useRecordQuoteInterest();
   const [recorded, setRecorded] = useState(q.interestRecorded);
@@ -251,12 +252,41 @@ export function PublicQuoteView({
               )}
             </div>
           </div>
+          {whatsapp && (
+            <a href={whatsapp} target="_blank" rel="noopener noreferrer" className={portalButtonClass("outline", "mt-4 w-full")} data-testid="quote-whatsapp-button">
+              Chat on WhatsApp
+            </a>
+          )}
+          {(branding.emergencyPhone || branding.complaintsEmail) && (
+            <div className="mt-5 flex flex-col gap-1 text-sm leading-[1.7] text-muted-foreground">
+              {branding.emergencyPhone && (
+                <p data-testid="quote-emergency-phone">
+                  Out of hours emergencies:{" "}
+                  <a href={telHref(branding.emergencyPhone)} className="text-primary underline underline-offset-4">
+                    {branding.emergencyPhone}
+                  </a>
+                </p>
+              )}
+              {branding.complaintsEmail && (
+                <p className="[overflow-wrap:anywhere]" data-testid="quote-complaints-email">
+                  Complaints:{" "}
+                  <a href={`mailto:${branding.complaintsEmail}`} className="text-primary underline underline-offset-4">
+                    {branding.complaintsEmail}
+                  </a>
+                </p>
+              )}
+            </div>
+          )}
         </PortalSection>
 
         <section aria-labelledby="interest-title" className="portal-bg-navy px-7 pb-[76px] pt-[84px] text-white" data-testid="quote-interest">
           <div className="mx-auto flex max-w-md flex-col gap-8">
             <div className="flex flex-col items-center gap-4 text-center">
-              {branding.iconUrl && <img src={branding.iconUrl} alt="" className="block h-auto w-11 brightness-0 invert" />}
+              {branding.logoDarkUrl ? (
+                <img src={branding.logoDarkUrl} alt="" className="block h-auto max-h-12 w-[150px] object-contain" />
+              ) : (
+                branding.iconUrl && <img src={branding.iconUrl} alt="" className="block h-auto w-11 brightness-0 invert" />
+              )}
               <p className="portal-eyebrow text-accent">Love this holiday?</p>
               <h2 id="interest-title" className="portal-serif text-[40px] font-light leading-[1.08]">
                 Let {who}

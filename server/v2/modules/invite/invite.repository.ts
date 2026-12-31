@@ -17,6 +17,8 @@ export interface PendingInviteRow {
   lastName:         string | null;
   branchId:         string | null;
   branchName:       string | null;
+  /** A pending branch manager who also holds the Agent role. */
+  alsoSells:        boolean;
 }
 
 export const inviteRepository = {
@@ -33,13 +35,21 @@ export const inviteRepository = {
         lastName:         user.lastName,
         branchId:         branches.id,
         branchName:       branches.name,
+        agentRoleId:      userOrgRoles.id,
       })
       .from(user)
       .leftJoin(branchMembers, and(eq(branchMembers.userId, user.id), eq(branchMembers.orgId, orgId)))
       .leftJoin(branches, eq(branches.id, branchMembers.branchId))
+      // At most one row per person: (user, org, role) is unique.
+      .leftJoin(userOrgRoles, and(eq(userOrgRoles.userId, user.id), eq(userOrgRoles.orgId, orgId), eq(userOrgRoles.role, 'agent')))
       .where(and(eq(user.orgId, orgId), isNotNull(user.inviteToken)));
     // Pending invites usually have no name yet (stored as ''), so blank becomes null.
-    return rows.map((r) => ({ ...r, firstName: r.firstName?.trim() || null, lastName: r.lastName?.trim() || null }));
+    return rows.map(({ agentRoleId, ...r }) => ({
+      ...r,
+      firstName: r.firstName?.trim() || null,
+      lastName: r.lastName?.trim() || null,
+      alsoSells: r.orgRole === 'branch_manager' && Boolean(agentRoleId),
+    }));
   },
 
   async findByEmail(email: string) {
@@ -155,11 +165,12 @@ export const inviteRepository = {
 
   /**
    * Atomic: create the pending user record AND the inactive branch membership.
-   * Both succeed or both rollback.
+   * Both succeed or both rollback. `extraRoles` are held on top of the invited role.
    */
   async createPendingUserWithBranchMembership(
     userValues: typeof user.$inferInsert,
     branchMember: typeof branchMembers.$inferInsert,
+    extraRoles: string[] = [],
   ): Promise<typeof user.$inferSelect> {
     return db.transaction(async (tx) => {
       const newUser = await this.createPendingUser(userValues, tx);
@@ -167,9 +178,10 @@ export const inviteRepository = {
 
       // Multi-role: seed the junction table with the invited user's role.
       if (userValues.orgRole && newUser.orgId) {
+        const orgId = newUser.orgId;
         await tx
           .insert(userOrgRoles)
-          .values({ userId: newUser.id, orgId: newUser.orgId, role: userValues.orgRole })
+          .values([userValues.orgRole, ...extraRoles].map((role) => ({ userId: newUser.id, orgId, role })))
           .onConflictDoNothing({ target: [userOrgRoles.userId, userOrgRoles.orgId, userOrgRoles.role] });
       }
 

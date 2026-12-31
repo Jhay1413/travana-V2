@@ -29,17 +29,20 @@ const messageBox = (page: Page) => page.getByTestId("textarea-quote-message");
 const save = (page: Page) => page.getByTestId("button-save-quote-message");
 
 /** A quote with a public link for a new client, made by the agency's agent. The page is left signed in as that agent. */
-async function quoteFor(page: Page, agency: MessagesAgency, opts: { linkToOpenWindow?: boolean } = {}): Promise<{ clientId: string; quoteId: string; title: string; firstName: string }> {
+async function quoteFor(page: Page, agency: MessagesAgency, opts: { linkToOpenWindow?: boolean; linkedNumber?: string } = {}): Promise<{ clientId: string; quoteId: string; title: string; firstName: string }> {
   const userId = await signIn(page, agency.agentEmail);
   const client = await apiCreateClient(page.request, { phoneNumber: AGENT_PHONE });
   const title = `Quote for ${client.surename}`;
   const deal = await apiCreateQuoteDeal(page.request, agency, client.id, userId, { title });
   await dataOf(await page.request.post(`/api/v2/quote-share/${deal.quoteId}/generate-token`));
   if (opts.linkToOpenWindow) {
+    const contactId = `${FAKE_OPEN_WINDOW_CONTACT_PREFIX}${client.id.slice(0, 8)}`;
+    // The linked contact carries the client's own number unless a test says otherwise.
+    await fakeProviders.configure({ contactPhones: { [contactId]: opts.linkedNumber ?? AGENT_PHONE } });
     await queryRows(`insert into sendseven_contact_links (id, org_id, sendseven_contact_id, client_id) values ($1, $2, $3, $4)`, [
       randomUUID(),
       agency.orgId,
-      `${FAKE_OPEN_WINDOW_CONTACT_PREFIX}${client.id.slice(0, 8)}`,
+      contactId,
       client.id,
     ]);
   }
@@ -174,6 +177,21 @@ test.describe("what a real quote send produces", () => {
     expect(sends[0].body.variable_values?.["2"]).toContain("/view-quote/");
     expect(await fakeProviders.textMessages()).toHaveLength(0);
     expect(await fakeProviders.sms()).toHaveLength(0);
+  });
+
+  test("a linked contact with another number: the quote goes to the profile number and the client is re-linked to it", async ({ page }) => {
+    const agency = await seedMessagesAgency();
+    await saveQuoteTemplate(agency.orgId);
+    const q = await quoteFor(page, agency, { linkToOpenWindow: true, linkedNumber: "07911123456" });
+    const sent = await sendQuote(page, agency.agentEmail, q, "whatsapp");
+    expect(sent.status).toBe("sent");
+    const sends = await fakeProviders.templateSends();
+    expect(sends).toHaveLength(1);
+    expect(sends[0].body).toMatchObject({ whatsapp_id: "447700900123" });
+    expect(await fakeProviders.textMessages()).toHaveLength(0);
+    const links = await queryRows<{ sendseven_contact_id: string }>(`select sendseven_contact_id from sendseven_contact_links where client_id = $1`, [q.clientId]);
+    expect(links).toHaveLength(1);
+    expect(links[0].sendseven_contact_id).toMatch(/^contact-of-fake-conv-/);
   });
 
   test("the sign-off switch off sends the agency name alone", async ({ page }) => {

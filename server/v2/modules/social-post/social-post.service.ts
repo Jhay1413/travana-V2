@@ -334,6 +334,51 @@ async function dealOrgId(dealId: string, scope: ScopeOrTrusted): Promise<string 
   return (await socialPostRepository.findByIdWithOrg(dealId))?.orgId ?? null;
 }
 
+const socialUsageKey = (dealId: string, accountId: number) => `social:${dealId}:${accountId}`;
+
+/**
+ * Monthly usage: one "social" event per account the post was scheduled to, counted once per deal and account.
+ * A trusted scope or one without a user is "Automatic". Never throws: the post is already scheduled.
+ */
+async function recordSocialUsage(
+  dealId: string,
+  orgId: string | null,
+  targets: OnlySocialsPublishTarget[],
+  scope: ScopeOrTrusted,
+): Promise<void> {
+  try {
+    const caller = scope.orgId === null ? null : (scope as Scope);
+    const userId = caller?.userId ?? null;
+    // A trusted scope has no agency of its own, so the deal's is read.
+    const agencyId = orgId ?? (await socialPostRepository.findByIdWithOrg(dealId))?.orgId ?? null;
+    for (const target of targets) {
+      await usageService.recordUsage({
+        orgId: agencyId,
+        metric: "social",
+        type: target.platform === "facebook" || target.platform === "instagram" ? target.platform : "other",
+        source: userId ? "manual" : "auto",
+        userId,
+        branchId: caller?.branchId ?? null,
+        dedupeKey: socialUsageKey(dealId, target.accountId),
+      });
+    }
+  } catch (err) {
+    console.error("[SocialPost] could not record usage:", err instanceof Error ? err.message : err);
+  }
+}
+
+/** Stops counting accounts a post will no longer go out to. Only for a post that has not gone out yet. Never throws. */
+async function removeSocialUsage(dealId: string, orgId: string | null, accountIds: number[]): Promise<void> {
+  if (accountIds.length === 0) return;
+  try {
+    const agencyId = orgId ?? (await socialPostRepository.findByIdWithOrg(dealId))?.orgId ?? null;
+    if (!agencyId) return;
+    await usageService.removeUsageByDedupeKeys(agencyId, "social", accountIds.map((id) => socialUsageKey(dealId, id)));
+  } catch (err) {
+    console.error("[SocialPost] could not remove usage:", err instanceof Error ? err.message : err);
+  }
+}
+
 async function assertQuoteInScope(quoteId: string, scope: ScopeOrTrusted) {
   const orgId = effectiveOrgId(scope);
   if (!orgId) return;
@@ -1036,7 +1081,8 @@ export const socialPostService = {
     const deal = await assertDealInScope(id, scope);
     console.log(`[SocialPost][timing] assertDealInScope: ${Date.now() - t0}ms`);
     if (imageOrder) assertOrderTokens(imageOrder, { existingIds: existingImageIds, fileCount: newFiles.length, urlCount: imageUrls.length });
-    const targets = await resolveTargets(accountIds, deal, await dealOrgId(id, scope));
+    const orgId = await dealOrgId(id, scope);
+    const targets = await resolveTargets(accountIds, deal, orgId);
     const sentBody = toOnlySocialsBody(deal.post);
     // Cheap Instagram checks BEFORE any paid upscale or upload; the post-check below still catches dropped uploads.
     assertInstagramRules(targets, existingImageIds.length + newFiles.length + imageUrls.length, sentBody);
@@ -1074,6 +1120,7 @@ export const socialPostService = {
     });
     if (!updated) throw await discardOrphanedOnlySocialsPost(result.uuid);
     console.log(`[SocialPost][timing] db update: ${Date.now() - tDb}ms`);
+    void recordSocialUsage(id, orgId, targets, scope);
     console.log(`[SocialPost][timing] schedulePost DONE id=${id} total=${Date.now() - t0}ms`);
     syncDealEmbedding(updated);
     return {
@@ -1102,7 +1149,8 @@ export const socialPostService = {
     console.log(`[SocialPost][timing] assertDealInScope: ${Date.now() - t0}ms`);
     if (imageOrder) assertOrderTokens(imageOrder, { existingIds: existingImageIds, fileCount: newFiles.length, urlCount: imageUrls.length });
     // Missing accountIds falls back to the stored targets, then the legacy account.
-    const targets = await resolveTargets(accountIds, deal, await dealOrgId(id, scope));
+    const orgId = await dealOrgId(id, scope);
+    const targets = await resolveTargets(accountIds, deal, orgId);
     const sentBody = toOnlySocialsBody(postContent);
     assertInstagramRules(targets, existingImageIds.length + newFiles.length + imageUrls.length, sentBody);
     assertGeneralPostHasContent(deal, sentBody, existingImageIds.length + newFiles.length + imageUrls.length);
@@ -1146,6 +1194,11 @@ export const socialPostService = {
     });
     if (!updated) throw await discardOrphanedOnlySocialsPost(deal.onlySocialsId);
     console.log(`[SocialPost][timing] db update: ${Date.now() - tDb}ms`);
+    if (isStillScheduled(deal)) {
+      const kept = new Set(targets.map((t) => t.accountId));
+      void removeSocialUsage(id, orgId, storedTargets(deal).map((t) => t.accountId).filter((a) => !kept.has(a)));
+    }
+    void recordSocialUsage(id, orgId, targets, scope);
     console.log(`[SocialPost][timing] reschedulePost DONE id=${id} total=${Date.now() - t0}ms`);
     syncDealEmbedding(updated);
     return {
@@ -1166,6 +1219,10 @@ export const socialPostService = {
       postSchedule: null,
     });
     if (!updated) throw new AppError("Travel deal not found", 404);
+    // A post deleted before its posting time never went out, so it stops counting.
+    if (isStillScheduled(deal)) {
+      void removeSocialUsage(id, effectiveOrgId(scope), storedTargets(deal).map((t) => t.accountId));
+    }
     removeDealEmbedding(id);
     return updated;
   },

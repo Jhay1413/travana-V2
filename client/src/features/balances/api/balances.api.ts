@@ -28,6 +28,8 @@ export function listQueryParams(p: BalanceListParams): Record<string, string | n
     pageSize: PAGE_SIZE,
     ...(p.agentId ? { agentId: p.agentId } : {}),
     ...(q ? { q } : {}),
+    ...(p.dueFrom ? { dueFrom: p.dueFrom } : {}),
+    ...(p.dueTo ? { dueTo: p.dueTo } : {}),
     ...(p.branchId ? { branchId: p.branchId } : {}),
   };
 }

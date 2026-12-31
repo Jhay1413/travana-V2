@@ -3,6 +3,7 @@ import { liveBookingCond, notTestDealCond } from "../../utils/live-booking";
 import { booking, booking_upsell, clientTable, enquiry_table, quote, tasks, transaction } from "@shared/schema";
 import { and, eq, gte, inArray, isNull, lt, or, sql, type AnyColumn, type SQL } from "drizzle-orm";
 import { totalBookingCommissionExpr } from "../../utils/commission-sql";
+import { commissionOnce, upsellsOnce } from "../../utils/money-once";
 import { quoteStatsConds } from "../../utils/quote-conditions";
 import { windowSalesExpr } from "../agent-profile/agent-profile.sql";
 import { bookingInWindow, bookingTouchedSinceCond, windowBookingsExpr, windowProfitExpr, type SqlWindow } from "./organization-overview.sql";
@@ -43,6 +44,24 @@ function earliest(dates: Date[]): Date {
 }
 
 /**
+ * The money of several windows with each booking's commission and upsells read once. A query using `profit` /
+ * `sales` must LEFT JOIN both `commissionJoin` and `upsellJoin`.
+ */
+function windowMoney<K extends string>(windows: Record<K, SqlWindow>) {
+  const keys = Object.keys(windows) as K[];
+  const booked = commissionOnce();
+  const upsells = upsellsOnce(
+    Object.fromEntries(keys.map((k) => [k, { start: windows[k].from, end: windows[k].to }])) as Record<K, { start: Date; end: Date }>,
+  );
+  return {
+    commissionJoin: booked.join,
+    upsellJoin: upsells.join,
+    profit: (k: K) => windowProfitExpr(windows[k], { commission: booked.commission, upsell: upsells.commission(k) }),
+    sales: (k: K) => windowSalesExpr(windows[k], upsells.sales(k)),
+  };
+}
+
+/**
  * Dashboard reads for the admin overview (headline, team sales, trend, activity).
  * Spread into `organizationOverviewRepository`. Money always goes through
  * windowProfitExpr / windowSalesExpr so it reconciles with getStats and agents-performance.
@@ -50,26 +69,29 @@ function earliest(dates: Date[]): Date {
 export const organizationOverviewTeamRepository = {
   /** Profit + bookings for every headline window in one query. */
   async getHeadlineTotals(orgId: string, w: HeadlineWindows, branchId?: string): Promise<HeadlineTotals> {
+    const money = windowMoney(w);
     const [r] = await db
       .select({
-        todayP: windowProfitExpr(w.today),
+        todayP: money.profit("today"),
         todayB: windowBookingsExpr(w.today),
-        todayPrevP: windowProfitExpr(w.todayPrev),
+        todayPrevP: money.profit("todayPrev"),
         todayPrevB: windowBookingsExpr(w.todayPrev),
-        weekP: windowProfitExpr(w.week),
+        weekP: money.profit("week"),
         weekB: windowBookingsExpr(w.week),
-        weekPrevP: windowProfitExpr(w.weekPrev),
+        weekPrevP: money.profit("weekPrev"),
         weekPrevB: windowBookingsExpr(w.weekPrev),
-        monthP: windowProfitExpr(w.month),
+        monthP: money.profit("month"),
         monthB: windowBookingsExpr(w.month),
-        monthPrevP: windowProfitExpr(w.monthPrev),
+        monthPrevP: money.profit("monthPrev"),
         monthPrevB: windowBookingsExpr(w.monthPrev),
-        fullPrevP: windowProfitExpr(w.prevFullMonth),
+        fullPrevP: money.profit("prevFullMonth"),
         fullPrevB: windowBookingsExpr(w.prevFullMonth),
       })
       .from(booking)
       .innerJoin(transaction, eq(booking.transaction_id, transaction.id))
       .innerJoin(clientTable, eq(transaction.client_id, clientTable.id))
+      .leftJoin(money.commissionJoin, sql`true`)
+      .leftJoin(money.upsellJoin, sql`true`)
       .where(
         and(
           liveBookingCond(),
@@ -98,20 +120,23 @@ export const organizationOverviewTeamRepository = {
     w: { day: SqlWindow; dayPrev: SqlWindow; last7: SqlWindow; month: SqlWindow },
     branchId?: BranchFilter,
   ): Promise<{ day: WindowProfit; dayPrev: WindowProfit; last7: WindowProfit; month: WindowProfit }> {
+    const money = windowMoney(w);
     const [r] = await db
       .select({
-        dayP: windowProfitExpr(w.day),
+        dayP: money.profit("day"),
         dayB: windowBookingsExpr(w.day),
-        prevP: windowProfitExpr(w.dayPrev),
+        prevP: money.profit("dayPrev"),
         prevB: windowBookingsExpr(w.dayPrev),
-        weekP: windowProfitExpr(w.last7),
+        weekP: money.profit("last7"),
         weekB: windowBookingsExpr(w.last7),
-        monthP: windowProfitExpr(w.month),
+        monthP: money.profit("month"),
         monthB: windowBookingsExpr(w.month),
       })
       .from(booking)
       .innerJoin(transaction, eq(booking.transaction_id, transaction.id))
       .innerJoin(clientTable, eq(transaction.client_id, clientTable.id))
+      .leftJoin(money.commissionJoin, sql`true`)
+      .leftJoin(money.upsellJoin, sql`true`)
       .where(
         and(
           liveBookingCond(),
@@ -134,22 +159,25 @@ export const organizationOverviewTeamRepository = {
     w: { today: SqlWindow; week: SqlWindow; month: SqlWindow },
     branchId?: string,
   ): Promise<AgentPeriodTotals[]> {
+    const money = windowMoney(w);
     const rows = await db
       .select({
         agentId: transaction.user_id,
-        todayP: windowProfitExpr(w.today),
-        todayS: windowSalesExpr(w.today),
+        todayP: money.profit("today"),
+        todayS: money.sales("today"),
         todayB: windowBookingsExpr(w.today),
-        weekP: windowProfitExpr(w.week),
-        weekS: windowSalesExpr(w.week),
+        weekP: money.profit("week"),
+        weekS: money.sales("week"),
         weekB: windowBookingsExpr(w.week),
-        monthP: windowProfitExpr(w.month),
-        monthS: windowSalesExpr(w.month),
+        monthP: money.profit("month"),
+        monthS: money.sales("month"),
         monthB: windowBookingsExpr(w.month),
       })
       .from(booking)
       .innerJoin(transaction, eq(booking.transaction_id, transaction.id))
       .innerJoin(clientTable, eq(transaction.client_id, clientTable.id))
+      .leftJoin(money.commissionJoin, sql`true`)
+      .leftJoin(money.upsellJoin, sql`true`)
       .where(
         and(
           liveBookingCond(),

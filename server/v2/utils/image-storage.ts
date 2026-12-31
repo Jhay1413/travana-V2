@@ -58,6 +58,12 @@ export const SOCIAL_MEDIA_KEY_PREFIX = "social-media/";
 export const COMMUNITY_POST_KEY_PREFIX = "community-posts/";
 
 /**
+ * Agency logos and brand images ("org-branding/<orgId>/<slot>/..."). Public: shown on the Customer Hub and public quote.
+ * Not a deal gallery prefix, so a quote can never hold or delete one.
+ */
+export const ORG_BRANDING_KEY_PREFIX = "org-branding/";
+
+/**
  * Every S3 key prefix the app serves through the proxy (`/api/v2/files/img?key=`): the deal image prefixes,
  * tour operator logos, and training assets, thumbnails and videos (played through the same proxy, see
  * training-upload.service.ts). Anything else in the bucket (client files, HR documents, note and ticket
@@ -71,6 +77,7 @@ export const PUBLIC_IMAGE_KEY_PREFIXES = [
   "training-assets/",
   "training-thumbnails/",
   "training-videos/",
+  ORG_BRANDING_KEY_PREFIX,
 ] as const;
 
 function isPlainObjectKey(key: unknown): key is string {

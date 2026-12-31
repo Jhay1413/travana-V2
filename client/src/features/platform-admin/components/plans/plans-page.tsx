@@ -103,6 +103,8 @@ export function PlansPage() {
                 <th className="px-4 py-2.5 text-right">Branches</th>
                 <th className="px-4 py-2.5 text-right">WhatsApp</th>
                 <th className="px-4 py-2.5 text-right">Texts</th>
+                <th className="px-4 py-2.5 text-right">Social</th>
+                <th className="px-4 py-2.5 text-right">Scrapes</th>
                 <th className="px-4 py-2.5">Status</th>
                 <th className="px-4 py-2.5">Stripe</th>
                 <th className="px-4 py-2.5" />
@@ -124,6 +126,8 @@ export function PlansPage() {
                   <td className="px-4 py-3 text-right tabular-nums">{limitText(p.branchLimit)}</td>
                   <td className="px-4 py-3 text-right tabular-nums">{allowanceText(p.allowances.whatsappMonthly)}</td>
                   <td className="px-4 py-3 text-right tabular-nums">{allowanceText(p.allowances.smsMonthly)}</td>
+                  <td className="px-4 py-3 text-right tabular-nums">{allowanceText(p.allowances.socialMonthly)}</td>
+                  <td className="px-4 py-3 text-right tabular-nums">{allowanceText(p.allowances.scrapeMonthly)}</td>
                   <td className="px-4 py-3" data-testid={`cell-plan-status-${p.code}`}>
                     {!p.isActive ? "Archived" : p.isPublic ? "Public" : "Private"}
                   </td>

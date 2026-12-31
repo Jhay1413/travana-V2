@@ -62,7 +62,8 @@ export const commentsService = {
     });
     if (orgId) {
       // Private replies bill exactly like outbound messages on that channel.
-      void usageService.recordSendsevenSend({ orgId, source: "manual" });
+      // Comments are Facebook or Instagram only, so naming the platform keeps them out of the WhatsApp usage count.
+      void usageService.recordSendsevenSend({ orgId, source: "manual" }, { channelType: comment.platform || "facebook" });
     }
     publish(orgId, comment.id);
     return result;

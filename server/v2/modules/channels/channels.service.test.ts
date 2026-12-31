@@ -17,9 +17,22 @@ vi.mock("./channels-activity.service", () => ({
   channelsActivityService: { activity: vi.fn(), record: vi.fn() },
 }));
 
+vi.mock("../conversation-integration/conversation-integration.service", () => ({
+  conversationIntegrationService: { resolveConfig: vi.fn() },
+}));
+vi.mock("../conversation-integration/sendseven-provisioning.service", () => ({
+  sendsevenProvisioningService: { provisionForOrg: vi.fn() },
+}));
+vi.mock("../activity-log/activity-log.service", () => ({ activityLogService: { recordFromRequest: vi.fn() } }));
+vi.mock("../../utils/sendseven", () => ({ isPlatformConfigured: vi.fn(() => true) }));
+
+import { activityLogService } from "../activity-log/activity-log.service";
+import { conversationIntegrationService } from "../conversation-integration/conversation-integration.service";
+import { sendsevenProvisioningService } from "../conversation-integration/sendseven-provisioning.service";
+import { isPlatformConfigured } from "../../utils/sendseven";
 import { AppError } from "../../utils/error-handler";
 import { channelsActivityService } from "./channels-activity.service";
-import { channelsService, DISCONNECT_LOOKUP_TIMEOUT_MS } from "./channels.service";
+import { channelsService, CHANNEL_TYPE_TTL_MS, DISCONNECT_LOOKUP_TIMEOUT_MS } from "./channels.service";
 import type { SsChannel } from "./channels.types";
 import { channelsRepository } from "./channels.repository";
 
@@ -236,5 +249,104 @@ describe("channelsService", () => {
       await channelsService.createConnectToken(body);
       expect(channelsRepository.createConnectToken).toHaveBeenCalledWith(body);
     });
+  });
+});
+
+describe("channelsService.getChannelTypeCached", () => {
+  const list = [{ id: "c1", channel_type: "WhatsApp", name: "Main" }] as SsChannel[];
+
+  it("asks SendSeven once within 10 minutes, then again", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.mocked(channelsRepository.listChannels).mockResolvedValue(list);
+      expect(await channelsService.getChannelTypeCached("org-ttl", "c1")).toBe("whatsapp");
+      vi.advanceTimersByTime(CHANNEL_TYPE_TTL_MS - 1);
+      expect(await channelsService.getChannelTypeCached("org-ttl", "c1")).toBe("whatsapp");
+      expect(channelsRepository.listChannels).toHaveBeenCalledTimes(1);
+      vi.advanceTimersByTime(2);
+      await channelsService.getChannelTypeCached("org-ttl", "c1");
+      expect(channelsRepository.listChannels).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keys the cache by agency", async () => {
+    vi.mocked(channelsRepository.listChannels).mockResolvedValue(list);
+    await channelsService.getChannelTypeCached("org-a", "c1");
+    await channelsService.getChannelTypeCached("org-b", "c1");
+    expect(channelsRepository.listChannels).toHaveBeenCalledTimes(2);
+  });
+
+  it("returns null on an error or an unknown channel, and does not remember it", async () => {
+    vi.mocked(channelsRepository.listChannels).mockRejectedValueOnce(new Error("down")).mockResolvedValueOnce([]).mockResolvedValue(list);
+    expect(await channelsService.getChannelTypeCached("org-err", "c1")).toBeNull();
+    expect(await channelsService.getChannelTypeCached("org-err", "c1")).toBeNull();
+    expect(await channelsService.getChannelTypeCached("org-err", "c1")).toBe("whatsapp");
+  });
+});
+
+describe("channelsService.setUpWorkspace", () => {
+  const provision = vi.mocked(sendsevenProvisioningService.provisionForOrg);
+  const resolve = vi.mocked(conversationIntegrationService.resolveConfig);
+  const failed = "We couldn't set up your messaging workspace. Try again in a few minutes, or contact support.";
+  const off = "Messaging isn't switched on for Travana yet. Please contact support.";
+
+  beforeEach(() => {
+    resolve.mockResolvedValue(null);
+    vi.mocked(isPlatformConfigured).mockReturnValue(true);
+  });
+
+  it("creates the workspace and logs it", async () => {
+    provision.mockResolvedValue({ tenantId: "t1", created: true });
+    await expect(channelsService.setUpWorkspace("org-1")).resolves.toEqual({ provisioned: true });
+    expect(provision).toHaveBeenCalledWith("org-1");
+    expect(activityLogService.recordFromRequest).toHaveBeenCalledWith({ action: "settings.integration.change", entityType: "channel", summary: "Set up the messaging workspace" });
+  });
+
+  it.each([
+    ["a managed workspace", { baseUrl: "u", token: "p", tenantId: "t1" }],
+    ["its own manual token", { baseUrl: "u", token: "own" }],
+  ])("creates and logs nothing for an agency with %s", async (_label, config) => {
+    resolve.mockResolvedValue(config);
+    await expect(channelsService.setUpWorkspace("org-1")).resolves.toEqual({ provisioned: true });
+    expect(provision).not.toHaveBeenCalled();
+    expect(activityLogService.recordFromRequest).not.toHaveBeenCalled();
+  });
+
+  it("logs nothing when the workspace was made by another call", async () => {
+    provision.mockResolvedValue({ tenantId: "t1", created: false });
+    await channelsService.setUpWorkspace("org-1");
+    expect(activityLogService.recordFromRequest).not.toHaveBeenCalled();
+  });
+
+  it("is 503 when the platform credential is missing", async () => {
+    provision.mockResolvedValue(null);
+    await expect(channelsService.setUpWorkspace("org-1")).rejects.toMatchObject({ statusCode: 503, message: off });
+  });
+
+  it("is 503 for a linked workspace that cannot be used without the platform credential", async () => {
+    vi.mocked(isPlatformConfigured).mockReturnValue(false);
+    provision.mockResolvedValue({ tenantId: "t1", created: false });
+    await expect(channelsService.setUpWorkspace("org-1")).rejects.toMatchObject({ statusCode: 503, message: off });
+  });
+
+  it("is 502 without the provider's reason, which is logged with the org id", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    provision.mockRejectedValue(new AppError("slug already taken", 409));
+    await expect(channelsService.setUpWorkspace("org-1")).rejects.toMatchObject({ statusCode: 502, message: failed });
+    expect(log).toHaveBeenCalledWith(expect.stringContaining("org-1"), "slug already taken");
+    expect(activityLogService.recordFromRequest).not.toHaveBeenCalled();
+    log.mockRestore();
+  });
+
+  it("shows a platform admin the reason", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    provision.mockRejectedValue(new Error("slug already taken"));
+    await expect(channelsService.setUpWorkspace("org-1", { isPlatformAdmin: true })).rejects.toMatchObject({
+      statusCode: 502,
+      message: `${failed} Reason: slug already taken`,
+    });
+    log.mockRestore();
   });
 });

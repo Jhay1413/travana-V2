@@ -1,10 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // SendSeven and SMS are stubbed: this test never sends anything.
+vi.mock("../whatsapp-templates/whatsapp-recipient.service", () => ({ resolveWhatsappRecipient: vi.fn() }));
 vi.mock("../../utils/sendseven", () => ({ isSendSevenConfigured: vi.fn(() => true) }));
 vi.mock("../auto-messages/auto-messages.service", () => ({ autoMessagesService: { staffMessageWording: vi.fn() } }));
 vi.mock("../channels/channels.service", () => ({ channelsService: { listChannels: vi.fn() } }));
-vi.mock("../contact-link/contact-link.service", () => ({ contactLinkService: { getByClient: vi.fn() } }));
+vi.mock("../contact-link/contact-link.service", () => ({ contactLinkService: { } }));
 vi.mock("../conversations/conversations.service", () => ({ conversationsService: { checkExisting: vi.fn() } }));
 vi.mock("../messages/messages.service", () => ({ messagesService: { send: vi.fn(), afterStaffSend: vi.fn() } }));
 vi.mock("../neon-client/neon-client.service", () => ({ neonClientService: { getNeonClientById: vi.fn() } }));
@@ -19,6 +20,7 @@ vi.mock("../whatsapp-templates/whatsapp-delivery.service", () => ({
   isWindowMessage: vi.fn(() => false),
   isWindowRejection: vi.fn(() => false),
   pickWhatsappChannel: vi.fn(),
+  linkClientToConversationContact: vi.fn(),
   resolveVariableValues: vi.fn(),
   sendTemplate: vi.fn(),
 }));
@@ -27,14 +29,14 @@ vi.mock("./customer-messaging.service", () => ({ customerMessagingService: { rec
 import { customerMessagingBalanceSendService as svc, DEFAULT_BALANCE_TEXT } from "./customer-messaging-balance-send.service";
 import { autoMessagesService } from "../auto-messages/auto-messages.service";
 import { channelsService } from "../channels/channels.service";
-import { contactLinkService } from "../contact-link/contact-link.service";
 import { conversationsService } from "../conversations/conversations.service";
 import { messagesService } from "../messages/messages.service";
 import { neonClientService } from "../neon-client/neon-client.service";
 import { isSmsConfigured, sendTrackedSms } from "../sms/sms.service";
-import { isWindowClosed, pickWhatsappChannel, resolveVariableValues, sendTemplate } from "../whatsapp-templates/whatsapp-delivery.service";
+import { isWindowClosed, pickWhatsappChannel, linkClientToConversationContact, resolveVariableValues, sendTemplate } from "../whatsapp-templates/whatsapp-delivery.service";
 import { customerMessagingService } from "./customer-messaging.service";
 import { isSendSevenConfigured } from "../../utils/sendseven";
+import { resolveWhatsappRecipient } from "../whatsapp-templates/whatsapp-recipient.service";
 
 const scope = { orgId: "o1", branchId: null, orgRole: "org_admin", orgRoles: ["org_admin"], userId: "u1" } as never;
 const facts = {
@@ -50,7 +52,7 @@ beforeEach(() => {
   vi.mocked(autoMessagesService.staffMessageWording).mockResolvedValue({ template: null, smsBody: null });
   vi.mocked(channelsService.listChannels).mockResolvedValue([] as never);
   vi.mocked(pickWhatsappChannel).mockReturnValue({ id: "ch1" } as never);
-  vi.mocked(contactLinkService.getByClient).mockResolvedValue({ clientId: "c1", contactId: "ct1", linkedAt: null });
+  vi.mocked(resolveWhatsappRecipient).mockResolvedValue({ contactId: "ct1", replacesContactId: null });
   vi.mocked(conversationsService.checkExisting).mockResolvedValue({ has_existing_open: true, existing_open_conversation_id: "cv1" } as never);
   vi.mocked(isWindowClosed).mockReturnValue(false);
   vi.mocked(messagesService.send).mockResolvedValue({ status: "sent" } as never);
@@ -58,6 +60,22 @@ beforeEach(() => {
   vi.mocked(sendTrackedSms).mockResolvedValue({ ok: true, providerMessageId: "m" } as never);
   vi.mocked(resolveVariableValues).mockResolvedValue({ "1": "x" });
   vi.mocked(sendTemplate).mockResolvedValue({ success: true, conversation_id: "cv1" } as never);
+});
+
+describe("usage detail", () => {
+  const detail = { type: "balance_reminder", channelType: "whatsapp" };
+
+  it("a plain-text reminder is recorded against the staff member", async () => {
+    await svc.send(input());
+    expect(messagesService.send).toHaveBeenCalledWith("o1", expect.anything(), "u1", expect.objectContaining(detail));
+  });
+
+  it("a template reminder is recorded against the staff member", async () => {
+    vi.mocked(isWindowClosed).mockReturnValue(true);
+    vi.mocked(autoMessagesService.staffMessageWording).mockResolvedValue({ template: { name: "bal_1", channelId: "ch1", language: "en_GB", variables: {} }, smsBody: null });
+    await svc.send(input());
+    expect(messagesService.afterStaffSend).toHaveBeenCalledWith("o1", "cv1", "u1", expect.objectContaining({ ...detail, channelId: "ch1" }));
+  });
 });
 
 describe("channel order: WhatsApp, then SMS, then a wa.me hand-over (single sends only)", () => {
@@ -86,7 +104,7 @@ describe("channel order: WhatsApp, then SMS, then a wa.me hand-over (single send
     vi.mocked(autoMessagesService.staffMessageWording).mockResolvedValue({ template: null, smsBody: "Hi {{first_name}}, please pay {{balance_amount}}" });
     const out = await svc.send(input());
     expect(out).toEqual({ status: "sent", channel: "sms" });
-    expect(vi.mocked(sendTrackedSms).mock.calls[0]?.[0]).toMatchObject({ body: "Hi Ann, please pay £750", phone: "+447700900123" });
+    expect(vi.mocked(sendTrackedSms).mock.calls[0]?.[0]).toMatchObject({ body: "Hi Ann, please pay £750", phone: "+447700900123", usageType: "balance_reminder", userId: "u1" });
   });
 
   it("neither channel works: a single send hands over a wa.me link (counts as sent)", async () => {
@@ -136,5 +154,29 @@ describe("never messages people who must not be messaged", () => {
     const out = await svc.send(input({ channel: "sms" }));
     expect(out).toMatchObject({ status: "not_sent", channel: "sms" });
     expect(messagesService.send).not.toHaveBeenCalled();
+  });
+});
+
+describe("linked contact is not the profile number", () => {
+  const template = { name: "bal_1", channelId: "ch1", language: "en_GB", variables: {} };
+  beforeEach(() => {
+    vi.mocked(resolveWhatsappRecipient).mockResolvedValue({ contactId: null, replacesContactId: "ct1" });
+  });
+
+  it("sends the template to the profile number and re-links the client", async () => {
+    vi.mocked(autoMessagesService.staffMessageWording).mockResolvedValue({ template, smsBody: null });
+    expect(await svc.send(input())).toEqual({ status: "sent", channel: "whatsapp" });
+    expect(resolveWhatsappRecipient).toHaveBeenCalledWith({ orgId: "o1", clientId: "c1", profilePhone: "+447700900123" });
+    expect(sendTemplate).toHaveBeenCalledWith(expect.objectContaining({ recipient: { whatsapp_id: "447700900123" } }));
+    expect(conversationsService.checkExisting).not.toHaveBeenCalled();
+    expect(linkClientToConversationContact).toHaveBeenCalledWith("cv1", "c1", scope);
+  });
+
+  it("no template: hands over on the profile number, and nothing is re-linked", async () => {
+    const out = await svc.send(input());
+    expect(out).toMatchObject({ status: "fallback" });
+    if (out.status === "fallback") expect(out.waLink.startsWith("https://wa.me/447700900123?")).toBe(true);
+    expect(messagesService.send).not.toHaveBeenCalled();
+    expect(linkClientToConversationContact).not.toHaveBeenCalled();
   });
 });

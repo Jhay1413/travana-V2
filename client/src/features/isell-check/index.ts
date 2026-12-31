@@ -4,6 +4,7 @@ export { isellCheckApi } from "./api/isell-check.api";
 export {
   isellCheckKeys,
   recordManualRequest,
+  useApplyIsellOverride,
   useBookingIsellChecks,
   useCreateIntegrationToken,
   useGrokRoutine,
@@ -49,6 +50,8 @@ export {
   stamp,
   statusLine,
 } from "./lib/isell-panel";
+export { overrideChanges, overrideResetNote, profitHint } from "./lib/isell-override";
+export type { OverrideChange } from "./lib/isell-override";
 export {
   LOGIN_CARD_INTRO,
   PAUSE_MEANINGS,
@@ -82,6 +85,8 @@ export type {
   IsellBalanceStatus,
   IsellCheckView,
   IsellComparisonLine,
+  IsellOverrideResult,
+  IsellOverrideView,
   IsellCredentialsView,
   IsellLoginInput,
   IsellReaderErrorCode,

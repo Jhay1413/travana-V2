@@ -330,7 +330,7 @@ describe("sendSignInLinkBySms (Forgotten your PIN? on the SMS setting)", () => {
     const out = await customerMessagingService.sendSignInLinkBySms(args(async () => "https://p/portal/login?mt=abc"));
     expect(out).toEqual({ status: "sent" });
     expect(sendTrackedSms).toHaveBeenCalledWith(expect.objectContaining({
-      orgId: "o1", clientId: "c1", phone: "+447700900123", templateId: null, triggerSource: "portal.pin-reset",
+      orgId: "o1", clientId: "c1", phone: "+447700900123", templateId: null, triggerSource: "portal.pin-reset", usageType: "portal_sign_in",
       body: expect.stringContaining("https://p/portal/login?mt=abc"),
     }));
     expect(repo.findClient).not.toHaveBeenCalled(); // opt-out lives on the client record, and is never read here

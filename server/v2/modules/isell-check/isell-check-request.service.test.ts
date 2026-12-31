@@ -2,13 +2,16 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   checks: { findLiveInOrg: vi.fn() },
-  requests: { latestManualRequestAt: vi.fn(), upsertManual: vi.fn(), checkedTodayBookingIds: vi.fn(), recentManualRequestBookingIds: vi.fn(), upsertManualMany: vi.fn() },
+  requests: { latestManualRequestAt: vi.fn(), upsertManual: vi.fn(), checkedTodayBookingIds: vi.fn(), recentManualRequestBookingIds: vi.fn(), upsertManualMany: vi.fn(), openRequestBookingIds: vi.fn(), countRequestedOnDay: vi.fn(), lockBulkPress: vi.fn() },
+  allowance: { getIsellDailyLimit: vi.fn() },
   balances: { listOwingForIsell: vi.fn() },
   settings: { requestState: vi.fn() },
   poke: vi.fn(),
   assertBookingReadable: vi.fn(),
   recordEntity: vi.fn(),
 }));
+vi.mock("../../config/database", () => ({ withDbTransaction: <T,>(fn: () => Promise<T>) => fn() }));
+vi.mock("../usage/usage-allowance.service", () => ({ usageAllowanceService: mocks.allowance }));
 vi.mock("./isell-check.repository", () => ({ isellCheckRepository: mocks.checks }));
 vi.mock("./isell-check-request.repository", () => ({ isellCheckRequestRepository: mocks.requests }));
 vi.mock("../isell-reader/isell-reader.worker", () => ({ pokeIsellReader: mocks.poke }));
@@ -119,7 +122,15 @@ describe("requestAllUnpaid", () => {
     mocks.requests.checkedTodayBookingIds.mockResolvedValue(new Set<string>());
     mocks.requests.recentManualRequestBookingIds.mockResolvedValue(new Set<string>());
     mocks.requests.upsertManualMany.mockResolvedValue(3);
+    mocks.requests.openRequestBookingIds.mockResolvedValue(new Set<string>());
+    mocks.requests.countRequestedOnDay.mockResolvedValue(0);
+    mocks.allowance.getIsellDailyLimit.mockResolvedValue(500);
   });
+
+  const many = (n: number) => Array.from({ length: n }, (_, i) => owing(i + 1));
+  const press = () => isellCheckRequestService.requestAllUnpaid(scope(), { dryRun: false }, NOW);
+  const preview = () => isellCheckRequestService.requestAllUnpaid(scope(), { dryRun: true }, NOW);
+  const queuedIds = () => (mocks.requests.upsertManualMany.mock.calls[0][1] as { bookingId: string }[]).map((b) => b.bookingId);
 
   it("fails closed without an agency", async () => {
     await expect(isellCheckRequestService.requestAllUnpaid(scope({ orgId: "" }), { dryRun: false }, NOW)).rejects.toMatchObject({ statusCode: 403 });
@@ -138,11 +149,14 @@ describe("requestAllUnpaid", () => {
     const out = await isellCheckRequestService.requestAllUnpaid(scope({ orgRole: "org_admin" }), { dryRun: false }, NOW);
     expect(out).toEqual({
       queued: 3,
-      skipped: { noHaysRef: 0, notLive: 0, checkedToday: 0, recentlyRequested: 0 },
+      leftForLater: 0,
+      skipped: { noHaysRef: 0, notLive: 0, checkedToday: 0, recentlyRequested: 0, alreadyWaiting: 0 },
       total: 3,
       estimatedMinutes: 2,
-      overCap: false,
-      maxPerPress: 2000,
+      maxPerPress: 200,
+      dailyLimit: 500,
+      usedToday: 0,
+      dailyLimitReached: false,
     });
     expect(mocks.requests.upsertManualMany).toHaveBeenCalledOnce();
     expect(mocks.requests.upsertManualMany).toHaveBeenCalledWith(
@@ -171,7 +185,7 @@ describe("requestAllUnpaid", () => {
     mocks.requests.checkedTodayBookingIds.mockResolvedValue(new Set(["b5"]));
     mocks.requests.recentManualRequestBookingIds.mockResolvedValue(new Set(["b6"]));
     const out = await isellCheckRequestService.requestAllUnpaid(scope(), { dryRun: false }, NOW);
-    expect(out.skipped).toEqual({ noHaysRef: 2, notLive: 1, checkedToday: 1, recentlyRequested: 1 });
+    expect(out.skipped).toEqual({ noHaysRef: 2, notLive: 1, checkedToday: 1, recentlyRequested: 1, alreadyWaiting: 0 });
     expect(out.queued).toBe(2);
     expect(out.total).toBe(7);
     expect(mocks.requests.upsertManualMany.mock.calls[0][1]).toEqual([{ bookingId: "b1", haysRef: ref(1) }, { bookingId: "b7", haysRef: ref(7) }]);
@@ -205,18 +219,62 @@ describe("requestAllUnpaid", () => {
     expect(mocks.recordEntity).not.toHaveBeenCalled();
   });
 
-  it("over the cap: the preview says so, the press is a 409 and queues nothing", async () => {
-    mocks.balances.listOwingForIsell.mockResolvedValue(Array.from({ length: 2001 }, (_, i) => owing(i + 1)));
-    const preview = await isellCheckRequestService.requestAllUnpaid(scope(), { dryRun: true }, NOW);
-    expect(preview.overCap).toBe(true);
-    await expect(isellCheckRequestService.requestAllUnpaid(scope(), { dryRun: false }, NOW)).rejects.toMatchObject({ statusCode: 409, code: "ISELL_TOO_MANY_TO_QUEUE" });
-    expect(mocks.requests.upsertManualMany).not.toHaveBeenCalled();
-    expect(mocks.poke).not.toHaveBeenCalled();
+  it("one press queues at most 200, in the order the Balances read gives (soonest balance due first)", async () => {
+    mocks.balances.listOwingForIsell.mockResolvedValue(many(340));
+    expect(await preview()).toMatchObject({ queued: 200, leftForLater: 140, dailyLimitReached: false });
+    await expect(press()).resolves.toMatchObject({ queued: 200, leftForLater: 140 });
+    expect(queuedIds()).toEqual(many(200).map((b) => b.bookingId));
+    expect(mocks.requests.lockBulkPress).toHaveBeenCalledWith("org-1");
   });
 
-  it("exactly the cap is allowed", async () => {
-    mocks.balances.listOwingForIsell.mockResolvedValue(Array.from({ length: 2000 }, (_, i) => owing(i + 1)));
-    await expect(isellCheckRequestService.requestAllUnpaid(scope(), { dryRun: false }, NOW)).resolves.toMatchObject({ queued: 2000, overCap: false });
+  it("exactly 200 leaves nothing for later", async () => {
+    mocks.balances.listOwingForIsell.mockResolvedValue(many(200));
+    await expect(press()).resolves.toMatchObject({ queued: 200, leftForLater: 0 });
+  });
+
+  it("only the room left today is queued, counted for the London day", async () => {
+    mocks.balances.listOwingForIsell.mockResolvedValue(many(100));
+    mocks.requests.countRequestedOnDay.mockResolvedValue(480);
+    await expect(press()).resolves.toMatchObject({ queued: 20, leftForLater: 80, usedToday: 480, dailyLimit: 500 });
+    expect(mocks.requests.countRequestedOnDay).toHaveBeenCalledWith("org-1", "2026-12-18");
+  });
+
+  it("the day is the UK one, also in summer time", async () => {
+    await isellCheckRequestService.requestAllUnpaid(scope(), { dryRun: true }, new Date("2026-06-30T23:30:00Z"));
+    expect(mocks.requests.countRequestedOnDay).toHaveBeenCalledWith("org-1", "2026-07-01");
+  });
+
+  it("today used up: the preview says so, the press is a 409 and queues nothing", async () => {
+    mocks.requests.countRequestedOnDay.mockResolvedValue(500);
+    expect(await preview()).toMatchObject({ queued: 0, leftForLater: 3, dailyLimitReached: true });
+    await expect(press()).rejects.toMatchObject({ statusCode: 409, code: "ISELL_DAILY_LIMIT", message: "Today's limit of 500 checks is used up. Try again tomorrow." });
+    expect(mocks.requests.upsertManualMany).not.toHaveBeenCalled();
+    expect(mocks.poke).not.toHaveBeenCalled();
+    expect(mocks.recordEntity).not.toHaveBeenCalled();
+  });
+
+  it("the plan's daily figure is the one enforced", async () => {
+    mocks.allowance.getIsellDailyLimit.mockResolvedValue(2);
+    await expect(press()).resolves.toMatchObject({ queued: 2, leftForLater: 1, dailyLimit: 2 });
+  });
+
+  it("a plan with no checks a day says so", async () => {
+    mocks.allowance.getIsellDailyLimit.mockResolvedValue(0);
+    await expect(press()).rejects.toMatchObject({ code: "ISELL_DAILY_LIMIT", message: "Your plan includes no iSell checks a day." });
+  });
+
+  it("an unlimited agency queues everything, whatever was used today", async () => {
+    mocks.allowance.getIsellDailyLimit.mockResolvedValue(null);
+    mocks.requests.countRequestedOnDay.mockResolvedValue(900);
+    mocks.balances.listOwingForIsell.mockResolvedValue(many(700));
+    await expect(press()).resolves.toMatchObject({ queued: 700, leftForLater: 0, maxPerPress: null, dailyLimit: null, dailyLimitReached: false });
+  });
+
+  it("bookings still waiting to be read are skipped, so a second press moves on to the rest", async () => {
+    mocks.requests.openRequestBookingIds.mockResolvedValue(new Set(["b1", "b2"]));
+    const out = await press();
+    expect(out.skipped.alreadyWaiting).toBe(2);
+    expect(queuedIds()).toEqual(["b3"]);
   });
 
   it("hands the caller's own scope to the Balances read (a shop manager only gets their shop there)", async () => {

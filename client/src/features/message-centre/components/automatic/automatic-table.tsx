@@ -15,7 +15,7 @@ interface AutomaticTableProps {
   rowErrors: Partial<Record<AutoMessageKey, string>>;
   busyKey: AutoMessageKey | null;
   onSwitch: (key: AutoMessageKey, on: boolean) => void;
-  onEdit: (key: AutoMessageKey) => void;
+  onEdit: (key: AutoMessageKey, opener: HTMLButtonElement) => void;
 }
 
 export function AutomaticTable({ items, channel, selectedKey, rowErrors, busyKey, onSwitch, onEdit }: AutomaticTableProps) {
@@ -107,7 +107,7 @@ export function AutomaticTable({ items, channel, selectedKey, rowErrors, busyKey
                   type="button"
                   className={cn(BTN_ROW, FOCUS)}
                   aria-label={`Edit ${item.name}`}
-                  onClick={() => onEdit(item.key)}
+                  onClick={(event) => onEdit(item.key, event.currentTarget)}
                   data-testid={`button-edit-${item.key}`}
                 >
                   Edit

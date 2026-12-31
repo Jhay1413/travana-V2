@@ -1,8 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation } from "wouter";
-import { CalendarClock } from "lucide-react";
+import { COMMUNITY_REGION_LABELS } from "@shared/community/community-region";
+import { BOARD_GRID } from "@/components/shared/post-board/classes";
+import { toggleValue } from "@/components/shared/post-board/facets";
+import { GradientTiles } from "@/components/shared/post-board/gradient-tiles";
+import { BoardSearchBox, EmptyResults, RemovablePill, ShowMoreFooter } from "@/components/shared/post-board/results";
+import { shownPercent, shownText } from "@/components/shared/post-board/format";
 import { Spinner } from "@/components/ui/spinner";
-import { useFreeQuoteStatusCounts, useFreeQuotesInfinite } from "@/features/quote/api/use-quote-queries";
+import { useFreeQuoteBoardFacets, useFreeQuoteStatusCounts, useFreeQuotesInfinite } from "@/features/quote/api/use-quote-queries";
 import type { EnrichedQuote } from "@/features/quote/types";
 import { usePostActions } from "@/features/social/api/use-post-actions";
 import { useGeneralPostsInfinite, useGeneralPostStatusCounts } from "@/features/social/api/use-social-post-queries";
@@ -13,13 +18,14 @@ import { SocialPostEditorDialog } from "../editor";
 import { CreatePostMenu } from "../create/create-post-menu";
 import { SchedulePostDialog } from "../schedule/schedule-post-dialog";
 import { useScheduleDialogState } from "../schedule/use-schedule-dialog-state";
-import { buildCountsLine, buildGeneralBoardQuery, buildGridQueryArgs, DEFAULT_GRID_FILTERS, hasActiveFilters, parseGridFilters, serialiseGridFilters, type GridFilters } from "./grid-filters";
-import { GridToolbar } from "./grid-toolbar";
+import { buildBoardFacetParams, buildCountsLine, buildGeneralBoardQuery, buildGridQueryArgs, DEFAULT_GRID_FILTERS, hasActiveFilters, parseGridFilters, serialiseGridFilters, type GridFilters } from "./grid-filters";
+import { allTypesGeneralCount, boardPills, boardStatusCounts, knownTotal, moreLabel, removeBoardPill, resultHeading, statusOptions, typeTiles, type BoardPill } from "./board-view";
+import { SocialFilterPanel } from "./social-filter-panel";
 import { GeneralPostCard } from "./general-post-card";
 import { SocialPostCard } from "./social-post-card";
 import { usePostEditorState } from "./use-post-editor-state";
 
-const MAX_AUTO_FETCHES = 10;
+const PAGE_SIZE = 12;
 
 export interface SocialPostsGridProps {
   /**
@@ -39,10 +45,11 @@ export function SocialPostsGrid({ createOpen, onCreateOpenChange, onCountsChange
   const [filters, setFilters] = useState<GridFilters>(initial);
   const [searchInput, setSearchInput] = useState(initial.q);
   const [tagNames, setTagNames] = useState<string[]>([]);
+  const [tagSearch, setTagSearch] = useState("");
+  const [destSearch, setDestSearch] = useState("");
   const schedule = useScheduleDialogState();
   const editor = usePostEditorState();
   const actions = usePostActions();
-  const loadMoreRef = useRef<HTMLDivElement>(null);
 
   // Debounce the search box into the filters (400ms).
   useEffect(() => {
@@ -64,25 +71,23 @@ export function SocialPostsGrid({ createOpen, onCreateOpenChange, onCountsChange
   // Day bounds are taken when the filters change, so the query key stays stable between renders.
   const queryArgs = useMemo(() => buildGridQueryArgs(filters, tagNames), [filters, tagNames]);
   const { data, isLoading: quotesLoading, isError, fetchNextPage, hasNextPage, isFetchingNextPage } = useFreeQuotesInfinite(...queryArgs);
-  const { data: quoteCounts } = useFreeQuoteStatusCounts(filters.q, tagNames);
+  const facetParams = useMemo(() => buildBoardFacetParams(filters, tagNames), [filters, tagNames]);
+  const { data: facets, isPlaceholderData: facetsStale } = useFreeQuoteBoardFacets(facetParams);
 
   // General posts (no quote) share the board: they are listed first, then the quote cards.
   const generalQuery = useMemo(() => buildGeneralBoardQuery(filters, tagNames), [filters, tagNames]);
   const general = useGeneralPostsInfinite(generalQuery.filter, generalQuery.enabled);
-  const { data: generalCounts } = useGeneralPostStatusCounts({ search: filters.q || undefined }, tagNames.length === 0);
-  const counts = useMemo(() => mergeStatusCounts(quoteCounts, generalCounts), [quoteCounts, generalCounts]);
+  const { search, from, to } = generalQuery.filter;
+  const { data: generalCounts, isPlaceholderData: generalCountsStale } = useGeneralPostStatusCounts({ search, from, to });
 
-  const isLoading = quotesLoading || (generalQuery.enabled && general.isLoading);
-  const countsLine = buildCountsLine(counts);
+  // The hero line describes the whole board, whatever is filtered.
+  const { data: allQuoteCounts } = useFreeQuoteStatusCounts();
+  const { data: allGeneralCounts } = useGeneralPostStatusCounts({});
+  const countsLine = buildCountsLine(mergeStatusCounts(allQuoteCounts, allGeneralCounts));
   useEffect(() => onCountsChange?.(countsLine), [countsLine, onCountsChange]);
 
-  // "Featured" is filtered client-side, so it only covers the posts loaded so far.
-  const quotes = useMemo<EnrichedQuote[]>(() => {
-    const all = data?.pages.flatMap((page) => page.quotes) ?? [];
-    return all.filter(
-      (q) => (filters.tag !== "featured" || !!q.is_featured),
-    );
-  }, [data, filters.tag]);
+  const isLoading = quotesLoading || (generalQuery.enabled && general.isLoading);
+  const quotes = useMemo<EnrichedQuote[]>(() => data?.pages.flatMap((page) => page.quotes) ?? [], [data]);
 
   const generalPosts = useMemo(
     () => (generalQuery.enabled ? (general.data?.pages.flatMap((page) => page.items) ?? []) : []),
@@ -90,7 +95,7 @@ export function SocialPostsGrid({ createOpen, onCreateOpenChange, onCountsChange
   );
   const items = useMemo(() => buildBoardItems(generalPosts, quotes), [generalPosts, quotes]);
 
-  // Paging: the general posts load first, one page per scroll, then the quote pages carry on as before.
+  // Paging: the general posts load first, one page per press, then the quote pages carry on as before.
   const generalHasNext = generalQuery.enabled && !!general.hasNextPage;
   const hasMore = generalHasNext || !!hasNextPage;
   const isFetchingMore = isFetchingNextPage || general.isFetchingNextPage;
@@ -98,27 +103,6 @@ export function SocialPostsGrid({ createOpen, onCreateOpenChange, onCountsChange
     if (generalHasNext) void general.fetchNextPage();
     else void fetchNextPage();
   }, [generalHasNext, general, fetchNextPage]);
-
-  // Featured is filtered client-side, so a page can come back with no matches: keep pulling pages
-  // (bounded) until something shows up or the list ends, otherwise the sentinel would never appear.
-  const autoFetches = useRef(0);
-  useEffect(() => {
-    autoFetches.current = 0;
-  }, [filters, tagNames]);
-  useEffect(() => {
-    if (items.length > 0 || !hasMore || isFetchingMore || isLoading) return;
-    if (autoFetches.current >= MAX_AUTO_FETCHES) return;
-    autoFetches.current += 1;
-    loadMore();
-  }, [items.length, hasMore, isFetchingMore, isLoading, loadMore]);
-
-  useEffect(() => {
-    const node = loadMoreRef.current;
-    if (!node || !hasMore || isFetchingMore) return;
-    const observer = new IntersectionObserver((entries) => { if (entries[0].isIntersecting) loadMore(); }, { threshold: 0.1 });
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, [hasMore, isFetchingMore, loadMore, items.length]);
 
   // Deep link /social-posts?schedule=<postId> (from Community Posts): open that general post's editor, where it is scheduled.
   // The post is fetched by id once on mount (stale and unmounted responses are dropped inside openGeneralById);
@@ -149,92 +133,124 @@ export function SocialPostsGrid({ createOpen, onCreateOpenChange, onCountsChange
   const clearFilters = () => {
     setFilters(DEFAULT_GRID_FILTERS);
     setSearchInput("");
+    setTagSearch("");
+    setDestSearch("");
     setTagNames([]);
   };
 
+  const removePill = (pill: BoardPill) => {
+    const next = removeBoardPill({ filters, tagNames }, pill);
+    setFilters(next.filters);
+    setTagNames(next.tagNames);
+    if (pill.key === "q") setSearchInput("");
+  };
+
+  const pills = boardPills(filters, tagNames);
+  const hasActive = hasActiveFilters(filters, tagNames) || searchInput.trim() !== "";
+  const total = facetsStale || generalCountsStale ? undefined : knownTotal(filters, tagNames, facets?.total, generalCounts);
+  const generalTotal = generalQuery.enabled ? general.data?.pages[general.data.pages.length - 1]?.total : undefined;
+  const generalLeft = generalTotal === undefined ? undefined : generalTotal - generalPosts.length;
+  const tiles = typeTiles(facets, filters.types, allTypesGeneralCount(filters, tagNames, generalCounts));
+  // A different set of types means a different set of places, so the picked places are dropped.
+  const pickTile = (key: string) => {
+    const type = facets?.types.find((t) => t.key === key)?.key;
+    if (key === "all") update({ types: [], dests: [] });
+    else if (type) update({ types: toggleValue(filters.types, type), dests: [] });
+  };
+
   return (
-    <div className="flex flex-col gap-3.5">
-      <GridToolbar
-        search={searchInput}
-        onSearchChange={setSearchInput}
-        status={filters.status}
-        onStatusChange={(status) => update({ status })}
-        counts={counts}
-        when={filters.when}
-        onWhenChange={(when) => update({ when })}
-        from={filters.from}
-        to={filters.to}
-        onRangeChange={(range) => update(range)}
-        tag={filters.tag}
-        onTagChange={(tag) => update({ tag })}
-        tagNames={tagNames}
-        onTagNamesChange={setTagNames}
-      />
-      {filters.tag === "featured" && (
-        <p className="text-[12px] text-social-muted">Featured deals are filtered from the posts loaded so far. Scroll to load more.</p>
-      )}
+    <div className="flex flex-col gap-[18px]">
+      <GradientTiles label="Holiday type" tiles={tiles} onPick={pickTile} />
 
-      {isLoading ? (
-        <div className="flex justify-center py-20"><Spinner className="h-8 w-8" /></div>
-      ) : isError ? (
-        <p className="py-16 text-center text-sm font-medium text-red-600">Failed to load posts. Please try refreshing the page.</p>
-      ) : items.length === 0 && hasMore ? (
-        <div className="flex justify-center py-20"><Spinner className="h-8 w-8" /></div>
-      ) : items.length === 0 ? (
-        <div className="rounded-2xl border border-social-border bg-card p-12 text-center" data-testid="empty-social-posts">
-          <CalendarClock className="mx-auto mb-3 h-10 w-10 text-social-muted" />
-          {hasActiveFilters(filters, tagNames) ? (
-            <>
-              <p className="text-sm font-semibold">No posts match these filters</p>
-              <button type="button" onClick={clearFilters} className="mt-2 text-sm font-medium text-social-orange-text hover:underline">
-                Clear filters
-              </button>
-            </>
+      <div className="flex flex-col items-start gap-5 lg:flex-row">
+        <SocialFilterPanel
+          filters={filters}
+          onChange={update}
+          tagNames={tagNames}
+          onTagNamesChange={setTagNames}
+          tagSearch={tagSearch}
+          onTagSearchChange={setTagSearch}
+          statuses={statusOptions(filters.status, boardStatusCounts(filters, tagNames, facets, generalCounts))}
+          destValues={facets?.dests}
+          destSearch={destSearch}
+          onDestSearchChange={setDestSearch}
+          pickedTypeLabels={filters.types.map((type) => COMMUNITY_REGION_LABELS[type])}
+          hasActive={hasActive}
+          onClearAll={clearFilters}
+        />
+
+        <section aria-labelledby="social-results" className="flex min-w-0 flex-1 flex-col gap-3.5 self-stretch">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <BoardSearchBox label="Search social posts" placeholder="Search title, hotel, destination" value={searchInput} onChange={setSearchInput} testId="input-search-social-posts" />
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            <h2 id="social-results" className="m-0 mr-2 text-[16px] font-semibold" data-testid="text-result-count">
+              {isLoading || isError ? "Posts" : resultHeading(total, items.length)}
+            </h2>
+            {pills.map((pill) => (
+              <RemovablePill key={`${pill.key}:${pill.value}`} label={pill.label} ariaLabel={pill.aria} onRemove={() => removePill(pill)} testId={`pill-${pill.key}-${pill.value}`} />
+            ))}
+          </div>
+
+          {isLoading ? (
+            <div className="flex justify-center py-20"><Spinner className="h-8 w-8" /></div>
+          ) : isError ? (
+            <p className="py-16 text-center text-sm font-medium text-red-600">Failed to load posts. Please try refreshing the page.</p>
+          ) : items.length === 0 ? (
+            hasActiveFilters(filters, tagNames) ? (
+              <EmptyResults
+                title="No posts match these filters"
+                hint={pills.length > 1 ? "Try removing one of the filters above." : "Try another status, date or holiday type."}
+                onClear={clearFilters}
+                testId="empty-social-posts"
+              />
+            ) : (
+              <EmptyResults title="No social posts yet" hint="Create one from a quote and Luna writes the first draft." testId="empty-social-posts" />
+            )
           ) : (
-            <>
-              <p className="text-sm font-semibold">No social posts yet</p>
-              <p className="mt-1 text-xs text-social-muted">Create one from a quote and Luna writes the first draft.</p>
-            </>
+            <div className={BOARD_GRID}>
+              {items.map((item) => item.kind === "general" ? (
+                <GeneralPostCard
+                  key={item.key}
+                  post={item.post}
+                  busy={actions.busyQuoteId === item.post.id}
+                  onEdit={editor.openGeneral}
+                  onMoveToDrafts={(post) => void actions.moveGeneralToDrafts(post.id)}
+                  onDelete={(post) => void actions.deleteGeneralPost(post.id)}
+                />
+              ) : (
+                <SocialPostCard
+                  key={item.key}
+                  quote={item.quote}
+                  isGenerating={editor.generatingQuoteId === item.quote.id}
+                  busy={actions.busyQuoteId === item.quote.id}
+                  onEdit={editor.openEditor}
+                  onGenerate={editor.generate}
+                  onSchedule={openSchedule}
+                  onTogglePortal={actions.togglePortal}
+                  onToggleFeatured={actions.toggleFeatured}
+                  onMoveToDrafts={actions.moveToDrafts}
+                  onDelete={actions.deletePost}
+                />
+              ))}
+            </div>
           )}
-        </div>
-      ) : (
-        <div className="grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(290px,1fr))]">
-          {items.map((item) => item.kind === "general" ? (
-            <GeneralPostCard
-              key={item.key}
-              post={item.post}
-              busy={actions.busyQuoteId === item.post.id}
-              onEdit={editor.openGeneral}
-              onMoveToDrafts={(post) => void actions.moveGeneralToDrafts(post.id)}
-              onDelete={(post) => void actions.deleteGeneralPost(post.id)}
-            />
-          ) : (
-            <SocialPostCard
-              key={item.key}
-              quote={item.quote}
-              isGenerating={editor.generatingQuoteId === item.quote.id}
-              busy={actions.busyQuoteId === item.quote.id}
-              onEdit={editor.openEditor}
-              onGenerate={editor.generate}
-              onSchedule={openSchedule}
-              onTogglePortal={actions.togglePortal}
-              onToggleFeatured={actions.toggleFeatured}
-              onMoveToDrafts={actions.moveToDrafts}
-              onDelete={actions.deletePost}
-            />
-          ))}
-        </div>
-      )}
 
-      {generalQuery.enabled && general.isError && (
-        <p className="text-center text-[12px] text-social-muted" data-testid="text-general-posts-error">General posts could not be loaded. The other posts are shown.</p>
-      )}
+          {generalQuery.enabled && general.isError && (
+            <p className="text-center text-[12px] text-[#4B5563]" data-testid="text-general-posts-error">General posts could not be loaded. The other posts are shown.</p>
+          )}
 
-      {!isError && !isLoading && (hasMore || items.length > 0) && (
-        <div ref={loadMoreRef} className="flex items-center justify-center py-8 text-sm text-social-muted">
-          {isFetchingMore ? <Spinner className="h-5 w-5" /> : !hasMore ? "No more posts to load" : null}
-        </div>
-      )}
+          {!isLoading && !isError && hasMore && (
+            <ShowMoreFooter
+              progress={total === undefined ? undefined : { text: shownText(items.length, total), percent: shownPercent(items.length, total) }}
+              label={moreLabel({ total, shown: items.length, generalLeft, pageSize: PAGE_SIZE })}
+              busy={isFetchingMore}
+              onClick={loadMore}
+            />
+          )}
+        </section>
+      </div>
 
       <SocialPostEditorDialog {...editor.editorProps} />
       {schedule.target && (

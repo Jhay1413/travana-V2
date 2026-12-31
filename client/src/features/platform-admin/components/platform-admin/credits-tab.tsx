@@ -29,6 +29,8 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
+import { UnlimitedSwitch } from "./unlimited-switch";
+import { allowanceSourceLabel, followPlanHint, parseOverrideInput } from "@/features/platform-admin/lib/allowance-override";
 import type { CreditChargeRow, CreditUsageRow, ChargeStatus } from "@/features/platform-admin/api/platform-admin.api";
 
 const formatCents = (n: number) => `$${(n / 100).toFixed(2)}`;
@@ -55,7 +57,8 @@ export function CreditsTab({ orgId, orgName }: { orgId: string; orgName: string 
     return <div className="flex h-24 items-center justify-center"><Loader2 className="h-4 w-4 animate-spin text-black/40" /></div>;
   }
 
-  const usagePct = summary.currentPeriod.allowance === 0
+  // null = unlimited.
+  const usagePct = !summary.currentPeriod.allowance
     ? 0
     : Math.min(100, Math.round((summary.currentPeriod.creditsUsed / summary.currentPeriod.allowance) * 100));
 
@@ -66,7 +69,7 @@ export function CreditsTab({ orgId, orgName }: { orgId: string; orgName: string 
           <div className="flex items-end gap-2">
             <div className="text-3xl font-semibold" data-testid="text-credits-used">{summary.currentPeriod.creditsUsed}</div>
             <div className="pb-1 text-sm text-black/50 dark:text-white/50">
-              / {summary.currentPeriod.allowance}
+              / {summary.currentPeriod.allowance ?? "Unlimited"}
               {summary.currentPeriod.creditsGranted > 0 && (
                 <span className="text-xs text-black/40"> (+{summary.currentPeriod.creditsGranted} granted)</span>
               )}
@@ -87,7 +90,7 @@ export function CreditsTab({ orgId, orgName }: { orgId: string; orgName: string 
             </div>
           ) : (
             <div className="mt-2 text-xs text-black/50 dark:text-white/50">
-              {summary.currentPeriod.remaining} remaining
+              {summary.currentPeriod.remaining === null ? "Never out of allowance" : `${summary.currentPeriod.remaining} remaining`}
             </div>
           )}
           {!summary.enabled && (
@@ -97,12 +100,13 @@ export function CreditsTab({ orgId, orgName }: { orgId: string; orgName: string 
           )}
         </SummaryCard>
 
-        <SummaryCard label="Monthly limit" hint="Free tier">
-          <div className="text-3xl font-semibold" data-testid="text-monthly-limit">{summary.monthlyLimit}</div>
+        <SummaryCard label="Monthly limit" hint={summary.monthlyLimit === null ? "No text allowance" : allowanceSourceLabel(summary.limitOverride, summary.planLimit)}>
+          <div className="text-3xl font-semibold" data-testid="text-monthly-limit">{summary.monthlyLimit ?? "Unlimited"}</div>
           <div className="text-xs text-black/50 dark:text-white/50">SMS / month</div>
           <Button variant="outline" size="sm" className="mt-3" onClick={() => setLimitOpen(true)} data-testid="button-edit-limit">
             <Pencil className="mr-1 h-3 w-3" /> Edit
           </Button>
+          <UnlimitedSwitch orgId={orgId} kind="sms" label="Unlimited" />
         </SummaryCard>
 
         <SummaryCard label="Overage price" hint="per SMS">
@@ -127,7 +131,8 @@ export function CreditsTab({ orgId, orgName }: { orgId: string; orgName: string 
       <EditLimitDialog
         orgId={orgId}
         orgName={orgName}
-        currentLimit={summary.monthlyLimit}
+        currentOverride={summary.limitOverride}
+        planLimit={summary.planLimit}
         currentEnabled={summary.enabled}
         open={limitOpen}
         onOpenChange={setLimitOpen}
@@ -343,30 +348,31 @@ function UsageHistoryPanel({ orgId }: { orgId: string }) {
 }
 
 function EditLimitDialog({
-  orgId, orgName, currentLimit, currentEnabled, open, onOpenChange,
+  orgId, orgName, currentOverride, planLimit, currentEnabled, open, onOpenChange,
 }: {
   orgId: string;
   orgName: string;
-  currentLimit: number;
+  currentOverride: number | null;
+  planLimit: number | null;
   currentEnabled: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
-  const [limit, setLimit] = useState(String(currentLimit));
+  const [limit, setLimit] = useState(currentOverride === null ? "" : String(currentOverride));
   const [enabled, setEnabled] = useState(currentEnabled);
   const [error, setError] = useState<string | null>(null);
   const update = useUpdateCreditLimit();
 
   useEffect(() => {
     if (!open) return;
-    setLimit(String(currentLimit));
+    setLimit(currentOverride === null ? "" : String(currentOverride));
     setEnabled(currentEnabled);
     setError(null);
-  }, [open, currentLimit, currentEnabled]);
+  }, [open, currentOverride, currentEnabled]);
 
   const handleSave = async () => {
-    const n = Number(limit);
-    if (!Number.isInteger(n) || n < 0) { setError("Limit must be a non-negative whole number."); return; }
+    const n = parseOverrideInput(limit);
+    if (n === "invalid") { setError("Limit must be a non-negative whole number, or empty to follow the plan."); return; }
     setError(null);
     try {
       await update.mutateAsync({ orgId, limit: n, enabled });
@@ -381,12 +387,26 @@ function EditLimitDialog({
       <DialogContent data-testid="dialog-edit-limit">
         <DialogHeader>
           <DialogTitle>Edit monthly credit limit — {orgName}</DialogTitle>
-          <DialogDescription>Free SMS per UTC calendar month. Anything beyond this is billed at the overage rate.</DialogDescription>
+          <DialogDescription>
+            Texts per UTC calendar month. Anything beyond this is recorded at the overage rate. Leave empty to follow the plan.
+          </DialogDescription>
         </DialogHeader>
         <div className="space-y-3">
           <div>
             <label className="text-sm font-medium">Monthly limit</label>
-            <Input type="number" min={0} value={limit} onChange={(e) => setLimit(e.target.value)} data-testid="input-monthly-limit" />
+            <div className="flex gap-2">
+              <Input
+                type="number"
+                min={0}
+                placeholder={followPlanHint(planLimit, "default 100")}
+                value={limit}
+                onChange={(e) => setLimit(e.target.value)}
+                data-testid="input-monthly-limit"
+              />
+              <Button type="button" variant="outline" onClick={() => setLimit("")} data-testid="button-limit-follow-plan">
+                Follow plan
+              </Button>
+            </div>
           </div>
           <label className="flex items-center gap-2 text-sm">
             <input

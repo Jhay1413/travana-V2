@@ -29,6 +29,10 @@ export const teamApi = {
     return data;
   },
 
+  setMemberSells: async (userId: string, sells: boolean): Promise<void> => {
+    await axiosClient.put(TEAM_ENDPOINTS.memberSells(userId), { sells });
+  },
+
   getOverview: async (): Promise<TeamOverview> => {
     const { data } = await axiosClient.get<TeamOverview>(TEAM_ENDPOINTS.overview);
     return data;

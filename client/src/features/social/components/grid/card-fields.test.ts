@@ -1,12 +1,18 @@
 import { describe, expect, it } from "vitest";
 import type { EnrichedQuote } from "@/features/quote/types";
-import { cardPriceLabel, deleteCopy, getCardFields, postPlatforms, whenLabel } from "./card-fields";
+import { deleteCopy, getCardFields, postPlatforms, whenLabel } from "./card-fields";
 
 function quote(overrides: Record<string, unknown>): EnrichedQuote {
   return { num_of_nights: 7, ...overrides } as unknown as EnrichedQuote;
 }
 
 describe("getCardFields", () => {
+  it("writes the date like the Community posts cards", () => {
+    const date = (travel_date: string | null) => getCardFields(quote({ quote_type: "package", travel_date })).find((f) => f.label === "Travel date")?.value;
+    expect(date("2027-02-28")).toBe("28 Feb 2027");
+    expect(date(null)).toBe("—");
+  });
+
   it("returns hotel fields by default", () => {
     const labels = getCardFields(quote({ quote_type: "package" })).map((f) => f.label);
     expect(labels).toEqual(["Departing", "Nights", "Board", "Travel date"]);
@@ -22,16 +28,6 @@ describe("getCardFields", () => {
     const fields = getCardFields(quote({ quote_type: "hot_tub_break", park_name: "Oak Park" }));
     expect(fields.map((f) => f.label)).toEqual(["Park", "Lodge", "Nights", "Check-in"]);
     expect(fields[0].value).toBe("Oak Park");
-  });
-});
-
-describe("cardPriceLabel", () => {
-  it("prefers the per-person price", () => {
-    expect(cardPriceLabel(quote({ price_per_person: "1379", sales_price: "2758" }))).toBe("£1,379.00pp");
-  });
-
-  it("falls back to the sales price", () => {
-    expect(cardPriceLabel(quote({ price_per_person: null, sales_price: "2758" }))).toBe("£2758.00");
   });
 });
 

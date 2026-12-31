@@ -1,6 +1,6 @@
 /**
- * The Balances page (/agency/balances): hero totals, the four bucket tiles, the filter chips ("All owing" = owing + no price set),
- * agent chips, search and paging. Real server and database. Nothing is sent.
+ * The Balances page (/agency/balances): hero totals, the four bucket tiles, the filter chips (opens on "Balances due"; "All owing" = owing + no price set),
+ * the agent dropdown, the due date filter, search and paging. Real server and database. Nothing is sent.
  *
  * Seeded (default operator weeks 14, so the balance is due 98 days before travel; every booking is GBP 2,400; T = today):
  *   A  +10 days  by Ann (shop 1)   overdue, travels within 2 weeks
@@ -17,6 +17,7 @@ import {
   TRAVEL,
   balanceRowIds,
   clearPrice,
+  inDays,
   insertPayment,
   list,
   openBalances,
@@ -88,14 +89,20 @@ test.describe("Balances page", () => {
     await expect(page.getByTestId("tile-balances-later-value")).toHaveText(pounds(240_000));
 
     // Chips: "All owing" holds the five owing plus the no-price booking.
+    await expect(page.getByTestId("chip-balances-due")).toHaveText("Balances due 4");
+    await expect(page.getByTestId("chip-balances-due")).toHaveAttribute("aria-pressed", "true");
     await expect(page.getByTestId("chip-balances-all")).toHaveText("All owing 6");
     await expect(page.getByTestId("chip-balances-overdue")).toHaveText("Overdue 2");
     await expect(page.getByTestId("chip-balances-week")).toHaveText("This week 1");
     await expect(page.getByTestId("chip-balances-month")).toHaveText("Within a month 1");
-    await expect(page.getByTestId("chip-balances-later")).toHaveText("Later 1");
+    await expect(page.getByTestId("chip-balances-later")).toHaveCount(0);
     await expect(page.getByTestId("chip-balances-paid")).toHaveText("Paid in full 0");
 
+    // Balances due (the default): overdue and due within a month, without the later or the no-price booking.
+    await expect.poll(() => balanceRowIds(page)).toEqual([a.bookingId, b.bookingId, c.bookingId, d.bookingId]);
+
     // All owing, soonest due date first: A (most overdue), B, C, D, E; the no-price booking is in the list too.
+    await page.getByTestId("chip-balances-all").click();
     await expect.poll(async () => (await balanceRowIds(page)).length).toBe(6);
     expect((await balanceRowIds(page)).filter((id) => id !== f.bookingId)).toEqual([a.bookingId, b.bookingId, c.bookingId, d.bookingId, e.bookingId]);
     expect(await balanceRowIds(page)).toContain(f.bookingId);
@@ -105,6 +112,7 @@ test.describe("Balances page", () => {
     const { w, f } = await seed(page);
     await signIn(page, w.admin.email);
     await openBalances(page);
+    await page.getByTestId("chip-balances-all").click();
     const row = page.getByTestId(`row-balance-${f.bookingId}`);
     await expect(row).toHaveAttribute("data-status", "no_total");
     await expect(row).toContainText("No price set");
@@ -115,7 +123,7 @@ test.describe("Balances page", () => {
     await expect(page.getByTestId("input-payment-amount")).toHaveCount(0);
   });
 
-  test("tiles and chips filter the list; pressing the active tile clears it; the agent chips and the search narrow it", async ({ page }) => {
+  test("tiles and chips filter the list; pressing the active tile clears it; the agent dropdown and the search narrow it", async ({ page }) => {
     const { w, a, b, c, d, e } = await seed(page);
     await signIn(page, w.admin.email);
     await openBalances(page);
@@ -125,22 +133,24 @@ test.describe("Balances page", () => {
     await expect.poll(() => balanceRowIds(page)).toEqual([a.bookingId, b.bookingId]);
     await expect(page.getByTestId("text-balances-list-title")).toContainText("Overdue");
     await page.getByTestId("tile-balances-overdue").click();
-    await expect(page.getByTestId("chip-balances-all")).toHaveAttribute("aria-pressed", "true");
-    await expect(page.getByTestId("text-balances-list-count")).toHaveText("6");
+    await expect(page.getByTestId("chip-balances-due")).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByTestId("text-balances-list-title")).toContainText("Balances due");
+    await expect(page.getByTestId("text-balances-list-count")).toHaveText("4");
 
     await page.getByTestId("chip-balances-week").click();
     await expect.poll(() => balanceRowIds(page)).toEqual([c.bookingId]);
     await page.getByTestId("chip-balances-month").click();
     await expect.poll(() => balanceRowIds(page)).toEqual([d.bookingId]);
-    await page.getByTestId("chip-balances-later").click();
-    await expect.poll(() => balanceRowIds(page)).toEqual([e.bookingId]);
+    // Due later is a figure, not a button.
+    await expect(page.getByTestId("tile-balances-later")).not.toHaveAttribute("aria-pressed", /.*/);
     await page.getByTestId("chip-balances-all").click();
 
-    // Agent chips: Sam (shop 2) has only D.
-    const samChip = page.locator('[data-testid^="chip-balances-agent-"]', { hasText: "Sam Secondshop" });
-    await samChip.click();
+    // Agent dropdown: Sam (shop 2) has only D.
+    await page.getByTestId("select-balances-agent").click();
+    await page.getByRole("option", { name: "Sam Secondshop" }).click();
     await expect.poll(() => balanceRowIds(page)).toEqual([d.bookingId]);
-    await page.getByTestId("chip-balances-agent-all").click();
+    await page.getByTestId("select-balances-agent").click();
+    await page.getByRole("option", { name: "Every agent" }).click();
     await expect.poll(async () => (await balanceRowIds(page)).length).toBe(6);
 
     // Search by client name.
@@ -148,6 +158,43 @@ test.describe("Balances page", () => {
     await expect.poll(() => balanceRowIds(page)).toEqual([c.bookingId]);
     await page.getByTestId("input-balances-search").fill("zzzz-nothing");
     await expect(page.getByTestId("balances-empty")).toBeVisible();
+  });
+
+  test("the due date filter: a month or custom dates leave a date-window chip for All owing; From after To sends nothing; a date chip clears them", async ({ page }) => {
+    const { w, c, e } = await seed(page);
+    await signIn(page, w.admin.email);
+    await openBalances(page);
+    const due = inDays(TRAVEL.later - 98); // E's due date
+
+    await page.getByTestId("select-balances-due").click();
+    await page.getByRole("option", { name: "Custom dates" }).click();
+    await page.getByTestId("input-balances-due-from").fill(due);
+    await expect(page.getByTestId("chip-balances-all")).toHaveAttribute("aria-pressed", "true");
+    await page.getByTestId("input-balances-due-to").fill(due);
+    await expect.poll(() => balanceRowIds(page)).toEqual([e.bookingId]);
+    await expect(page.getByTestId("text-balances-list-count")).toHaveText("1");
+    await expect(page.getByTestId("text-balances-list-dates")).toContainText("due ");
+
+    const sent: string[] = [];
+    page.on("request", (r) => {
+      if (r.url().includes("dueFrom=")) sent.push(r.url());
+    });
+    await page.getByTestId("input-balances-due-to").fill(inDays(1));
+    await expect(page.getByTestId("text-balances-due-error")).toHaveText("The From date must be on or before the To date.");
+    expect(sent).toHaveLength(0);
+    expect((await page.request.get(`/api/v2/balances?dueFrom=${due}&dueTo=${inDays(1)}`)).status()).toBe(400);
+
+    await page.getByTestId("button-balances-due-clear").click();
+    await expect(page.getByTestId("text-balances-list-dates")).toHaveCount(0);
+
+    // A date chip drops the picked dates.
+    await page.getByTestId("select-balances-due").click();
+    await page.getByRole("option", { name: "Custom dates" }).click();
+    await page.getByTestId("input-balances-due-from").fill(inDays(400));
+    await expect(page.getByTestId("balances-empty")).toHaveText("No balances match those filters.");
+    await page.getByTestId("chip-balances-week").click();
+    await expect.poll(() => balanceRowIds(page)).toEqual([c.bookingId]);
+    await expect(page.getByTestId("text-balances-list-dates")).toHaveCount(0);
   });
 
   test("paid in full: part-paid stays owing with its percentage; payments that reach the total, and an old Fully paid tick, move a booking to Paid in full", async ({ page }) => {

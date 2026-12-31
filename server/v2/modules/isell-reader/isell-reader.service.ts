@@ -5,7 +5,7 @@ import type { IsellOverview } from "@shared/isell-import/isell-overview.contract
 import { isellSettingsRepository } from "../isell-settings/isell-settings.repository";
 import type { IsellClient } from "./isell-reader.client";
 import { IsellReaderError } from "./isell-reader.errors";
-import { parseOverview } from "./isell-reader.overview-parser";
+import { parseOverview, parseOverviewMoney } from "./isell-reader.overview-parser";
 import { parseReceipts, parseSearch, type ParsedReceiptsPage } from "./isell-reader.parser";
 import { withReaderSession } from "./isell-reader.session";
 
@@ -51,6 +51,29 @@ async function findBookingId(client: IsellClient, hayRef: string): Promise<strin
   return parsed.bookingId;
 }
 
+/** The database keeps numeric(10,2). */
+const MAX_PENCE = 9_999_999_999;
+const fits = (pence: number | null): number | null => (pence !== null && Math.abs(pence) <= MAX_PENCE ? pence : null);
+
+/**
+ * iSell's "Total Cost" and "Profit" from the booking's Overview, read in the same session after the receipts succeeded. It is an
+ * extra: whatever goes wrong here (page gone, layout, timeout, rate limit, another booking's page) gives nulls and never fails
+ * the read, pauses the agency or backs it off. A total of zero or less is not a total.
+ */
+async function readOverviewMoney(client: IsellClient, bookingId: string, hayRef: string, tradingName: string): Promise<{ totalCostPence: number | null; profitPence: number | null }> {
+  const none = { totalCostPence: null, profitPence: null };
+  try {
+    const money = parseOverviewMoney(await client.getOverviewHtml(bookingId));
+    if (normaliseHaysRef(money.reference) !== hayRef || !sameName(money.tradingName, tradingName)) return none;
+    const total = fits(money.totalCostPence);
+    return { totalCostPence: total !== null && total > 0 ? total : null, profitPence: fits(money.profitPence) };
+  } catch (err) {
+    // Error codes and names only: never a reference or page text.
+    console.warn("[isell-reader] overview not read:", err instanceof IsellReaderError ? err.code : err instanceof Error ? err.name : "error");
+    return none;
+  }
+}
+
 function pageMatches(page: ParsedReceiptsPage, hayRef: string): boolean {
   return normaliseHaysRef(page.reference) === hayRef;
 }
@@ -91,7 +114,9 @@ export const isellReaderService = {
       }
       if (!sameName(page.tradingName, expected)) throw new IsellReaderError("wrong_agency", "trading name differs");
       if (!bookingId) throw new IsellReaderError("not_found");
+      const money = await readOverviewMoney(client, bookingId, hayRef, expected);
       return {
+        ...money,
         haysRef: hayRef,
         isellBookingId: bookingId,
         bookedOn: page.bookedOn,
@@ -140,6 +165,8 @@ export const isellReaderService = {
           tradingName: receipts.tradingName,
           receipts: receipts.receipts,
           refunds: receipts.refunds,
+          totalCostPence: fits(overview.financials.totalCost),
+          profitPence: fits(overview.financials.profit),
         },
       };
     });

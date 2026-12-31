@@ -2,7 +2,6 @@ import { AppError } from "../../utils/error-handler";
 import { holdsHomeworkerRole, type Scope } from "../../utils/scope";
 import { isSendSevenConfigured } from "../../utils/sendseven";
 import { channelsService } from "../channels/channels.service";
-import { contactLinkService } from "../contact-link/contact-link.service";
 import { conversationsService } from "../conversations/conversations.service";
 import { messagesService } from "../messages/messages.service";
 import type { SsMessage } from "../messages/messages.types";
@@ -23,6 +22,7 @@ import {
   sendTemplate,
   templateRecipient,
 } from "../whatsapp-templates/whatsapp-delivery.service";
+import { resolveWhatsappRecipient } from "../whatsapp-templates/whatsapp-recipient.service";
 import { whatsappSettingsService } from "../whatsapp-templates/whatsapp-settings.service";
 import type { SendTemplateResponse } from "../whatsapp-templates/whatsapp-templates.types";
 import type {
@@ -60,6 +60,8 @@ interface TemplateSendContext {
   quoteValidUntil: string | null;
   /** Linked SendSeven contact; null when the client is unlinked and the send goes by phone number. */
   contactId: string | null;
+  /** The linked contact set aside for this send (not the profile number): a delivered send re-links the client. */
+  replacesContactId: string | null;
   channelId: string;
   conversationId: string | null;
   settings: QuoteTemplateSettings;
@@ -102,9 +104,14 @@ async function sendViaTemplate(ctx: TemplateSendContext): Promise<SendQuoteWhats
   if (res.success === true) {
     sendGuard.record(guardKey);
     // The template path used to skip the staff-send side effects (usage, auto-assign, realtime, AI pause).
-    await messagesService.afterStaffSend(ctx.orgId, res.conversation_id, ctx.userId);
-    // Sent by phone number alone: SendSeven made a contact we have not linked yet.
-    if (!ctx.contactId) await linkClientToConversationContact(res.conversation_id, ctx.clientId, ctx.scope);
+    await messagesService.afterStaffSend(ctx.orgId, res.conversation_id, ctx.userId, {
+      type: "quote_link",
+      branchId: ctx.scope.branchId,
+      channelId: ctx.channelId,
+      channelType: "whatsapp",
+    });
+    // Sent by phone number alone (SendSeven made a contact we have not linked yet), or to the profile number's contact.
+    if (!ctx.contactId || ctx.replacesContactId) await linkClientToConversationContact(res.conversation_id, ctx.clientId, ctx.scope);
     return { status: "sent", conversationId: res.conversation_id, viaTemplate: true };
   }
   const reason = res.error_details ?? res.error ?? "unknown error";
@@ -147,10 +154,11 @@ export const quoteWhatsappService = {
     const orgId = scope.orgId;
     if (!orgId || !isSendSevenConfigured()) return fallback("not_configured");
 
-    const link = await contactLinkService.getByClient(clientId, scope);
     const settings = await whatsappSettingsService.getQuote(orgId);
     const channel = pickWhatsappChannel(await channelsService.listChannels(true), settings.channelId);
     if (!channel) return fallback("no_channel");
+    // The profile number wins over a linked contact with a different one.
+    const recipient = await resolveWhatsappRecipient({ orgId, clientId, profilePhone: client.phoneNumber });
 
     const templateCtx = (conversationId: string | null): TemplateSendContext => ({
       orgId,
@@ -162,7 +170,8 @@ export const quoteWhatsappService = {
       clientPhone: client.phoneNumber,
       quoteUrl,
       quoteValidUntil: options?.details.validUntil ?? null,
-      contactId: link.contactId,
+      contactId: recipient.contactId,
+      replacesContactId: recipient.replacesContactId,
       channelId: channel.id,
       conversationId,
       settings,
@@ -172,12 +181,14 @@ export const quoteWhatsappService = {
     // Unlinked client: no conversation to check or reopen. With a template and a
     // phone number the template is sent by number; otherwise the agent is told to
     // link the client (the fallback copy says so).
-    if (!link.contactId) {
-      if (!settings.templateName || !normalisePhone(client.phoneNumber)) return fallback("no_contact");
+    if (!recipient.contactId) {
+      if (!settings.templateName || !normalisePhone(client.phoneNumber)) {
+        return fallback(recipient.replacesContactId ? "window_closed" : "no_contact");
+      }
       return await sendViaTemplate(templateCtx(null));
     }
 
-    const lookup = { contact_id: link.contactId, channel_id: channel.id };
+    const lookup = { contact_id: recipient.contactId, channel_id: channel.id };
     const existing = (await conversationsService.checkExisting(lookup)) as CheckExistingResponse;
     // Decide from the existing conversation first, so we never reopen a closed
     // conversation just to fall back.
@@ -203,6 +214,7 @@ export const quoteWhatsappService = {
         orgId,
         { conversation_id: conversationId, channel_id: channel.id, message_type: "text", text },
         userId,
+        { type: "quote_link", branchId: scope.branchId, channelType: "whatsapp" },
       );
     } catch (err) {
       if (isWindowRejection(err)) return await sendViaTemplate(templateCtx(conversationId));
@@ -214,6 +226,7 @@ export const quoteWhatsappService = {
       throw new AppError(reason || "WhatsApp message failed to send", 502);
     }
     sendGuard.record(guardKey);
+    if (recipient.replacesContactId) await linkClientToConversationContact(conversationId, clientId, scope);
     return { status: "sent", conversationId };
   },
 

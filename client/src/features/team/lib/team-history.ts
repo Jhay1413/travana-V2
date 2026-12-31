@@ -43,8 +43,10 @@ export function historyWhat(item: TeamHistoryItem): string {
     case "invite.revoke":
       return `Invite to ${d.email || "a team member"} cancelled`;
     case "user.role.add":
+      if (d.role === "agent") return `${who} now also sells`;
       return d.role ? `${who} now also has the ${roleName(d.role)} role` : generic;
     case "user.role.remove":
+      if (d.role === "agent") return `${who} no longer sells`;
       return d.role ? `${who} no longer has the ${roleName(d.role)} role` : generic;
     case "homeworker.share.change":
       return d.fromSharePercent === undefined && d.toSharePercent === undefined

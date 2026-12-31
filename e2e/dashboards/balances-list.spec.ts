@@ -6,7 +6,8 @@
  * Seeded (default operator weeks = 14, so the final balance is due 98 days before travel; T = today):
  *   shop 1 (Ann): A +60 days (due T-38), B +20 (due T-78), C +150 (due T+52), D +120 (due T+22)
  *   shop 2 (Sam): E +40 (due T-58)
- * Agency view order by due date: B, E, A, D, C. Shop 1 only: B, A, D, C.
+ * Agency view order by due date: B, E, A, D, C. Shop 1 only: B, A, D, C. The page opens on "Balances due", which leaves C
+ * (due later) out until "All owing" is picked.
  */
 import type { Page } from "@playwright/test";
 import { signIn } from "../helpers/deals";
@@ -36,6 +37,8 @@ test.describe("Balances list", () => {
     const { w, ids } = await seed(page);
     await signIn(page, w.admin.email);
     await openBalances(page);
+    await expect.poll(() => balanceRowIds(page)).toEqual([ids.b, ids.e, ids.a, ids.d]);
+    await page.getByTestId("chip-balances-all").click();
     await expect.poll(() => balanceRowIds(page)).toEqual([ids.b, ids.e, ids.a, ids.d, ids.c]);
     for (const id of [ids.a, ids.b, ids.e]) await expect(page.getByTestId(`row-balance-${id}`)).toHaveAttribute("data-status", "overdue");
     await expect(page.getByTestId(`row-balance-${ids.d}`)).toHaveAttribute("data-status", "month");
@@ -48,19 +51,19 @@ test.describe("Balances list", () => {
     const { w, ids } = await seed(page);
     await signIn(page, w.admin.email);
     await openBalances(page, `branchId=${w.agency.branchId}`);
-    await expect.poll(() => balanceRowIds(page)).toEqual([ids.b, ids.a, ids.d, ids.c]);
+    await expect.poll(() => balanceRowIds(page)).toEqual([ids.b, ids.a, ids.d]);
     await openBalances(page, `branchId=${w.branch2Id}`);
     await expect.poll(() => balanceRowIds(page)).toEqual([ids.e]);
     // A malformed id means the whole agency.
     await openBalances(page, "branchId=nope");
-    await expect.poll(async () => (await balanceRowIds(page)).length).toBe(5);
+    await expect.poll(async () => (await balanceRowIds(page)).length).toBe(4);
   });
 
   test("a branch manager sees only their own shop and cannot widen it with another branch id", async ({ page }) => {
     const { w, ids } = await seed(page);
     await signIn(page, w.manager1.email);
     await openBalances(page);
-    await expect.poll(() => balanceRowIds(page)).toEqual([ids.b, ids.a, ids.d, ids.c]);
+    await expect.poll(() => balanceRowIds(page)).toEqual([ids.b, ids.a, ids.d]);
     const res = await page.request.get(`/api/v2/balances?branchId=${w.branch2Id}`);
     if (res.status() === 200) {
       const body = (await res.json()) as { data: { rows: { bookingId: string }[] } };

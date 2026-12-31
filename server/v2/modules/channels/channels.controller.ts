@@ -47,6 +47,14 @@ export const channelsController = {
     return successResponse(res, await channelsService.workspaceStatus(), "Workspace status retrieved");
   }),
 
+  // POST /api/v2/channels/workspace  -> { provisioned }  (managers only; the caller's own agency, never one from the body)
+  setUpWorkspace: asyncHandler(async (req: Request, res: Response) => {
+    requireChannelManager(req);
+    if (!req.orgId) throw new AppError("No organisation in scope", 403);
+    const isPlatformAdmin = req.orgRole === "platform_admin" || (req.orgRoles ?? []).includes("platform_admin");
+    return successResponse(res, await channelsService.setUpWorkspace(req.orgId, { isPlatformAdmin }), "Messaging workspace ready");
+  }),
+
   // GET /api/v2/channels/health
   health: asyncHandler(async (_req: Request, res: Response) => {
     return successResponse(res, await channelsService.channelHealth(), "Channel health retrieved");

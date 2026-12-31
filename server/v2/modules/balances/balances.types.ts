@@ -58,6 +58,9 @@ export interface ListQueryInput {
   filter: BalanceFilter;
   agentId: string | null;
   q: string | null;
+  /** Effective due date range, inclusive; null or absent = open. */
+  dueFrom?: string | null;
+  dueTo?: string | null;
   page: number;
   pageSize: number;
 }

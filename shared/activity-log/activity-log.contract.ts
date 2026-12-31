@@ -50,6 +50,7 @@ export const ACTIVITY_ACTIONS = {
   "catalogue.added_from_isell": { label: "Hotel or resort added from iSell", category: "Bookings" },
   "isell.operator_alias.saved": { label: "iSell operator remembered", category: "Bookings" },
   "isell.operator_alias.removed": { label: "iSell operator forgotten", category: "Bookings" },
+  "isell.booking.updated": { label: "Booking updated from iSell", category: "Bookings" },
   "isell.payment.recorded": { label: "Payment recorded from iSell", category: "Bookings" },
   "isell.payment.moved": { label: "Payment moved to a re-imported booking", category: "Bookings" },
   "isell.payment.linked": { label: "Payment matched to an iSell receipt", category: "Bookings" },

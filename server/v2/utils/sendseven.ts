@@ -16,7 +16,9 @@ import { AppError } from "./error-handler";
 // Env:
 //   CONVERSATIONS_API_URL       base URL (e.g. https://api.sendseven.com/api/v1)
 //   CONVERSATIONS_API_TOKEN     env token for no-context usage only (optional)
-//   CONVERSATIONS_DISABLE_FIXTURES  set "true" to 503 instead of serving samples
+//
+// There is no sample data: an unconfigured org gets empty lists from the inbox reads
+// (conversations/channels/inboxes/comments repositories) and a 503 from writes.
 
 export interface SendSevenConfig {
   baseUrl: string;
@@ -119,14 +121,10 @@ export function platformTenantRequest<T>(
   return tenantContext.run({ config: { ...cfg, tenantId } }, () => sendSevenRequest<T>(method, path, opts));
 }
 
-// Serve fixture data only when nothing is configured AND fixtures aren't disabled.
-export const useSampleData = (): boolean =>
-  !isSendSevenConfigured() && process.env.CONVERSATIONS_DISABLE_FIXTURES !== "true";
-
 let warned = false;
-export function warnSendSevenOnce(): void {
+function warnSendSevenOnce(): void {
   if (!warned) {
-    console.warn("[sendseven] CONVERSATIONS_API_URL/TOKEN not set — serving temporary sample data where possible.");
+    console.warn("[sendseven] SendSeven is not configured for this request.");
     warned = true;
   }
 }

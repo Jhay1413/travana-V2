@@ -7,6 +7,8 @@ vi.mock("./organization.repository", () => ({
     findBySlug: vi.fn(),
     create: vi.fn(),
     update: vi.fn(),
+    transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn("ORG_TX")),
+    mergeSettingsSection: vi.fn(),
     remove: vi.fn(),
   },
 }));
@@ -19,6 +21,11 @@ vi.mock("../tour-operator/org-tour-operator.repository", () => ({
 }));
 vi.mock("../plan/plan.repository", () => ({ planRepository: { findByCode: vi.fn() } }));
 
+vi.mock("../conversation-integration/sendseven-provisioning.service", () => ({
+  sendsevenProvisioningService: { provisionForOrgSafe: vi.fn() },
+}));
+
+import { sendsevenProvisioningService } from "../conversation-integration/sendseven-provisioning.service";
 import { organizationService } from "./organization.service";
 import { organizationRepository } from "./organization.repository";
 import { orgTourOperatorRepository } from "../tour-operator/org-tour-operator.repository";
@@ -139,5 +146,68 @@ describe("organizationService.create", () => {
     expect(org).toEqual({ id: "o9" });
     expect(organizationRepository.create).toHaveBeenCalledWith({ name: "X" }, "TX");
     expect(orgTourOperatorRepository.linkSeedOperators).toHaveBeenCalledWith("o9", tourOperatorCommissionSeed, null, "TX");
+  });
+});
+
+describe("organizationService.update: logo", () => {
+  const url = (orgId: string) => `/api/v2/files/img?key=org-branding%2F${orgId}%2Flogo%2Fa.png`;
+
+  beforeEach(() => {
+    vi.mocked(organizationRepository.update).mockResolvedValue({ id: "o1" } as never);
+  });
+
+  it("refuses another agency's upload as the logo (400)", async () => {
+    for (const logoUrl of [url("o2"), "/api/v2/files/img?key=org-branding%2Fo1%2F..%2Fo2%2Fa.png"]) {
+      await expect(organizationService.update("o1", { logoUrl })).rejects.toMatchObject({ statusCode: 400 });
+    }
+    expect(organizationRepository.update).not.toHaveBeenCalled();
+  });
+
+  it("accepts its own upload, an external link (platform admin) and a cleared value", async () => {
+    for (const logoUrl of [url("o1"), "https://cdn.example.com/logo.png", null]) {
+      await expect(organizationService.update("o1", { logoUrl })).resolves.toBeDefined();
+    }
+  });
+});
+
+describe("organizationService.update: settings sections", () => {
+  beforeEach(() => {
+    vi.mocked(organizationRepository.update).mockResolvedValue({ id: "o1" } as never);
+  });
+
+  it("refuses the sections only the business profile page writes", async () => {
+    for (const key of ["profile", "branding", "social", "legal"]) {
+      await expect(organizationService.update("o1", { settings: { [key]: {} } } as never), key).rejects.toMatchObject({ statusCode: 400 });
+    }
+    expect(organizationRepository.update).not.toHaveBeenCalled();
+    expect(organizationRepository.mergeSettingsSection).not.toHaveBeenCalled();
+  });
+
+  it("merges an object section key by key and only the scalars at the top level, in one transaction", async () => {
+    await organizationService.update("o1", { name: "N", settings: { currency: "USD", billing: { vatNumber: "V" } } } as never);
+
+    expect(organizationRepository.transaction).toHaveBeenCalledTimes(1);
+    expect(organizationRepository.mergeSettingsSection).toHaveBeenCalledWith("o1", "billing", { vatNumber: "V" }, "ORG_TX");
+    expect(organizationRepository.update).toHaveBeenCalledWith("o1", { name: "N", settings: { currency: "USD" } }, "ORG_TX");
+  });
+
+  it("leaves settings out of the top-level write when only sections changed", async () => {
+    await organizationService.update("o1", { settings: { billing: { city: "Durham" } } } as never);
+
+    expect(organizationRepository.update).toHaveBeenCalledWith("o1", {}, "ORG_TX");
+  });
+});
+
+describe("organizationService.create messaging workspace", () => {
+  it("asks for the workspace once the agency is saved", async () => {
+    vi.mocked(organizationRepository.create).mockResolvedValue({ id: "new-org" } as never);
+    await organizationService.create({ name: "N" } as never);
+    expect(sendsevenProvisioningService.provisionForOrgSafe).toHaveBeenCalledWith("new-org");
+  });
+
+  it("asks for nothing when the agency could not be saved", async () => {
+    vi.mocked(organizationRepository.create).mockRejectedValueOnce(new Error("duplicate"));
+    await expect(organizationService.create({ name: "N" } as never)).rejects.toThrow("duplicate");
+    expect(sendsevenProvisioningService.provisionForOrgSafe).not.toHaveBeenCalled();
   });
 });

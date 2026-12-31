@@ -52,9 +52,11 @@ export function countableQuoteConds(): SQL[] {
 /**
  * Sales in the window = booking sales price (bookings created in it) + active upsell sales price
  * (upsells added in it, on any booking). Mirrors windowProfitExpr so profit and sales line up.
+ * `upsellSales` is the window's column of upsellsOnce (utils/money-once) when the caller joined it.
  */
-export function windowSalesExpr(w: TimeWindow): SQL<number> {
-  return sql<number>`COALESCE(SUM(CASE WHEN ${bookingInWindow(w)} THEN COALESCE(CAST(${booking.sales_price} AS DECIMAL), 0) ELSE 0 END), 0) + COALESCE(SUM(${totalUpsellSalesExpr(booking.id, { start: w.from.toISOString(), end: w.to.toISOString() })}), 0)`;
+export function windowSalesExpr(w: TimeWindow, upsellSales?: SQL<number>): SQL<number> {
+  const upsell = upsellSales ?? totalUpsellSalesExpr(booking.id, { start: w.from.toISOString(), end: w.to.toISOString() });
+  return sql<number>`COALESCE(SUM(CASE WHEN ${bookingInWindow(w)} THEN COALESCE(CAST(${booking.sales_price} AS DECIMAL), 0) ELSE 0 END), 0) + COALESCE(SUM(${upsell}), 0)`;
 }
 
 /**

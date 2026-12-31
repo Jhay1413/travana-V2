@@ -50,6 +50,9 @@ export interface BalanceListParams {
   filter: BalanceFilter;
   agentId: string | null;
   q: string;
+  /** Effective due date range (YYYY-MM-DD), either end open. */
+  dueFrom: string | null;
+  dueTo: string | null;
   branchId?: string;
   page: number;
 }

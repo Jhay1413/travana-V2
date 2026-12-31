@@ -7,6 +7,7 @@ vi.mock("./user-org-roles.repository", () => ({
     removeRole: vi.fn(),
     updateUserOrgRole: vi.fn(),
     findUserRole: vi.fn(),
+    findUserOrgStanding: vi.fn(),
   },
 }));
 vi.mock("../branch-member/branch-member.repository", () => ({
@@ -198,5 +199,112 @@ describe("userOrgRolesService.removeRole", () => {
     await userOrgRolesService.removeRole("u1", "o1", "agent", ACTOR);
 
     expect(userOrgRolesRepository.removeRole).toHaveBeenCalledOnce();
+  });
+});
+
+describe("userOrgRolesService - a main role with no junction row", () => {
+  let junction: string[];
+
+  beforeEach(() => {
+    junction = [];
+    vi.mocked(userOrgRolesRepository.findRolesByUserAndOrg).mockImplementation(async () => [...junction]);
+    vi.mocked(userOrgRolesRepository.addRole).mockImplementation(async (input) => {
+      junction.push(input.role);
+    });
+    vi.mocked(userOrgRolesRepository.findUserRole).mockResolvedValue("user");
+    vi.mocked(branchMemberRepository.findActiveContextByUserId).mockResolvedValue(null as never);
+  });
+
+  const standing = (orgRole: string, orgId = "o1") =>
+    vi.mocked(userOrgRolesRepository.findUserOrgStanding).mockResolvedValue({ orgId, orgRole });
+  const membership = (orgRole: string) =>
+    vi.mocked(branchMemberRepository.findActiveContextByUserId).mockResolvedValue({ orgId: "o1", orgRole } as never);
+  const written = () => vi.mocked(userOrgRolesRepository.addRole).mock.calls.map(([input]) => input.role);
+
+  it.each(["org_admin", "branch_manager"])("adding agent to a %s writes their row first and leaves them %s", async (main) => {
+    standing(main);
+    await userOrgRolesService.addRole("u1", "o1", "agent", ACTOR);
+    expect(written()).toEqual([main, "agent"]);
+    expect(userOrgRolesRepository.updateUserOrgRole).toHaveBeenCalledWith("u1", main);
+  });
+
+  it.each(["org_admin", "branch_manager"])("takes a %s main role from the membership when the user row says agent", async (main) => {
+    standing("agent");
+    membership(main);
+    await userOrgRolesService.addRole("u1", "o1", "agent", ACTOR);
+    expect(written()).toEqual([main, "agent"]);
+    expect(userOrgRolesRepository.updateUserOrgRole).toHaveBeenCalledWith("u1", main);
+  });
+
+  it("writes the missing row even when agent is already held", async () => {
+    standing("org_admin");
+    junction = ["agent"];
+    await userOrgRolesService.addRole("u1", "o1", "agent", ACTOR);
+    expect(written()).toEqual(["org_admin"]);
+    expect(userOrgRolesRepository.updateUserOrgRole).not.toHaveBeenCalled();
+  });
+
+  it("platform-admin add path: another role on an owner keeps them an owner", async () => {
+    standing("org_admin");
+    await userOrgRolesService.addRole("u1", "o1", "social_media_manager", { ...ACTOR, userId: "platform1" });
+    expect(written()).toEqual(["org_admin", "social_media_manager"]);
+    expect(userOrgRolesRepository.updateUserOrgRole).toHaveBeenCalledWith("u1", "org_admin");
+  });
+
+  it("refuses a role that clashes with the main role, writing nothing", async () => {
+    standing("org_admin");
+    await expect(userOrgRolesService.addRole("u1", "o1", "branch_manager", ACTOR)).rejects.toMatchObject({ statusCode: 400 });
+    expect(userOrgRolesRepository.addRole).not.toHaveBeenCalled();
+  });
+
+  it("ignores the user row of another organisation", async () => {
+    standing("org_admin", "other");
+    await userOrgRolesService.addRole("u1", "o1", "agent", ACTOR);
+    expect(written()).toEqual(["agent"]);
+    expect(userOrgRolesRepository.updateUserOrgRole).toHaveBeenCalledWith("u1", "agent");
+  });
+
+  it.each(["org_admin", "branch_manager"])("removing agent from a %s with no row of their own keeps the main role", async (main) => {
+    standing(main);
+    junction = ["agent"];
+    await userOrgRolesService.removeRole("u1", "o1", "agent", ACTOR);
+    expect(written()).toEqual([main]);
+    expect(userOrgRolesRepository.removeRole).toHaveBeenCalledWith("u1", "o1", "agent");
+    expect(userOrgRolesRepository.updateUserOrgRole).toHaveBeenCalledWith("u1", main);
+  });
+
+  it("removing the main role itself (platform admin) drops to what is left", async () => {
+    standing("org_admin");
+    junction = ["org_admin", "agent"];
+    await userOrgRolesService.removeRole("u1", "o1", "org_admin", ACTOR);
+    expect(written()).toEqual([]);
+    expect(userOrgRolesRepository.updateUserOrgRole).toHaveBeenCalledWith("u1", "agent");
+  });
+});
+
+describe("userOrgRolesService - a pending Branch Manager (no active membership)", () => {
+  beforeEach(() => {
+    vi.mocked(userOrgRolesRepository.findUserRole).mockResolvedValue("Agent");
+    vi.mocked(branchMemberRepository.findActiveContextByUserId).mockResolvedValue(null as never);
+    vi.mocked(userOrgRolesRepository.findUserOrgStanding).mockResolvedValue({ orgId: "o1", orgRole: "branch_manager" });
+    vi.mocked(userOrgRolesRepository.addRole).mockResolvedValue(undefined);
+  });
+
+  it("adds agent without losing the main role", async () => {
+    vi.mocked(userOrgRolesRepository.findRolesByUserAndOrg).mockResolvedValue(["branch_manager"] as never);
+
+    await userOrgRolesService.addRole("u1", "o1", "agent", ACTOR);
+
+    expect(vi.mocked(userOrgRolesRepository.addRole).mock.calls.map(([i]) => i.role)).toEqual(["agent"]);
+    expect(userOrgRolesRepository.updateUserOrgRole).toHaveBeenLastCalledWith("u1", "branch_manager");
+  });
+
+  it("removes only agent and keeps the main role", async () => {
+    vi.mocked(userOrgRolesRepository.findRolesByUserAndOrg).mockResolvedValue(["branch_manager", "agent"] as never);
+
+    await userOrgRolesService.removeRole("u1", "o1", "agent", ACTOR);
+
+    expect(userOrgRolesRepository.removeRole).toHaveBeenLastCalledWith("u1", "o1", "agent");
+    expect(userOrgRolesRepository.updateUserOrgRole).toHaveBeenLastCalledWith("u1", "branch_manager");
   });
 });

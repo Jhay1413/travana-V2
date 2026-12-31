@@ -275,3 +275,29 @@ describe("targetsRepository shop break-even", () => {
     expect(await db.select().from(shopBreakEvenTable).where(eq(shopBreakEvenTable.branchId, shop.id))).toEqual([]);
   });
 });
+
+describe("pending invites on the Targets path", () => {
+  const invite = async (orgRole: string) => {
+    // No name on the invite: the email stands in.
+    const person = await makeUser({ firstName: "", lastName: "", inviteToken: "tok", inviteTokenExpiry: new Date("2020-01-01") });
+    await makeBranchMember({ orgId: org.id, branchId: shop.id, userId: person.id, orgRole, isActive: false });
+    return person;
+  };
+
+  it("lists an invited agent (expired invite included) as a pending seller under their email, not an invited manager or a removed member", async () => {
+    const pendingAgent = await invite("agent");
+    await invite("branch_manager");
+    const removed = await makeUser();
+    await makeBranchMember({ orgId: org.id, branchId: shop.id, userId: removed.id, orgRole: "agent", isActive: false });
+
+    expect(await targetsRepository.listSellers(org.id, [shop.id])).toEqual([
+      { branchId: shop.id, userId: pendingAgent.id, name: pendingAgent.email, pending: true },
+    ]);
+    expect(await targetsRepository.userBelongsToBranch(pendingAgent.id, shop.id)).toBe(true);
+    expect(await targetsRepository.userBelongsToBranch(removed.id, shop.id)).toBe(false);
+    expect(await targetsRepository.getActiveBranchMemberIds(shop.id, [pendingAgent.id, removed.id])).toEqual(new Set([pendingAgent.id]));
+    const members = await targetsRepository.listMembers(org.id, [shop.id]);
+    expect(members.find((m) => m.userId === pendingAgent.id)).toMatchObject({ isActive: false, pending: true });
+    expect(members.find((m) => m.userId === removed.id)).not.toHaveProperty("pending");
+  });
+});

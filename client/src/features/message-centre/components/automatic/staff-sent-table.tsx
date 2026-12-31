@@ -9,7 +9,7 @@ const GRID = "minmax(0, 1.6fr) minmax(0, 1.6fr) minmax(0, 1fr) 60px";
 interface StaffSentTableProps {
   items: AutoMessageItem[];
   selectedKey: AutoMessageKey | null;
-  onEdit: (key: AutoMessageKey) => void;
+  onEdit: (key: AutoMessageKey, opener: HTMLButtonElement) => void;
 }
 
 /** The "Balance reminders (sent by staff)" group under the automatic table. */
@@ -56,7 +56,7 @@ export function StaffSentTable({ items, selectedKey, onEdit }: StaffSentTablePro
                   type="button"
                   className={cn(BTN_ROW, FOCUS)}
                   aria-label={`Edit ${item.name}`}
-                  onClick={() => onEdit(item.key)}
+                  onClick={(event) => onEdit(item.key, event.currentTarget)}
                   data-testid={`button-edit-${item.key}`}
                 >
                   Edit

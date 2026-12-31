@@ -618,6 +618,7 @@ test.describe("deal finder: Add deal", () => {
 
 test.describe("deal finder: the agent's copy follows the deal", () => {
   test("an agent sees the deal and adds it to social posts; a change that is not card content raises no warning; a title change shows 'Source deal changed'; Remove withdraws it for staff and from Mine", async ({ page }) => {
+    test.setTimeout(150_000); // seven sign-ins and a dozen page loads in one flow
     const agency = await seedDealsAgency();
     const df = await seedDealFinder();
     await fakeStorage(page);

@@ -12,6 +12,7 @@ export interface ValidPerson {
   lastName: string;
   email: string;
   role: RoleValue;
+  alsoSells?: boolean;
   /** Team step only: a branch id or the homeworker sentinel. */
   shop?: string;
 }
@@ -42,6 +43,12 @@ function toInviteRow(p: ValidPerson, role: InviteRow["role"], branchId: string):
   };
 }
 
+/** The invite body for a person in a shop. The "also sells" tick only goes with a Branch Manager. */
+function shopInviteBody(p: ValidPerson, branchId: string): SendInvitePayload {
+  const body = rowToInviteBody(toInviteRow(p, p.role, branchId));
+  return body.orgRole === "branch_manager" && p.alsoSells ? { ...body, alsoSells: true } : body;
+}
+
 /** Single shop: everyone joins the default branch. The owner is never invited. */
 export function planAgentInvites(
   people: ValidPerson[],
@@ -53,7 +60,7 @@ export function planAgentInvites(
     .map((p) => ({
       rowId: p.id,
       email: p.email,
-      body: rowToInviteBody(toInviteRow(p, p.role, defaultBranchId)),
+      body: shopInviteBody(p, defaultBranchId),
     }));
 }
 
@@ -80,7 +87,7 @@ export function planTeamInvites(
       return {
         rowId: p.id,
         email: p.email,
-        body: rowToInviteBody(toInviteRow(p, p.role, p.shop ?? "")),
+        body: shopInviteBody(p, p.shop ?? ""),
       };
     });
 }

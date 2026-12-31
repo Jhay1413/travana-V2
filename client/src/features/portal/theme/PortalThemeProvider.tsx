@@ -1,7 +1,8 @@
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { usePortalBranding } from "../api/use-portal-branding";
-import { NEUTRAL_BRANDING, type PortalBranding } from "../api/portal-branding";
-import { loadPortalFonts } from "./portal-fonts";
+import { NEUTRAL_BRANDING, type PortalBranding, type PortalTheme } from "../api/portal-branding";
+import { loadHeadingFont, loadPortalFonts } from "./portal-fonts";
+import { portalThemeVars } from "./portal-theme-vars";
 import "./portal-theme.css";
 
 interface PortalThemeValue {
@@ -25,7 +26,7 @@ export function PortalThemeProvider({ children }: { children: ReactNode }) {
     loadPortalFonts();
   }, []);
 
-  // The agency's brand colour is deliberately NOT used: every colour in the portal is the design's own.
+  // The legacy `brandColor` is never used. An agency's colours and font come only from `branding.theme` (PortalThemeScope).
   const value = useMemo<PortalThemeValue>(() => ({ branding }), [branding]);
 
   return <PortalThemeContext.Provider value={value}>{children}</PortalThemeContext.Provider>;
@@ -45,13 +46,29 @@ export function usePortalOverlayContainer(): HTMLElement | null {
 }
 
 /**
- * The `.portal-theme` wrapper: redefines the shared tokens for everything inside it (the design's fixed colours,
- * the same for every agency) and gives Radix overlays a container inside itself so they are themed too.
+ * The `.portal-theme` wrapper: redefines the shared tokens for everything inside it and gives Radix overlays a container
+ * inside itself so they are themed too. The colours are the design's own unless the agency has saved a theme, whose
+ * values are set inline on this element only. `theme` defaults to the provider's agency (pages outside it pass their own).
  */
-export function PortalThemeScope({ children, className = "" }: { children: ReactNode; className?: string }) {
+export function PortalThemeScope({ children, className = "", theme }: { children: ReactNode; className?: string; theme?: PortalTheme | null }) {
   const [container, setContainer] = useState<HTMLElement | null>(null);
+  const contextTheme = useContext(PortalThemeContext).branding.theme;
+  const active = theme === undefined ? contextTheme : theme;
+  const vars = portalThemeVars(active);
+
+  const headingFont = active?.headingFont ?? null;
+  useEffect(() => {
+    loadHeadingFont(headingFont);
+  }, [headingFont]);
+
   return (
-    <div ref={setContainer} className={`portal-theme min-h-dvh ${className}`}>
+    <div
+      ref={setContainer}
+      className={`portal-theme min-h-dvh ${className}`}
+      style={active ? (vars as CSSProperties) : undefined}
+      data-portal-main={vars["--portal-navy"] ? "" : undefined}
+      data-portal-button={vars["--portal-amber"] ? "" : undefined}
+    >
       <PortalOverlayContainerContext.Provider value={container}>{children}</PortalOverlayContainerContext.Provider>
     </div>
   );

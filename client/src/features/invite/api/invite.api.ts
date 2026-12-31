@@ -9,7 +9,7 @@ export type InviteOrgRole = "branch_manager" | "agent" | "homeworker" | "referra
  */
 export type InviteBodyFor<R extends InviteOrgRole> = R extends "homeworker"
   ? { email: string; orgRole: "homeworker"; profitSharePercent?: string; displayName?: string }
-  : { email: string; orgRole: R; branchId: string; firstName?: string; lastName?: string };
+  : { email: string; orgRole: R; branchId: string; firstName?: string; lastName?: string; alsoSells?: boolean };
 
 export type SendInvitePayload = InviteBodyFor<InviteOrgRole>;
 
@@ -33,6 +33,8 @@ export interface PendingInvite {
   invitedBy:         string | null;
   branchId:          string | null;
   branchName:        string | null;
+  /** A pending Branch Manager who also holds the Agent role. */
+  alsoSells?:        boolean;
 }
 
 export interface InviteInfo {

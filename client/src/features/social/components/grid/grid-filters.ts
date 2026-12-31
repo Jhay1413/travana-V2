@@ -1,4 +1,7 @@
-import type { SocialStatusFilter } from "@/features/quote/api/quote.api";
+import { joinListParam } from "@shared/community/community-list-param";
+import { COMMUNITY_REGION_LABELS, type CommunityRegion } from "@shared/community/community-region";
+import { parseList } from "@/components/shared/post-board/facets";
+import type { BoardFacetParams, BoardListFilters, SocialStatusFilter } from "@/features/quote/api/quote.api";
 import type { SocialPostStatus } from "@/features/social/lib/post-status";
 
 /** Each chip maps to one server status; "draft" (saved text) and "not_generated" (no post yet) are separate. */
@@ -14,13 +17,19 @@ export interface GridFilters {
   to: string;
   tag: TagFilter;
   q: string;
+  /** Holiday type tiles (OR). */
+  types: CommunityRegion[];
+  /** Destinations (OR). */
+  dests: string[];
 }
 
 export const STATUS_FILTERS: readonly StatusFilter[] = ["all", "scheduled", "draft", "posted", "not_generated"];
 export const WHEN_FILTERS: readonly WhenFilter[] = ["all", "today", "week", "month", "custom"];
 export const TAG_FILTERS: readonly TagFilter[] = ["any", "portal", "featured"];
 
-export const DEFAULT_GRID_FILTERS: GridFilters = { status: "all", when: "all", from: "", to: "", tag: "any", q: "" };
+export const DEFAULT_GRID_FILTERS: GridFilters = { status: "all", when: "all", from: "", to: "", tag: "any", q: "", types: [], dests: [] };
+
+const isType = (value: string): value is CommunityRegion => Object.prototype.hasOwnProperty.call(COMMUNITY_REGION_LABELS, value);
 
 function pick<T extends string>(value: string | null, allowed: readonly T[], fallback: T): T {
   return allowed.find((option) => option === value) ?? fallback;
@@ -60,6 +69,8 @@ export function parseGridFilters(search: string): GridFilters {
     to: parseIsoDay(params.get("to") ?? "") ? (params.get("to") ?? "") : "",
     tag: pick(params.get("tag"), TAG_FILTERS, "any"),
     q: (params.get("q") ?? "").trim(),
+    types: parseList(params.get("types")).filter(isType),
+    dests: parseList(params.get("dests")),
   };
 }
 
@@ -74,11 +85,13 @@ export function serialiseGridFilters(filters: GridFilters): string {
   }
   if (filters.tag !== "any") params.set("tag", filters.tag);
   if (filters.q) params.set("q", filters.q);
+  if (filters.types.length > 0) params.set("types", joinListParam(filters.types));
+  if (filters.dests.length > 0) params.set("dests", joinListParam(filters.dests));
   return params.toString();
 }
 
 export function hasActiveFilters(filters: GridFilters, tagNames: readonly string[]): boolean {
-  return filters.status !== "all" || filters.tag !== "any" || filters.q !== "" || tagNames.length > 0;
+  return filters.status !== "all" || filters.when !== "all" || filters.tag !== "any" || filters.q !== "" || filters.types.length > 0 || filters.dests.length > 0 || tagNames.length > 0;
 }
 
 export interface WhenQuery {
@@ -128,6 +141,7 @@ export type GridQueryArgs = [
   tags: string[],
   options: undefined,
   socialStatus: SocialStatusFilter | undefined,
+  boardFilters: BoardListFilters,
 ];
 
 /**
@@ -145,7 +159,29 @@ export function buildGridQueryArgs(
   return [
     pageSize, scheduled, range.scheduleFilter, filters.q, range.rangeStart, range.rangeEnd,
     false, filters.tag === "portal", "all", tagNames, undefined, serverSocialStatus(filters.status),
+    { types: filters.types, dests: filters.dests, featured: filters.tag === "featured" },
   ];
+}
+
+/**
+ * The list's filters for the board facets. `scheduledOnly` is set for a date filter only: the server skips the
+ * status when counting the statuses, so the "scheduled" status must not narrow them.
+ */
+export function buildBoardFacetParams(filters: GridFilters, tagNames: string[], now: Date = new Date()): BoardFacetParams {
+  const range = whenToQuery(filters.when, now, filters);
+  return {
+    search: filters.q,
+    tags: tagNames,
+    socialStatus: serverSocialStatus(filters.status),
+    scheduledOnly: isWhenActive(filters),
+    scheduleFilter: range.scheduleFilter,
+    rangeStart: range.rangeStart,
+    rangeEnd: range.rangeEnd,
+    showOnPortal: filters.tag === "portal",
+    types: filters.types,
+    dests: filters.dests,
+    featured: filters.tag === "featured",
+  };
 }
 
 export interface GeneralBoardQuery {
@@ -154,12 +190,18 @@ export interface GeneralBoardQuery {
   filter: { limit: number; status?: "draft" | "scheduled" | "posted"; search?: string; from?: string; to?: string };
 }
 
+/** Whether the Show choice and the quote tags leave room for general posts (status, type and destination aside). */
+export function generalPostsFit(filters: Pick<GridFilters, "tag">, tagNames: readonly string[]): boolean {
+  return filters.tag === "any" && tagNames.length === 0;
+}
+
 /**
  * Filters for the general posts shown on the board. A general post is never "not generated", is not a deal
- * (no portal or featured flag) and has no quote tags, so those filters switch it off.
+ * (no portal or featured flag, type or destination) and has no quote tags, so those filters switch it off.
  */
 export function buildGeneralBoardQuery(filters: GridFilters, tagNames: readonly string[], pageSize = 12, now: Date = new Date()): GeneralBoardQuery {
-  const enabled = filters.status !== "not_generated" && filters.tag === "any" && tagNames.length === 0;
+  const enabled =
+    filters.status !== "not_generated" && generalPostsFit(filters, tagNames) && filters.types.length === 0 && filters.dests.length === 0;
   const range = whenToQuery(filters.when, now, filters);
   const filter: GeneralBoardQuery["filter"] = { limit: pageSize };
   if (filters.status === "scheduled" || filters.status === "draft" || filters.status === "posted") filter.status = filters.status;

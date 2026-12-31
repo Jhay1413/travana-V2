@@ -133,7 +133,7 @@ describe("quote link + SMS: the public quote message through the tracked SMS, ne
     const r = await send({ clientId: c.id, purpose: "quote_link", channel: "sms", quoteId: QUOTE });
     expect(r).toEqual({ status: "sent", channel: "sms" });
     expect(sendTrackedSms).toHaveBeenCalledTimes(1);
-    expect(vi.mocked(sendTrackedSms).mock.calls[0][0]).toMatchObject({ orgId: "o1", clientId: c.id, body: "Hi Sam, your quote is ready", triggeredBy: "u1", triggeredByName: "Ann Agent", triggerSource: "staff.quote-link" });
+    expect(vi.mocked(sendTrackedSms).mock.calls[0][0]).toMatchObject({ orgId: "o1", clientId: c.id, body: "Hi Sam, your quote is ready", triggeredBy: "u1", triggeredByName: "Ann Agent", triggerSource: "staff.quote-link", usageType: "quote_link", userId: "u1" });
     expect(quoteWhatsappService.send).not.toHaveBeenCalled();
     expect(quoteShareService.verifyAccess).toHaveBeenCalledWith(QUOTE, "u1", expect.anything());
     expect(record).toHaveBeenCalledWith(expect.objectContaining({ purpose: "quote_link", channel: "sms", triggerSource: "staff", actorId: "u1", outcome: { status: "sent" } }));
@@ -271,6 +271,7 @@ describe("portal sign-in link + SMS", () => {
     vi.mocked(smsRepository.findTemplateByCategory).mockResolvedValue({ id: "t", name: "Edited", active: true, body: "Tina's Travel: log in {{portal_link}} - {{company_name}}" } as never);
     await send({ clientId: c.id, purpose: "portal_sign_in", channel: "sms" });
     expect(vi.mocked(sendTrackedSms).mock.calls[0][0].templateName).toBe("Portal sign-in link");
+    expect(vi.mocked(sendTrackedSms).mock.calls[0][0]).toMatchObject({ usageType: "portal_sign_in", userId: "u1" });
   });
   it("falls back to the built-in text (which states the lifetime) when the template is inactive or has no link placeholder", async () => {
     for (const template of [{ id: "t", name: "n", active: false, body: "Go {{portal_link}}" }, { id: "t", name: "n", active: true, body: "Hi {{first_name}}, use the PIN we shared" }, null]) {

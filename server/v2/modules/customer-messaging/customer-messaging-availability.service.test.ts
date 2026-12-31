@@ -1,8 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
+vi.mock("../whatsapp-templates/whatsapp-recipient.service", () => ({ resolveWhatsappRecipient: vi.fn() }));
 vi.mock("../neon-client/neon-client.service", () => ({ neonClientService: { viewNeonClientById: vi.fn() } }));
 vi.mock("../channels/channels.service", () => ({ channelsService: { listChannels: vi.fn() } }));
-vi.mock("../contact-link/contact-link.repository", () => ({ contactLinkRepository: { findByClient: vi.fn() } }));
 vi.mock("../whatsapp-templates/whatsapp-settings.service", () => ({ whatsappSettingsService: { getQuote: vi.fn(), getPinReset: vi.fn() } }));
 vi.mock("../../utils/sendseven", async (importOriginal) => ({ ...(await importOriginal<typeof import("../../utils/sendseven")>()), isSendSevenConfigured: vi.fn() }));
 vi.mock("../sms/sms.service", () => ({
@@ -17,12 +17,12 @@ vi.mock("./customer-messaging.service", () => {
 import { customerMessagingAvailabilityService as svc, DEVICE_NOTE, UNAVAILABLE } from "./customer-messaging-availability.service";
 import { neonClientService } from "../neon-client/neon-client.service";
 import { channelsService } from "../channels/channels.service";
-import { contactLinkRepository } from "../contact-link/contact-link.repository";
 import { whatsappSettingsService } from "../whatsapp-templates/whatsapp-settings.service";
 import { isSendSevenConfigured } from "../../utils/sendseven";
 import { isSmsConfigured } from "../sms/sms.service";
 import { customerMessagingService, SettingsUnavailableError } from "./customer-messaging.service";
 import type { Scope } from "../../utils/scope";
+import { resolveWhatsappRecipient } from "../whatsapp-templates/whatsapp-recipient.service";
 
 const scope = (over: Partial<Scope> = {}): Scope => ({ orgId: "o1", branchId: null, orgRole: "agent", orgRoles: ["agent"], userId: "u1", branchType: null, ownsHomeworkerBranch: false, ...over });
 const client = (over: Record<string, unknown> = {}) => ({ id: "c1", phoneNumber: "07700900123", smsOptIn: true, ...over }) as never;
@@ -36,7 +36,7 @@ beforeEach(() => {
   vi.mocked(channelsService.listChannels).mockResolvedValue([channel] as never);
   vi.mocked(whatsappSettingsService.getQuote).mockResolvedValue({ channelId: null, templateName: null } as never);
   vi.mocked(whatsappSettingsService.getPinReset).mockResolvedValue({ channelId: null, templateName: "signin" } as never);
-  vi.mocked(contactLinkRepository.findByClient).mockResolvedValue(null as never);
+  vi.mocked(resolveWhatsappRecipient).mockResolvedValue({ contactId: null, replacesContactId: null });
   vi.mocked(customerMessagingService.getAutoChannel).mockResolvedValue("whatsapp");
 });
 
@@ -107,7 +107,7 @@ describe("availability: WhatsApp is offered whenever the customer has a phone (e
   });
   it("sign-in link with no template but a linked chat goes through the inbox: no note", async () => {
     vi.mocked(whatsappSettingsService.getPinReset).mockResolvedValue({ channelId: null, templateName: null } as never);
-    vi.mocked(contactLinkRepository.findByClient).mockResolvedValue({ sendsevenContactId: "ct1" } as never);
+    vi.mocked(resolveWhatsappRecipient).mockResolvedValue({ contactId: "ct1", replacesContactId: null });
     expect((await ask("portal_sign_in")).channels.whatsapp).toEqual({ available: true });
   });
 });
@@ -122,7 +122,7 @@ describe("availability: a failing read degrades, it never errors", () => {
   });
   it("a failing chat-link read gives WhatsApp-on-your-device for the sign-in link", async () => {
     vi.mocked(whatsappSettingsService.getPinReset).mockResolvedValue({ channelId: null, templateName: null } as never);
-    vi.mocked(contactLinkRepository.findByClient).mockRejectedValue(new Error("db down"));
+    vi.mocked(resolveWhatsappRecipient).mockRejectedValue(new Error("db down"));
     expect((await ask("portal_sign_in")).channels.whatsapp).toEqual({ available: true, note: DEVICE_NOTE });
   });
 });
@@ -150,5 +150,14 @@ describe("availability: access", () => {
   });
   it("needs an organisation in scope", async () => {
     await expect(ask("quote_link", scope({ orgId: "" }))).rejects.toMatchObject({ statusCode: 400 });
+  });
+});
+
+describe("availability: the shared recipient rule", () => {
+  it("asks about the profile number: a linked contact with another number and no chat means on-your-device", async () => {
+    vi.mocked(whatsappSettingsService.getPinReset).mockResolvedValue({ channelId: null, templateName: null } as never);
+    vi.mocked(resolveWhatsappRecipient).mockResolvedValue({ contactId: null, replacesContactId: "ct1" });
+    expect((await ask("portal_sign_in")).channels.whatsapp).toEqual({ available: true, note: DEVICE_NOTE });
+    expect(resolveWhatsappRecipient).toHaveBeenCalledWith({ orgId: "o1", clientId: "c1", profilePhone: "07700900123" });
   });
 });

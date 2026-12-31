@@ -1,14 +1,11 @@
 import { format } from "date-fns";
 import type { EnrichedQuote } from "@/features/quote/types";
 import {
-  formatDate,
-  formatPrice,
   getBoardBasis,
   getCruise,
   getDepartingAirport,
   isCruiseQuote,
   isLodgeQuote,
-  pricePerPersonLabel,
 } from "@/features/social/lib/quote-card-fields";
 import type { SocialChannelInfo } from "@/features/social/api/social-settings.api";
 import { time12 } from "@/features/social/lib/schedule-time";
@@ -22,6 +19,12 @@ export interface CardField {
 const text = (value: string | number | null | undefined): string =>
   value === null || value === undefined || value === "" ? "—" : String(value);
 
+/** "28 Feb 2027", as on the Community posts cards. */
+const dayText = (value: string | null | undefined): string => {
+  const d = value ? new Date(value) : null;
+  return d && !Number.isNaN(d.getTime()) ? format(d, "d MMM yyyy") : "—";
+};
+
 /** The four key-value cells on a card, depending on the kind of quote. */
 export function getCardFields(q: EnrichedQuote): CardField[] {
   if (isCruiseQuote(q)) {
@@ -30,7 +33,7 @@ export function getCardFields(q: EnrichedQuote): CardField[] {
       { label: "Cruise line", value: text(cruise?.cruise_line) },
       { label: "Ship", value: text(cruise?.ship) },
       { label: "Nights", value: text(q.num_of_nights) },
-      { label: "Departure date", value: formatDate(cruise?.cruise_date) },
+      { label: "Departure date", value: dayText(cruise?.cruise_date) },
     ];
   }
   if (isLodgeQuote(q)) {
@@ -38,21 +41,15 @@ export function getCardFields(q: EnrichedQuote): CardField[] {
       { label: "Park", value: text(q.park_name) },
       { label: "Lodge", value: text(q.lodge_name || q.lodge_type) },
       { label: "Nights", value: text(q.num_of_nights) },
-      { label: "Check-in", value: formatDate(q.travel_date) },
+      { label: "Check-in", value: dayText(q.travel_date) },
     ];
   }
   return [
     { label: "Departing", value: getDepartingAirport(q) },
     { label: "Nights", value: text(q.num_of_nights) },
     { label: "Board", value: getBoardBasis(q) },
-    { label: "Travel date", value: formatDate(q.travel_date) },
+    { label: "Travel date", value: dayText(q.travel_date) },
   ];
-}
-
-/** Price pill text: per-person price, else the formatted sales price. */
-export function cardPriceLabel(q: EnrichedQuote): string {
-  const perPerson = pricePerPersonLabel(q);
-  return perPerson !== "—" ? perPerson : formatPrice(q.sales_price);
 }
 
 /** "Tue 21 Oct · 9:00 AM" in the browser's timezone, or "" for a missing/invalid value. */

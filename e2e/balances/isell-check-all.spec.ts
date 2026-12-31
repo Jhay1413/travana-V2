@@ -7,6 +7,8 @@
  *  - The preview counts every unpaid booking whatever the page filters say, and says what is skipped.
  *  - Confirm queues exactly the right bookings (one open manual row, dispatch "reader"); fully paid, lost, no-HAY and
  *    checked-today bookings are not queued; pressing again inside 10 minutes queues nothing new.
+ *  - Limits: one press queues up to 200, the agency's day up to the plan's iSell figure (500 by default); a Super Admin
+ *    can lift both for one agency.
  *  - A shop manager only queues their own shop. An agency with no iSell login sees the block message and a link to Integrations.
  */
 import type { Page } from "@playwright/test";
@@ -14,7 +16,7 @@ import { dataOf, signIn } from "../helpers/deals";
 import { expect, test } from "../helpers/fixtures";
 import { BAL, expectRefused, openBalances, payInFull, seedBalanceBooking } from "../helpers/balances";
 import { FAKE_ISELL_PASSWORD, FAKE_ISELL_USER } from "../helpers/fake-isell";
-import { queryRows } from "../helpers/seed";
+import { queryRows, seedPlatformAdmin, setOrgPlan, unique } from "../helpers/seed";
 import { workWorld, type WorkWorld } from "../helpers/work";
 
 test.describe.configure({ timeout: 240_000 });
@@ -24,11 +26,14 @@ const SETTINGS = "/api/v2/isell-settings";
 
 interface Result {
   queued: number;
-  skipped: { noHaysRef: number; notLive: number; checkedToday: number; recentlyRequested: number };
+  skipped: { noHaysRef: number; notLive: number; checkedToday: number; recentlyRequested: number; alreadyWaiting: number };
   total: number;
   estimatedMinutes: number;
-  overCap: boolean;
-  maxPerPress: number;
+  leftForLater: number;
+  maxPerPress: number | null;
+  dailyLimit: number | null;
+  usedToday: number;
+  dailyLimitReached: boolean;
 }
 
 let refSeq = 7_100_000 + Math.floor(Math.random() * 800_000);
@@ -93,7 +98,7 @@ test.describe("Check unpaid in iSell", () => {
     // The preview queues nothing.
     expect(await openRequests([m.good1, m.good2, m.noHay, m.paid, m.lost, m.today])).toHaveLength(0);
     const api = await page.request.get(ALL).then((r) => dataOf<Result>(r, 200));
-    expect(api).toMatchObject({ queued: 2, total: 4, overCap: false, estimatedMinutes: 2, skipped: { noHaysRef: 1, notLive: 0, checkedToday: 1, recentlyRequested: 0 } });
+    expect(api).toMatchObject({ queued: 2, total: 4, leftForLater: 0, maxPerPress: 200, dailyLimit: 500, usedToday: 0, estimatedMinutes: 2, skipped: { noHaysRef: 1, notLive: 0, checkedToday: 1, recentlyRequested: 0 } });
     await page.getByTestId("button-isell-check-all-cancel").click();
     await expect(page.getByTestId("dialog-isell-check-all")).toHaveCount(0);
   });
@@ -104,7 +109,7 @@ test.describe("Check unpaid in iSell", () => {
     await page.getByTestId("button-balances-isell-check-all").click();
     await expect(page.getByTestId("button-isell-check-all-confirm")).toBeEnabled({ timeout: 60_000 });
     await page.getByTestId("button-isell-check-all-confirm").click();
-    await expect(page.getByText("2 bookings queued for iSell")).toBeVisible({ timeout: 60_000 });
+    await expect(page.getByText("2 bookings queued for iSell", { exact: true })).toBeVisible({ timeout: 60_000 });
     await expect(page.getByTestId("dialog-isell-check-all")).toHaveCount(0);
 
     const rows = await openRequests([m.good1, m.good2, m.noHay, m.paid, m.lost, m.today]);
@@ -176,5 +181,68 @@ test.describe("Check unpaid in iSell", () => {
     expect(res.status()).toBe(409);
     expect(await res.json()).toMatchObject({ code: "ISELL_LOGIN_NEEDED" });
     expect(await openRequests([b])).toHaveLength(0);
+  });
+});
+
+/** A plan of its own with this many iSell checks a day. */
+async function planWithDaily(orgId: string, isellDaily: number): Promise<void> {
+  const code = unique("isell").slice(0, 32);
+  await queryRows(`insert into plans (code, name, price_cents, seat_limit, is_public, allowances) values ($1, 'E2E iSell', 4900, 10, false, $2::jsonb)`, [
+    code,
+    JSON.stringify({ isellDaily }),
+  ]);
+  await setOrgPlan(orgId, code, 10);
+}
+
+test.describe("Check unpaid in iSell: limits", () => {
+  test("the confirm says how many go now; the soonest balance goes first; the day's limit then stops the next press", async ({ page }) => {
+    const w = await workWorld(page);
+    const later = await seedUnpaid(page, w, w.agent, 200);
+    const soonest = await seedUnpaid(page, w, w.agent, 100);
+    const next = await seedUnpaid(page, w, w.agent, 150);
+    await planWithDaily(w.agency.orgId, 2);
+    await signIn(page, w.admin.email);
+    await connectIsell(page);
+
+    await openBalances(page);
+    await page.getByTestId("button-balances-isell-check-all").click();
+    await expect(page.getByTestId("text-isell-check-all-headline")).toHaveText("2 of 3 will be checked now. Press again later or tomorrow for the rest.", { timeout: 60_000 });
+    await expect(page.getByTestId("text-isell-check-all-limit")).toHaveText("Your daily limit is 2 checks. 0 used today.");
+    await page.getByTestId("button-isell-check-all-confirm").click();
+    await expect(page.getByText("2 bookings queued for iSell", { exact: true })).toBeVisible({ timeout: 60_000 });
+    expect((await openRequests([later, soonest, next])).map((r) => r.booking_id).sort()).toEqual([soonest, next].sort());
+
+    await page.getByTestId("button-balances-isell-check-all").click();
+    await expect(page.getByTestId("text-isell-check-all-headline")).toHaveText("Today's limit of 2 checks is used up. Try again tomorrow.", { timeout: 60_000 });
+    await expect(page.getByTestId("button-isell-check-all-confirm")).toHaveCount(0);
+    const res = await page.request.post(ALL);
+    expect(res.status()).toBe(409);
+    expect(await res.json()).toMatchObject({ code: "ISELL_DAILY_LIMIT" });
+    expect(await openRequests([later])).toHaveLength(0);
+  });
+
+  test("a Super Admin switches the limits off for one agency", async ({ page }) => {
+    const w = await workWorld(page);
+    const ids = [await seedUnpaid(page, w, w.agent, 100), await seedUnpaid(page, w, w.agent, 150), await seedUnpaid(page, w, w.agent, 200)];
+    await planWithDaily(w.agency.orgId, 1);
+    await signIn(page, w.admin.email);
+    await connectIsell(page);
+    expect(await page.request.get(ALL).then((r) => dataOf<Result>(r, 200))).toMatchObject({ queued: 1, leftForLater: 2 });
+    // The owner cannot lift their own limits.
+    await expectRefused(await page.request.patch(`/api/v2/platform-admin/organizations/${w.agency.orgId}/unlimited`, { data: { isellChecks: true } }), 403);
+
+    const superAdmin = await seedPlatformAdmin();
+    await signIn(page, superAdmin.email);
+    await page.goto(`/platform-admin/organizations/${w.agency.orgId}`);
+    await page.getByTestId("tab-isell").click();
+    const limitSwitch = page.getByTestId("switch-unlimited-isellChecks");
+    await expect(limitSwitch).toHaveAttribute("aria-checked", "false", { timeout: 90_000 });
+    await limitSwitch.click();
+    await expect(limitSwitch).toHaveAttribute("aria-checked", "true");
+
+    await signIn(page, w.admin.email);
+    const done = await page.request.post(ALL).then((r) => dataOf<Result>(r, 201));
+    expect(done).toMatchObject({ queued: 3, leftForLater: 0, dailyLimit: null, maxPerPress: null });
+    expect(await openRequests(ids)).toHaveLength(3);
   });
 });

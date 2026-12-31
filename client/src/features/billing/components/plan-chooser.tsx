@@ -23,6 +23,8 @@ function features(p: PublicPlan): string[] {
     p.branchLimit === null ? "Unlimited branches" : `${formatCount(p.branchLimit)} branch${p.branchLimit === 1 ? "" : "es"}`,
     ...(p.allowances.whatsappMonthly !== undefined ? [`${formatCount(p.allowances.whatsappMonthly)} WhatsApp messages a month`] : []),
     ...(p.allowances.smsMonthly !== undefined ? [`${formatCount(p.allowances.smsMonthly)} texts a month`] : []),
+    ...(p.allowances.socialMonthly !== undefined ? [`${formatCount(p.allowances.socialMonthly)} social posts a month`] : []),
+    ...(p.allowances.scrapeMonthly !== undefined ? [`${formatCount(p.allowances.scrapeMonthly)} deal scrapes a month`] : []),
   ];
 }
 

@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
+vi.mock("../whatsapp-templates/whatsapp-recipient.service", () => ({ relinkAfterPhoneSend: vi.fn() }));
 vi.mock("./customer-messaging.repository", () => {
   class LogUnavailableError extends Error {}
   return {
@@ -48,10 +49,12 @@ import { buildContextForClient, sendSms, sendTrackedSms } from "../sms/sms.servi
 import { whatsappSettingsService } from "../whatsapp-templates/whatsapp-settings.service";
 import { conversationIntegrationService } from "../conversation-integration/conversation-integration.service";
 import { channelsService } from "../channels/channels.service";
+import { usageService } from "../usage/usage.service";
 import { whatsappTemplatesRepository } from "../whatsapp-templates/whatsapp-templates.repository";
 import { organizationRepository } from "../organization/organization.repository";
 import { AppError } from "../../utils/error-handler";
 import type { DispatchInput } from "./customer-messaging.types";
+import { relinkAfterPhoneSend } from "../whatsapp-templates/whatsapp-recipient.service";
 
 const input = (over: Partial<DispatchInput> = {}): DispatchInput => ({
   orgId: "o1",
@@ -263,6 +266,19 @@ describe("sendAutoWhatsapp: every reason it sends nothing", () => {
     expect(sendTpl).toHaveBeenCalledTimes(1);
   });
 
+  it("records an automatic send of the purpose, on WhatsApp, once per reservation, with no user", async () => {
+    await sendAutoWhatsapp(input({ actorId: "u1" }));
+    expect(usageService.recordSendsevenSend).toHaveBeenCalledWith(
+      { orgId: "o1", source: "auto" },
+      { type: "booking_confirmation", channelId: "ch1", channelType: "whatsapp", dedupeKey: "reservation:res-1" },
+    );
+  });
+
+  it("does not wait on usage recording", async () => {
+    vi.mocked(usageService.recordSendsevenSend).mockReturnValue(new Promise<void>(() => undefined));
+    expect(await sendAutoWhatsapp(input())).toMatchObject({ status: "sent" });
+  });
+
   it("send_failed: the provider rejects the template", async () => {
     sendTpl.mockResolvedValue({ success: false, message_id: null, external_id: null, conversation_id: "", error: "bad", error_code: 1, error_details: "nope" });
     expect(await sendAutoWhatsapp(input())).toMatchObject({ status: "skipped", reason: "send_failed" });
@@ -355,5 +371,18 @@ describe("sendAutoWhatsapp: reserve before sending (the duplicate race)", () => 
     expect(repo.isOrgActive).not.toHaveBeenCalled();
     expect(repo.hasRecentSent).not.toHaveBeenCalled();
     expect(repo.reserveSend).not.toHaveBeenCalled();
+  });
+});
+
+describe("sendAutoWhatsapp: the shared recipient rule", () => {
+  it("hands a delivered send to the re-link helper, with the phone on file and the conversation used", async () => {
+    await sendAutoWhatsapp(input());
+    expect(relinkAfterPhoneSend).toHaveBeenCalledWith({ orgId: "o1", clientId: "c1", profilePhone: "+447700900123", conversationId: "conv1", userId: null });
+  });
+
+  it("does not re-link when nothing was delivered", async () => {
+    sendTpl.mockRejectedValue(new AppError("down", 502));
+    await sendAutoWhatsapp(input());
+    expect(relinkAfterPhoneSend).not.toHaveBeenCalled();
   });
 });

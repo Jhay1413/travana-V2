@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { useQueryClient } from "@tanstack/react-query";
 import { useLocation } from "wouter";
 import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
-import { getPortalToken, setPortalToken, usePortalHasTags, usePortalUser, PORTAL_PUSH_BANNER_DISMISSED_KEY } from "@/hooks/use-portal-api";
+import { getPortalToken, setPortalToken, usePortalAllTags, usePortalHasTags, usePortalUser, PORTAL_PUSH_BANNER_DISMISSED_KEY } from "@/hooks/use-portal-api";
 import {
   PortalFooter,
   PortalHeader,
@@ -17,6 +17,8 @@ import {
   menuKeyForPath,
   signOutPortal,
   interestsRedirectTarget,
+  shouldForceInterests,
+  useOfferInterests,
   portalLoginTarget,
   usePortalBrandingValue,
   usePortalMessageSheet,
@@ -58,6 +60,8 @@ function PortalShell({ children, tone }: Required<PortalLayoutProps>) {
   const bannerDismissed = useRef(sessionStorage.getItem(PORTAL_PUSH_BANNER_DISMISSED_KEY) === "1");
 
   const { data: hasTagsData, isSuccess: hasTagsLoaded } = usePortalHasTags();
+  const { data: allTags } = usePortalAllTags();
+  const offerInterests = useOfferInterests();
   // The same unanswered-quotes number Home shows ("quotes to consider"), from the same query (nothing here polls).
   const { data: summary } = usePortalSummary();
   const { data: user } = usePortalUser();
@@ -93,10 +97,10 @@ function PortalShell({ children, tone }: Required<PortalLayoutProps>) {
   }, [setLocation]);
 
   useEffect(() => {
-    if (hasTagsLoaded && hasTagsData?.hasTags === false) {
+    if (hasTagsLoaded && shouldForceInterests(hasTagsData?.hasTags, allTags?.length)) {
       setLocation(interestsRedirectTarget(window.location.pathname, window.location.search));
     }
-  }, [hasTagsLoaded, hasTagsData, setLocation]);
+  }, [hasTagsLoaded, hasTagsData, allTags, setLocation]);
 
   // Offer push once per login, shortly after the shell appears, only when it can work and has not been decided yet.
   useEffect(() => {
@@ -140,7 +144,7 @@ function PortalShell({ children, tone }: Required<PortalLayoutProps>) {
     { key: "messages", label: "Messages", path: "/portal/messages" },
     { key: "deals", label: "Deals", path: "/portal/deals" },
     { key: "rewards", label: "Rewards", path: "/portal/referrals" },
-    { key: "interests", label: "Travel interests", path: "/portal/tags" },
+    ...(offerInterests ? [{ key: "interests", label: "Travel interests", path: "/portal/tags" }] : []),
     { key: "account", label: "My account", path: "/portal/account" },
   ];
   const logOut = async () => {

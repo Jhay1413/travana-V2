@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { buildCountsLine, buildGeneralBoardQuery, isValidDateRange, buildGridQueryArgs, DEFAULT_GRID_FILTERS, matchesStatusFilter, parseGridFilters, serverSocialStatus, statusChipCount, serialiseGridFilters, whenToQuery } from "./grid-filters";
+import { buildBoardFacetParams, buildCountsLine, buildGeneralBoardQuery, isValidDateRange, buildGridQueryArgs, DEFAULT_GRID_FILTERS, matchesStatusFilter, parseGridFilters, serverSocialStatus, statusChipCount, serialiseGridFilters, whenToQuery } from "./grid-filters";
 
 describe("parseGridFilters", () => {
   it("returns defaults for an empty search", () => {
-    expect(parseGridFilters("")).toEqual({ status: "all", when: "all", from: "", to: "", tag: "any", q: "" });
+    expect(parseGridFilters("")).toEqual({ status: "all", when: "all", from: "", to: "", tag: "any", q: "", types: [], dests: [] });
   });
 
   it("reads valid params and ignores unknown ones", () => {
@@ -14,6 +14,8 @@ describe("parseGridFilters", () => {
       to: "",
       tag: "portal",
       q: "spain",
+      types: [],
+      dests: [],
     });
     expect(parseGridFilters("?status=bogus&tag=nope").status).toBe("all");
   });
@@ -25,16 +27,49 @@ describe("parseGridFilters", () => {
 
 describe("serialiseGridFilters", () => {
   it("omits defaults", () => {
-    expect(serialiseGridFilters({ status: "all", when: "all", from: "", to: "", tag: "any", q: "" })).toBe("");
+    expect(serialiseGridFilters(DEFAULT_GRID_FILTERS)).toBe("");
   });
 
   it("round-trips non-default filters", () => {
-    const filters = { status: "scheduled", when: "month", from: "", to: "", tag: "featured", q: "rome" } as const;
-    expect(parseGridFilters(serialiseGridFilters(filters))).toEqual(filters);
+    const filters = { status: "scheduled", when: "month", from: "", to: "", tag: "featured", q: "rome", types: ["med", "usa"], dests: ["Majorca, Alcudia", "Dubai"] } as const;
+    expect(parseGridFilters(serialiseGridFilters({ ...filters, types: [...filters.types], dests: [...filters.dests] }))).toEqual(filters);
   });
 
   it("writes 'when' regardless of status", () => {
-    expect(serialiseGridFilters({ status: "draft", when: "today", from: "", to: "", tag: "any", q: "" })).toBe("status=draft&when=today");
+    expect(serialiseGridFilters({ ...DEFAULT_GRID_FILTERS, status: "draft", when: "today" })).toBe("status=draft&when=today");
+  });
+});
+
+describe("types and destinations", () => {
+  it("drops unknown types and repeats from the address", () => {
+    const parsed = parseGridFilters("?types=med,nope,med,other,toString&dests=Majorca,Majorca");
+    expect(parsed.types).toEqual(["med", "other"]);
+    expect(parsed.dests).toEqual(["Majorca"]);
+  });
+
+  it("go to the list with the featured choice", () => {
+    const args = buildGridQueryArgs({ ...DEFAULT_GRID_FILTERS, types: ["med"], dests: ["Majorca"], tag: "featured" }, []);
+    expect(args[12]).toEqual({ types: ["med"], dests: ["Majorca"], featured: true });
+  });
+
+  it("switch general posts off", () => {
+    expect(buildGeneralBoardQuery({ ...DEFAULT_GRID_FILTERS, types: ["med"] }, []).enabled).toBe(false);
+    expect(buildGeneralBoardQuery({ ...DEFAULT_GRID_FILTERS, dests: ["Majorca"] }, []).enabled).toBe(false);
+  });
+});
+
+describe("buildBoardFacetParams", () => {
+  const now = new Date(2026, 9, 15, 10, 0, 0);
+
+  it("does not treat the scheduled status as a date filter", () => {
+    const params = buildBoardFacetParams({ ...DEFAULT_GRID_FILTERS, status: "scheduled", q: "x" }, ["a"], now);
+    expect(params).toMatchObject({ scheduledOnly: false, socialStatus: "scheduled", search: "x", tags: ["a"], rangeStart: "", rangeEnd: "" });
+  });
+
+  it("sends the range of a date filter and the other filters", () => {
+    const params = buildBoardFacetParams({ ...DEFAULT_GRID_FILTERS, when: "today", tag: "portal", types: ["usa"], dests: ["Orlando"] }, [], now);
+    expect(params).toMatchObject({ scheduledOnly: true, scheduleFilter: "today", showOnPortal: true, featured: false, types: ["usa"], dests: ["Orlando"] });
+    expect(params.rangeStart).toBe(whenToQuery("today", now).rangeStart);
   });
 });
 

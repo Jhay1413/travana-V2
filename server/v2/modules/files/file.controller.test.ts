@@ -32,7 +32,7 @@ describe("GET /files/img", () => {
   });
 
   it("serves a tour operator logo key and every training media key", async () => {
-    for (const key of ["tour-operator-logos/1-a.png", "training-assets/1-a.jpg", "training-thumbnails/1-a.jpg", "training-videos/1-a.mp4"]) {
+    for (const key of ["tour-operator-logos/1-a.png", "training-assets/1-a.jpg", "training-thumbnails/1-a.jpg", "training-videos/1-a.mp4", "org-branding/o1/logo/1-a.png"]) {
       const { res } = call(key);
       await Promise.resolve();
       await Promise.resolve();

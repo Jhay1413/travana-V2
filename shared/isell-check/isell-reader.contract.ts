@@ -112,4 +112,7 @@ export interface IsellBookingRead {
   tradingName: string;
   receipts: IsellReaderReceipt[];
   refunds: IsellReaderRefund[];
+  /** The Overview tab's "Total Cost" and "Profit" in pence; null or absent when the Overview could not be read. */
+  totalCostPence?: number | null;
+  profitPence?: number | null;
 }

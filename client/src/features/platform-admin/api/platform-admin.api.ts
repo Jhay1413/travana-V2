@@ -84,14 +84,19 @@ export interface ChangePlanPayload {
 
 export interface CreditSummary {
   enabled:           boolean;
-  monthlyLimit:      number;
+  /** The effective allowance before granted credits. */
+  monthlyLimit:      number | null;
+  /** The agency's own figure; null = follows the plan. */
+  limitOverride:     number | null;
+  /** The plan's text figure; null when the plan sets none. */
+  planLimit:         number | null;
   overagePriceCents: number;
   currentPeriod: {
     periodStart:    string;
     creditsUsed:    number;
     creditsGranted: number;
-    allowance:      number;
-    remaining:      number;
+    allowance:      number | null;
+    remaining:      number | null;
     overageCredits: number;
   };
   pendingChargesCents: number;
@@ -121,6 +126,13 @@ export interface CreditChargeRow {
   invoicedAt:     string | null;
   paidAt:         string | null;
   createdAt:      string;
+}
+
+/** The Super Admin "Unlimited" switches of one agency. */
+export interface UnlimitedFlags {
+  isellChecks: boolean;
+  whatsapp:    boolean;
+  sms:         boolean;
 }
 
 export interface ChargesFilters {
@@ -169,6 +181,13 @@ export interface OrgUsageSummary {
   orgId:               string;
   ai:                  AiUsagePeriodSummary;
   sendseven:           SendsevenUsagePeriodSummary;
+  /** The WhatsApp allowance that applies: the agency's override, else the plan's figure. */
+  whatsappAllowance: {
+    allowance:     number | null;
+    source:        "agency" | "plan" | "unlimited" | null;
+    override:      number | null;
+    planAllowance: number | null;
+  };
   limits:              OrgUsageLimitsDto | null;
   aiUsageCheck:        UsageCheckResult;
   sendsevenUsageCheck: UsageCheckResult;
@@ -203,6 +222,8 @@ export interface OrgUsageOverviewRow {
   monthlyAiTokenLimit:       number | null;
   monthlyAiMessageLimit:     number | null;
   monthlySendsevenMsgLimit:  number | null;
+  /** The effective WhatsApp allowance; monthlySendsevenMsgLimit is only the agency's override. */
+  whatsappAllowance:         number | null;
   aiLimitsEnabled:           boolean | null;
   sendsevenLimitsEnabled:    boolean | null;
   enforcementMode:           string | null;
@@ -309,7 +330,7 @@ export const platformAdminApi = {
     const { data } = await axiosClient.get<CreditSummary>(`${BASE}/organizations/${orgId}/credits`);
     return data;
   },
-  updateCreditLimit: async (orgId: string, limit: number, enabled?: boolean): Promise<void> => {
+  updateCreditLimit: async (orgId: string, limit: number | null, enabled?: boolean): Promise<void> => {
     await axiosClient.patch(`${BASE}/organizations/${orgId}/credits/limit`, enabled === undefined ? { limit } : { limit, enabled });
   },
   updateOveragePrice: async (orgId: string, priceCents: number): Promise<void> => {
@@ -347,6 +368,16 @@ export const platformAdminApi = {
   },
   updateUsageLimits: async (orgId: string, patch: UsageLimitsPatch): Promise<OrgUsageLimitsDto> => {
     const { data } = await axiosClient.patch<OrgUsageLimitsDto>(`${BASE}/organizations/${orgId}/usage-limits`, patch);
+    return data;
+  },
+
+  // "Unlimited" switches (per-org)
+  getUnlimited: async (orgId: string): Promise<UnlimitedFlags> => {
+    const { data } = await axiosClient.get<UnlimitedFlags>(`${BASE}/organizations/${orgId}/unlimited`);
+    return data;
+  },
+  updateUnlimited: async (orgId: string, patch: Partial<UnlimitedFlags>): Promise<UnlimitedFlags> => {
+    const { data } = await axiosClient.patch<UnlimitedFlags>(`${BASE}/organizations/${orgId}/unlimited`, patch);
     return data;
   },
 

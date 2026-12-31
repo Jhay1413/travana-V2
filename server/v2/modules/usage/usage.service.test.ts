@@ -17,12 +17,27 @@ vi.mock("./usage.repository", () => ({
   },
 }));
 
+vi.mock("../plan/plan.service", () => ({ planService: { getOrgPlan: vi.fn() } }));
+vi.mock("../plan/plan.repository", () => ({ planRepository: { findAll: vi.fn() } }));
+
+vi.mock("./usage-event.repository", () => ({
+  usageEventRepository: { insert: vi.fn(), deleteByDedupeKeys: vi.fn() },
+}));
+
+vi.mock("../channels/channels.service", () => ({
+  channelsService: { getChannelTypeCached: vi.fn() },
+}));
+
 vi.mock("../platform-admin/platform-admin-credits.repository", () => ({
   startOfMonthUtc: vi.fn(() => "2026-07-01"),
 }));
 
 import { usageService, computeCostMicros } from "./usage.service";
 import { usageRepository } from "./usage.repository";
+import { usageEventRepository } from "./usage-event.repository";
+import { channelsService } from "../channels/channels.service";
+import { planService } from "../plan/plan.service";
+import { planRepository } from "../plan/plan.repository";
 import { startOfMonthUtc } from "../platform-admin/platform-admin-credits.repository";
 
 const PERIOD = "2026-07-01";
@@ -324,6 +339,122 @@ describe("recordSendsevenSend", () => {
   });
 });
 
+describe("recordUsage", () => {
+  it("writes the event with defaults", async () => {
+    await usageService.recordUsage({ orgId: "org1", metric: "sms", type: "manual", source: "manual" });
+
+    expect(usageEventRepository.insert).toHaveBeenCalledWith({
+      orgId: "org1", branchId: null, userId: null, metric: "sms", type: "manual", channel: null,
+      source: "manual", count: 1, dedupeKey: null,
+    });
+  });
+
+  it("passes the attribution, count and dedupe key through", async () => {
+    await usageService.recordUsage({
+      orgId: "org1", metric: "social", type: "facebook", source: "auto", userId: "u1", branchId: "b1",
+      channel: "facebook", count: 3, dedupeKey: "social:d1:7",
+    });
+
+    expect(usageEventRepository.insert).toHaveBeenCalledWith(
+      expect.objectContaining({ userId: "u1", branchId: "b1", channel: "facebook", count: 3, dedupeKey: "social:d1:7" }),
+    );
+  });
+
+  it("writes nothing without an org or with a count below 1", async () => {
+    await usageService.recordUsage({ orgId: undefined, metric: "sms", type: "manual", source: "manual" });
+    await usageService.recordUsage({ orgId: "", metric: "sms", type: "manual", source: "manual" });
+    await usageService.recordUsage({ orgId: "org1", metric: "sms", type: "manual", source: "manual", count: 0 });
+
+    expect(usageEventRepository.insert).not.toHaveBeenCalled();
+  });
+
+  it("never throws, and logs no row data", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.mocked(usageEventRepository.insert).mockRejectedValue(new Error("Key (user_id)=(secret-user) failed"));
+
+    await expect(
+      usageService.recordUsage({ orgId: "org1", metric: "sms", type: "manual", source: "manual", userId: "secret-user" }),
+    ).resolves.toBeUndefined();
+
+    expect(errorSpy).toHaveBeenCalled();
+    expect(JSON.stringify(errorSpy.mock.calls)).not.toContain("secret-user");
+  });
+});
+
+describe("removeUsageByDedupeKeys", () => {
+  it("forwards to the repository and never throws", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.mocked(usageEventRepository.deleteByDedupeKeys).mockRejectedValue(new Error("db down"));
+
+    await expect(usageService.removeUsageByDedupeKeys("org1", "social", ["k"])).resolves.toBeUndefined();
+
+    expect(usageEventRepository.deleteByDedupeKeys).toHaveBeenCalledWith("org1", "social", ["k"]);
+  });
+});
+
+describe("recordSendsevenSend usage event", () => {
+  it("passes a dedupe key on to the event", async () => {
+    await usageService.recordSendsevenSend({ orgId: "org1", source: "auto" }, { channelType: "whatsapp", dedupeKey: "reservation:r1" });
+    expect(usageEventRepository.insert).toHaveBeenCalledWith(expect.objectContaining({ dedupeKey: "reservation:r1" }));
+  });
+
+  const written = () => vi.mocked(usageEventRepository.insert).mock.calls.map(([row]) => row);
+
+  it("counts a send of unknown channel as WhatsApp, typed as an inbox reply", async () => {
+    await usageService.recordSendsevenSend({ orgId: "org1", source: "manual" });
+
+    expect(usageRepository.consumeSendsevenMessage).toHaveBeenCalledTimes(1);
+    expect(written()).toEqual([expect.objectContaining({ metric: "whatsapp", type: "inbox_reply", source: "manual", channel: null, count: 1 })]);
+    expect(channelsService.getChannelTypeCached).not.toHaveBeenCalled();
+  });
+
+  it("uses the detail for a WhatsApp send without looking the channel up", async () => {
+    await usageService.recordSendsevenSend(
+      { orgId: "org1", source: "auto" },
+      { type: "balance_reminder", userId: "u1", branchId: "b1", channelId: "c1", channelType: "WhatsApp" },
+    );
+
+    expect(written()).toEqual([expect.objectContaining({ type: "balance_reminder", source: "auto", userId: "u1", branchId: "b1", channel: "whatsapp" })]);
+    expect(channelsService.getChannelTypeCached).not.toHaveBeenCalled();
+  });
+
+  it.each(["email", "messenger", "instagram"])("does not write an event for %s, but still counts the legacy total once", async (channelType) => {
+    await usageService.recordSendsevenSend({ orgId: "org1", source: "manual" }, { channelType });
+
+    expect(usageRepository.consumeSendsevenMessage).toHaveBeenCalledTimes(1);
+    expect(usageEventRepository.insert).not.toHaveBeenCalled();
+  });
+
+  it("looks up the type from the channel id", async () => {
+    vi.mocked(channelsService.getChannelTypeCached).mockResolvedValueOnce("messenger").mockResolvedValueOnce("whatsapp");
+
+    await usageService.recordSendsevenSend({ orgId: "org1", source: "manual" }, { channelId: "c1" });
+    expect(usageEventRepository.insert).not.toHaveBeenCalled();
+
+    await usageService.recordSendsevenSend({ orgId: "org1", source: "manual" }, { channelId: "c2" });
+    expect(channelsService.getChannelTypeCached).toHaveBeenLastCalledWith("org1", "c2");
+    expect(written()).toEqual([expect.objectContaining({ channel: "whatsapp" })]);
+  });
+
+  it("counts the send when the lookup finds nothing or fails", async () => {
+    vi.mocked(channelsService.getChannelTypeCached).mockResolvedValueOnce(null).mockRejectedValueOnce(new Error("down"));
+
+    await usageService.recordSendsevenSend({ orgId: "org1", source: "ai" }, { channelId: "c1" });
+    await usageService.recordSendsevenSend({ orgId: "org1", source: "ai" }, { channelId: "c1" });
+
+    expect(written()).toHaveLength(2);
+  });
+
+  it("still writes the event when the legacy counter fails", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.mocked(usageRepository.consumeSendsevenMessage).mockRejectedValue(new Error("db down"));
+
+    await usageService.recordSendsevenSend({ orgId: "org1", source: "manual" });
+
+    expect(written()).toHaveLength(1);
+  });
+});
+
 // ─── checkAiAllowed / checkSendsevenAllowed ────────────────────────────────
 
 describe("checkAiAllowed", () => {
@@ -473,13 +604,30 @@ describe("checkAiAllowed", () => {
 });
 
 describe("checkSendsevenAllowed", () => {
-  it("allows with remaining null when there is no limits row", async () => {
+  const planWith = (whatsappMonthly?: number) =>
+    vi.mocked(planService.getOrgPlan).mockResolvedValue({ allowances: whatsappMonthly === undefined ? {} : { whatsappMonthly } } as never);
+
+  beforeEach(() => {
+    planWith();
+  });
+
+  it("allows with remaining null when neither the agency nor its plan sets a figure", async () => {
     vi.mocked(usageRepository.getLimits).mockResolvedValue(null);
 
     const result = await usageService.checkSendsevenAllowed("org1");
 
     expect(result).toEqual({ allowed: true, remaining: null, warnThresholdCrossed: false });
     expect(usageRepository.getSendsevenMonthly).not.toHaveBeenCalled();
+  });
+
+  it("follows the plan's figure for an agency with no override", async () => {
+    planWith(1000);
+    vi.mocked(usageRepository.getLimits).mockResolvedValue(null);
+    vi.mocked(usageRepository.getSendsevenMonthly).mockResolvedValue({ sentCount: 900 } as never);
+
+    const result = await usageService.checkSendsevenAllowed("org1");
+
+    expect(result).toEqual({ allowed: true, remaining: 100, warnThresholdCrossed: true });
   });
 
   it("allows with remaining null when sendsevenLimitsEnabled is false", async () => {
@@ -496,7 +644,7 @@ describe("checkSendsevenAllowed", () => {
     expect(usageRepository.getSendsevenMonthly).not.toHaveBeenCalled();
   });
 
-  it("null (unlimited) limit is always allowed with remaining null", async () => {
+  it("no override and no plan figure is always allowed with remaining null", async () => {
     vi.mocked(usageRepository.getLimits).mockResolvedValue({
       sendsevenLimitsEnabled: true,
       monthlySendsevenMsgLimit: null,
@@ -596,6 +744,7 @@ describe("period boundary attribution", () => {
 
   it("passes the mocked calendar-month UTC periodStart to getSendsevenMonthly on checkSendsevenAllowed", async () => {
     vi.mocked(startOfMonthUtc).mockReturnValue("2027-02-01");
+    vi.mocked(planService.getOrgPlan).mockResolvedValue({ allowances: {} } as never);
     vi.mocked(usageRepository.getLimits).mockResolvedValue({
       sendsevenLimitsEnabled: true,
       monthlySendsevenMsgLimit: 100,
@@ -633,6 +782,27 @@ describe("getLimits / upsertLimits", () => {
 });
 
 describe("getUsageOverview", () => {
+  beforeEach(() => {
+    vi.mocked(planRepository.findAll).mockResolvedValue([]);
+  });
+
+  it("gives each agency its override, else its plan's figure, else the fallback plan's", async () => {
+    vi.mocked(planRepository.findAll).mockResolvedValue([
+      { code: "starter", allowances: { whatsappMonthly: 200 } },
+      { code: "growth", allowances: { whatsappMonthly: 1000 } },
+    ] as never);
+    vi.mocked(usageRepository.getUsageOverview).mockResolvedValue([
+      { orgId: "a", costMicros: 3, orgPlan: "growth", monthlySendsevenMsgLimit: 50 },
+      { orgId: "b", costMicros: 2, orgPlan: "growth", monthlySendsevenMsgLimit: null },
+      { orgId: "c", costMicros: 1, orgPlan: "gone", monthlySendsevenMsgLimit: null },
+    ] as never);
+
+    const rows = await usageService.getUsageOverview("2026-07-01");
+
+    expect(rows.map((r) => r.whatsappAllowance)).toEqual([50, 1000, 200]);
+    expect(rows[0]).not.toHaveProperty("orgPlan");
+  });
+
   it("sorts rows by costMicros descending", async () => {
     vi.mocked(usageRepository.getUsageOverview).mockResolvedValue([
       { orgId: "a", costMicros: 100 },
@@ -681,5 +851,13 @@ describe("model pricing", () => {
       outputMicrosPerMtok: 8,
     });
     expect(row).toEqual({ model: "gpt-4.1", inputMicrosPerMtok: 3 });
+  });
+});
+
+describe("recordSendsevenSend of a failed send", () => {
+  it("keeps the monthly counter and writes no usage event", async () => {
+    await usageService.recordSendsevenSend({ orgId: "org-1", source: "manual" }, { channelType: "whatsapp", failed: true });
+    expect(usageRepository.consumeSendsevenMessage).toHaveBeenCalledTimes(1);
+    expect(usageEventRepository.insert).not.toHaveBeenCalled();
   });
 });

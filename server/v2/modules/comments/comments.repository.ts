@@ -1,5 +1,5 @@
 import { AppError } from "../../utils/error-handler";
-import { sendSevenRequest, useSampleData } from "../../utils/sendseven";
+import { isSendSevenConfigured, sendSevenRequest } from "../../utils/sendseven";
 import type {
   ListCommentsQuery,
   ListPostsQuery,
@@ -60,7 +60,7 @@ function explainPrivateReplyFailure(err: unknown): never {
 
 export const commentsRepository = {
   list(query: ListCommentsQuery): Promise<SsCommentList> {
-    if (useSampleData()) return Promise.resolve({ items: [], pagination: EMPTY_PAGINATION });
+    if (!isSendSevenConfigured()) return Promise.resolve({ items: [], pagination: EMPTY_PAGINATION });
     return sendSevenRequest("GET", "/comments", { query: { ...query } });
   },
 
@@ -75,7 +75,7 @@ export const commentsRepository = {
   },
 
   listPosts(query: ListPostsQuery): Promise<SsSocialPostList> {
-    if (useSampleData()) return Promise.resolve({ items: [], pagination: EMPTY_PAGINATION });
+    if (!isSendSevenConfigured()) return Promise.resolve({ items: [], pagination: EMPTY_PAGINATION });
     return sendSevenRequest("GET", "/comments/posts", { query: { ...query } });
   },
 
@@ -84,14 +84,14 @@ export const commentsRepository = {
   },
 
   capabilities(): Promise<SsChannelCommentCapabilities> {
-    if (useSampleData()) return Promise.resolve({ items: [] });
+    if (!isSendSevenConfigured()) return Promise.resolve({ items: [] });
     return sendSevenRequest("GET", "/channels/comment-capabilities", {});
   },
 
   // `externalCommentId` is META's comment id (SsComment.external_id), not
   // SendSeven's `sc_…` id. Passing the wrong one 404s.
   async privateReply(externalCommentId: string, body: PrivateReplyInput): Promise<PrivateReplyResult> {
-    if (useSampleData()) {
+    if (!isSendSevenConfigured()) {
       throw new AppError(
         "SendSeven isn't connected for this organisation yet. Ask your platform admin to add the workspace token first.",
         400,

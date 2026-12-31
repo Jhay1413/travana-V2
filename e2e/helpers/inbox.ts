@@ -65,6 +65,12 @@ export interface InboxStubOptions {
    * a spec that needs another row to stay unread makes this row newer than that one.
    */
   lastActivityAt?: Date;
+  /** What /channels lists (default: one connected SMS channel). */
+  channels?: { id: string; channel_type: string; name?: string; is_active?: boolean }[];
+  /** What /channels/status says about the workspace (default true). */
+  provisioned?: boolean;
+  /** No SendSeven conversations at all (an agency with nothing connected). */
+  noConversations?: boolean;
 }
 
 /** Answers every inbox endpoint in the browser. Returns the list of AI calls made (for assertions). */
@@ -103,11 +109,13 @@ export async function stubInbox(page: Page, opts: InboxStubOptions): Promise<{ a
       if (path.includes("/by-client/")) return route.fulfill(ok({ clientId: opts.client.id, contactId: INBOX_CONTACT_ID, linkedAt: now }));
       return route.fulfill(ok({ contactId: INBOX_CONTACT_ID, linkedClient: opts.client, suggestions: [], suggestionMatch: "contact" }));
     }
+    if (path === "/api/v2/channels/status") return route.fulfill(ok({ provisioned: opts.provisioned ?? true }));
+    if (path === "/api/v2/channels") return route.fulfill(ok(opts.channels ?? [{ id: "ch1", channel_type: "whatsapp", name: "E2E WhatsApp", is_active: true }]));
     if (path === "/api/v2/inboxes") return route.fulfill(ok({ items: [] }));
     if (path === "/api/v2/conversations/badge-counts") {
       return route.fulfill(ok({ unanswered_assigned_to_me: 0, unassigned_count: 1, total_unanswered: 1, open_count: 1, snoozed_count: 0, is_multi_agent: false }));
     }
-    if (path === "/api/v2/conversations" && method === "GET") return route.fulfill(ok({ items: [conversation], pagination }));
+    if (path === "/api/v2/conversations" && method === "GET") return route.fulfill(ok({ items: opts.noConversations ? [] : [conversation], pagination }));
     if (path === `/api/v2/conversations/${INBOX_CONVERSATION_ID}` && method === "GET") return route.fulfill(ok(conversation));
     if (path === "/api/v2/messages" && method === "GET") return route.fulfill(ok({ items: [message], pagination }));
     if (path.endsWith("/previous")) return route.fulfill(ok({ items: [], total_previous: 0, distinct_channel_count: 0, mergeable: false }));

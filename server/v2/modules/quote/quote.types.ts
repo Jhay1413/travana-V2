@@ -1,3 +1,5 @@
+import type { CommunityRegion } from "@shared/community/community-region";
+
 export type { Quote, InsertQuote } from "@shared/schema";
 export type { QuoteFlight, QuoteAccomodation, QuoteTransfer, QuoteCarHire } from "@shared/schema";
 export type { QuoteAttractionTicket, QuoteLoungePass, QuoteAirportParking, QuoteCruise } from "@shared/schema";
@@ -45,3 +47,36 @@ export interface SocialStatusCounts {
 
 /** Child rows of a quote that are edited or removed one at a time by their own id. */
 export type QuoteChildKind = "flight" | "accommodation" | "transfer" | "passenger";
+
+/** The Social posts board filters added to GET /quotes/free (see shared/social/social-board.contract.ts). */
+export interface FreeQuoteBoardFilters {
+  /** Holiday type tiles (OR). */
+  types: CommunityRegion[];
+  /** Destinations (OR), matched case-insensitively ignoring outer spaces. */
+  dests: string[];
+  featured: boolean;
+}
+
+/** Everything that filters the free-quote list (paging aside), as the board facets take it. */
+export interface FreeQuoteBoardQuery {
+  search: string;
+  tags: string[];
+  scheduledOnly: boolean;
+  scheduleFilter: string;
+  rangeStart: string;
+  rangeEnd: string;
+  unscheduledOnly: boolean;
+  showOnPortal: boolean;
+  portalStatus: PortalStatus;
+  socialStatus?: SocialStatus;
+  board: FreeQuoteBoardFilters;
+}
+
+/** Raw facet counts as the database returns them; the service shapes them into SocialBoardFacets. */
+export interface FreeQuoteBoardCounts {
+  total: number;
+  statuses: { all: number; not_generated: number; draft: number; scheduled: number; posted: number };
+  types: Record<CommunityRegion, number>;
+  /** Every destination with at least one match, unsorted and unlimited. */
+  dests: { value: string; count: number }[];
+}

@@ -1,10 +1,12 @@
 import { useState } from "react";
+import { DEFAULT_BALANCE_FILTER } from "@shared/balances/balances.contract";
 import { useLocation, useSearch } from "wouter";
 import { Search } from "lucide-react";
 import { branchFromSearch } from "@/features/departures";
 import { useRole } from "@/hooks/use-role";
 import { requestErrorMessage } from "@/lib/request-error";
 import { useBalanceSummary, useBalancesList } from "../api/use-balances";
+import { NO_DATES, dueRangeLabel, filterAfterDates, isDateWindow, type DueDates } from "../lib/due-filter";
 import { listTitle } from "../lib/status";
 import { bookingFromSearch, searchWithBooking } from "../lib/url";
 import { useBalanceActions } from "../state/use-balance-actions";
@@ -16,6 +18,7 @@ import { PAGE_FRAME } from "./classes";
 import { BalanceDrawer } from "./drawer/balance-drawer";
 import { FilterChips } from "./filter-chips";
 import { Hero } from "./hero";
+import { AgentSelect, DueDateFilter } from "./list-filters";
 import { IsellCheckAllButton } from "./isell-check-all";
 import { Notice } from "./notice";
 
@@ -31,16 +34,30 @@ export function BalancesPage() {
   const branchId = branchFromSearch(search);
   const openId = bookingFromSearch(search);
 
-  const [filter, setFilter] = useState<BalanceFilter>("all");
-  const [agentId, setAgentId] = useState<string | null>(null);
+  const [filter, setFilter] = useState<BalanceFilter>(DEFAULT_BALANCE_FILTER);
+  const [pickedAgentId, setAgentId] = useState<string | null>(null);
+  const [dates, setDates] = useState<DueDates>(NO_DATES);
   const [query, setQuery] = useState("");
   const [confirming, setConfirming] = useState(false);
   const q = useDebouncedValue(query, SEARCH_DEBOUNCE_MS);
-  const [page, setPage] = usePageFor([branchId ?? "", filter, agentId ?? "", q.trim()].join("\u0000"));
+  const summary = useBalanceSummary(branchId);
+  // An agent who is no longer offered (the shop changed) must not stay applied behind an empty dropdown.
+  const agentId = summary.data && !summary.data.agents.some((a) => a.id === pickedAgentId) ? null : pickedAgentId;
+  const { dueFrom, dueTo } = dates;
+  const [page, setPage] = usePageFor([branchId ?? "", filter, agentId ?? "", q.trim(), dueFrom ?? "", dueTo ?? ""].join("\u0000"));
 
   const actions = useBalanceActions(branchId);
-  const summary = useBalanceSummary(branchId);
-  const list = useBalancesList({ filter, agentId, q, branchId, page });
+  const list = useBalancesList({ filter, agentId, q, dueFrom, dueTo, branchId, page });
+
+  // A date-window chip or tile has its own dates, so it drops the picked ones; picked dates leave such a window.
+  const pickFilter = (next: BalanceFilter) => {
+    setFilter(next);
+    if (isDateWindow(next)) setDates(NO_DATES);
+  };
+  const pickDates = (next: DueDates) => {
+    setDates(next);
+    setFilter((current) => filterAfterDates(current, next));
+  };
 
   const openDrawer = (bookingId: string | null) => {
     setConfirming(false);
@@ -71,6 +88,7 @@ export function BalancesPage() {
 
   const s = summary.data;
   const total = list.data?.total ?? 0;
+  const datesLabel = dueRangeLabel(dates);
 
   return (
     <div className={PAGE_FRAME} data-testid="balances-page">
@@ -90,7 +108,7 @@ export function BalancesPage() {
           actions.sendBulk(s.bulkEligibleCount);
         }}
       />
-      <BucketTiles summary={s} filter={filter} onFilter={setFilter} />
+      <BucketTiles summary={s} filter={filter} onFilter={pickFilter} />
       {actions.notice ? <Notice notice={actions.notice} testId="balances-notice" /> : null}
 
       <section aria-labelledby="balances-list-title" className="rounded-[20px] border border-[#E3E8EF] bg-white p-5" data-testid="card-balances">
@@ -98,6 +116,11 @@ export function BalancesPage() {
           <div>
             <h2 id="balances-list-title" className="m-0 text-[18px] font-semibold" data-testid="text-balances-list-title">
               {listTitle(filter)} <span className="text-[13px] font-medium text-[#4B5563]" data-testid="text-balances-list-count">{total}</span>
+              {datesLabel ? (
+                <span className="ml-2 text-[13px] font-medium text-[#4B5563]" data-testid="text-balances-list-dates">
+                  {datesLabel}
+                </span>
+              ) : null}
             </h2>
             <p className="m-0 mt-0.5 text-[13px] text-[#4B5563]">
               Reminders go 1st, then 2nd, then Final. Record a payment or move the due date from each client&rsquo;s panel.
@@ -116,12 +139,17 @@ export function BalancesPage() {
             />
           </label>
         </div>
-        <FilterChips summary={s} filter={filter} agentId={agentId} onFilter={setFilter} onAgent={setAgentId} />
+        <FilterChips summary={s} filter={filter} onFilter={pickFilter} />
+        <div className="mt-2 flex flex-wrap items-center gap-2" data-testid="balances-filters">
+          <AgentSelect agents={s.agents} agentId={agentId} onAgent={setAgentId} />
+          <DueDateFilter today={s.today} dates={dates} onDates={pickDates} />
+        </div>
         <BalancesList
           data={list.data}
           error={list.error}
           stale={list.isPlaceholderData}
           filter={filter}
+          narrowed={Boolean(agentId || q.trim() || dueFrom || dueTo)}
           today={s.today}
           openId={openId}
           sendingId={actions.sendingId}

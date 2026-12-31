@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { usePortalForYouDeals, usePortalLatestDeals, usePortalMyTags, usePortalUser } from "@/hooks/use-portal-api";
+import { useOfferInterests } from "../../api/use-offer-interests";
 import { usePortalSummary } from "../../api/use-portal-summary";
 import { usePortalQuoteList } from "../../api/use-portal-quotes";
 import { heroPhoto, homeSections, mergeDeals } from "../../lib/home";
@@ -24,6 +25,7 @@ export function HomeView() {
   const latest = usePortalLatestDeals();
   const tags = usePortalMyTags();
   const branding = usePortalBrandingValue();
+  const offerInterests = useOfferInterests();
   const agent = agentFirstName(branding.agentName);
   const [requestOpen, setRequestOpen] = useState(false);
 
@@ -78,7 +80,7 @@ export function HomeView() {
         void forYou.refetch();
         void latest.refetch();
       }}
-      noInterests={sections.interestsNudge}
+      noInterests={sections.interestsNudge && offerInterests}
     />
   );
 

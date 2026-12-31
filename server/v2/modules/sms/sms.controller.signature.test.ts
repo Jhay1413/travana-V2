@@ -10,6 +10,7 @@ vi.mock("./sms.repository", () => ({
     findLatestActiveBookingForClient: vi.fn(),
   },
 }));
+vi.mock("../usage/usage-event.repository", () => ({ usageEventRepository: { insert: vi.fn(), deleteByDedupeKeys: vi.fn() } }));
 vi.mock("./sms.service", () => ({
   pingSmsConnection: vi.fn(),
   sendSms: vi.fn(),

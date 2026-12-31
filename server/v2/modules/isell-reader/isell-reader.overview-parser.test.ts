@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { IsellReaderError } from "./isell-reader.errors";
 import { fixture } from "./isell-reader.fixtures";
-import { parseOverview, redactElementText } from "./isell-reader.overview-parser";
+import { parseOverview, parseOverviewMoney, redactElementText } from "./isell-reader.overview-parser";
 
 function siteChanged(fn: () => unknown): IsellReaderError {
   try {
@@ -320,5 +320,18 @@ describe("parseOverview: a cruise that is only partly readable", () => {
     const c = parsed.elements[1];
     expect(c.kind).toBe("unknown");
     if (c.kind === "unknown") expect(c.text).toMatch(/Cruise/);
+  });
+});
+
+describe("parseOverviewMoney", () => {
+  it("reads Total Cost and Profit with the reference and trading name", () => {
+    expect(parseOverviewMoney(fixture("overview-package.html"))).toEqual({ reference: "HAY-1000001", tradingName: "Test Travel Deals", totalCostPence: 240000, profitPence: 30000 });
+  });
+
+  it("reads a negative profit, and gives null for a missing or unreadable figure", () => {
+    const html = fixture("overview-package.html");
+    expect(parseOverviewMoney(html.replace(">£300.00</td></tr></tbody></table><h3>Passenger", ">-£12.50</td></tr></tbody></table><h3>Passenger")).profitPence).toBe(-1250);
+    expect(parseOverviewMoney(html.replace(">Profit</td>", ">Margin</td>")).profitPence).toBeNull();
+    expect(parseOverviewMoney(html.replace(">£2,400.00</td>\n<td class=\"detailslabel\">VAT", ">n/a</td>\n<td class=\"detailslabel\">VAT")).profitPence).toBe(30000);
   });
 });

@@ -27,7 +27,7 @@ export const balancesKeys = {
   summary: (branchId?: string) => [...balancesKeys.summaries(), branchId ?? null] as const,
   lists: () => [...balancesKeys.all, "list"] as const,
   list: (p: BalanceListParams) =>
-    [...balancesKeys.lists(), { filter: p.filter, agentId: p.agentId, q: p.q.trim(), branchId: p.branchId ?? null, page: p.page }] as const,
+    [...balancesKeys.lists(), { filter: p.filter, agentId: p.agentId, q: p.q.trim(), dueFrom: p.dueFrom, dueTo: p.dueTo, branchId: p.branchId ?? null, page: p.page }] as const,
   details: () => [...balancesKeys.all, "detail"] as const,
   detail: (bookingId: string) => [...balancesKeys.details(), bookingId] as const,
   bookingPayments: (bookingId: string) => [...balancesKeys.all, "booking-payments", bookingId] as const,

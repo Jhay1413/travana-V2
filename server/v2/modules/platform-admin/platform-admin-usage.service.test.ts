@@ -21,6 +21,9 @@ vi.mock("../usage/usage.service", () => ({
   },
 }));
 
+vi.mock("../usage/usage-allowance.service", () => ({ usageAllowanceService: { getUnlimited: vi.fn() } }));
+
+import { usageAllowanceService } from "../usage/usage-allowance.service";
 import { platformAdminUsageService } from "./platform-admin-usage.service";
 import { platformAdminRepository } from "./platform-admin.repository";
 import { platformAdminAuditRepository } from "./platform-admin-audit.repository";
@@ -198,6 +201,27 @@ describe("platformAdminUsageService.upsertModelPricing", () => {
       expect.objectContaining({
         metadata: expect.objectContaining({ before: null }),
       }),
+    );
+  });
+});
+
+describe("platformAdminUsageService.updateUnlimited", () => {
+  const off = { isellChecks: false, whatsapp: false, sms: false };
+
+  it("throws 404 for an unknown org and writes nothing", async () => {
+    vi.mocked(platformAdminRepository.findOrgByIdWithCounts).mockResolvedValue(undefined as never);
+    await expect(platformAdminUsageService.updateUnlimited("o1", { sms: true }, ACTOR)).rejects.toMatchObject({ statusCode: 404 });
+    expect(usageService.upsertLimits).not.toHaveBeenCalled();
+  });
+
+  it("changes only what was sent and audits from and to", async () => {
+    vi.mocked(platformAdminRepository.findOrgByIdWithCounts).mockResolvedValue({ id: "o1" } as never);
+    vi.mocked(usageAllowanceService.getUnlimited).mockResolvedValue({ ...off, whatsapp: true });
+    const out = await platformAdminUsageService.updateUnlimited("o1", { isellChecks: true }, ACTOR);
+    expect(out).toEqual({ isellChecks: true, whatsapp: true, sms: false });
+    expect(usageService.upsertLimits).toHaveBeenCalledWith("o1", { isellChecksUnlimited: true, whatsappUnlimited: true, smsUnlimited: false });
+    expect(platformAdminAuditRepository.create).toHaveBeenCalledWith(
+      expect.objectContaining({ action: "usage_limits.unlimited.update", targetOrgId: "o1", metadata: { from: { ...off, whatsapp: true }, to: out } }),
     );
   });
 });

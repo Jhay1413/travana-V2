@@ -363,6 +363,27 @@ function parseElements($: Cheerio$, passengers: IsellOverviewPassenger[]): Isell
 
 // ---------- the page ----------
 
+/**
+ * Only the money of the Overview page (for the background check): "Total Cost" and "Profit" in pence, with the reference and
+ * trading name so the caller can prove it is the right booking. Looks at nothing else, so a changed passenger or element layout
+ * does not matter. A figure that is absent or unreadable is null.
+ */
+export function parseOverviewMoney(html: string): { reference: string; tradingName: string; totalCostPence: number | null; profitPence: number | null } {
+  const $ = cheerio.load(html);
+  assertNotBlocked($);
+  const details = readDetails($, OVERVIEW_LABELS);
+  const money = (label: string): number | null => {
+    const raw = details.get(label);
+    return raw === undefined || raw === "" ? null : parseMoneyToPence(raw);
+  };
+  return {
+    reference: details.get("Portfolio Reference") ?? "",
+    tradingName: details.get("Trading Name") ?? "",
+    totalCostPence: money("Total Cost"),
+    profitPence: money("Profit"),
+  };
+}
+
 export function parseOverview(html: string): IsellOverview {
   const $ = cheerio.load(html);
   assertNotBlocked($);

@@ -5,6 +5,9 @@ import { CONNECTABLE_TYPES } from "./channels.types";
 import type { ConnectTokenCreate, DelegateConnectCreate, SsChannel } from "./channels.types";
 import type { EventContext } from "./channels-activity.types";
 import { activityLogService } from "../activity-log/activity-log.service";
+import { conversationIntegrationService } from "../conversation-integration/conversation-integration.service";
+import { sendsevenProvisioningService } from "../conversation-integration/sendseven-provisioning.service";
+import { isPlatformConfigured } from "../../utils/sendseven";
 
 // Lower-case and drop types SendSeven cannot connect; 400 if none remain.
 function connectableTypes(input: string[]): string[] {
@@ -52,6 +55,50 @@ function noteReconnect(channelId: string, allowed: string[], ctx: EventContext):
   });
 }
 
+/** How long a channel's type is remembered before SendSeven is asked again. */
+export const CHANNEL_TYPE_TTL_MS = 10 * 60 * 1000;
+
+const channelTypeCache = new Map<string, { type: string; expiresAt: number }>();
+
+/**
+ * The lower-case type ("whatsapp", "messenger", ...) of one of the agency's SendSeven channels, remembered for
+ * 10 minutes. Uses the caller's SendSeven workspace. Never throws: null when it cannot be determined (not cached).
+ */
+async function getChannelTypeCached(orgId: string, channelId: string): Promise<string | null> {
+  const key = `${orgId}:${channelId}`;
+  const cached = channelTypeCache.get(key);
+  if (cached && cached.expiresAt > Date.now()) return cached.type;
+  const type = (await findChannel(channelId))?.channel_type?.toLowerCase();
+  if (!type) return null;
+  channelTypeCache.set(key, { type, expiresAt: Date.now() + CHANNEL_TYPE_TTL_MS });
+  return type;
+}
+
+export const MESSAGING_NOT_SWITCHED_ON = "Messaging isn't switched on for Travana yet. Please contact support.";
+export const WORKSPACE_SETUP_FAILED = "We couldn't set up your messaging workspace. Try again in a few minutes, or contact support.";
+
+/**
+ * Creates the agency's messaging workspace when sign-up did not. Does nothing for an agency that already has one (or its
+ * own token). The provider's reason is logged, and shown only to a platform admin.
+ */
+async function setUpWorkspace(orgId: string, opts: { isPlatformAdmin?: boolean } = {}): Promise<{ provisioned: true }> {
+  if (await conversationIntegrationService.resolveConfig(orgId)) return { provisioned: true };
+  let result: Awaited<ReturnType<typeof sendsevenProvisioningService.provisionForOrg>>;
+  try {
+    result = await sendsevenProvisioningService.provisionForOrg(orgId);
+  } catch (err) {
+    const reason = err instanceof Error ? err.message : String(err);
+    console.error(`[sendseven] Workspace set-up failed for org ${orgId}:`, reason);
+    throw new AppError(opts.isPlatformAdmin ? `${WORKSPACE_SETUP_FAILED} Reason: ${reason}` : WORKSPACE_SETUP_FAILED, 502);
+  }
+  // Without the platform credential a linked workspace still cannot be used.
+  if (!result || !isPlatformConfigured()) throw new AppError(MESSAGING_NOT_SWITCHED_ON, 503);
+  if (result.created) {
+    activityLogService.recordFromRequest({ action: "settings.integration.change", entityType: "channel", summary: "Set up the messaging workspace" });
+  }
+  return { provisioned: true };
+}
+
 export interface ConnectTokenOptions {
   /** The channel this link reconnects. Only a Reconnect / Finish setup press sends it; a plain connect records nothing. */
   reconnectOf?: string;
@@ -61,7 +108,9 @@ export interface ConnectTokenOptions {
 export const channelsService = {
   listChannels: (forCompose?: boolean) => channelsRepository.listChannels(forCompose),
   channelTypes: () => channelsRepository.channelTypes(),
+  getChannelTypeCached,
   workspaceStatus: async () => ({ provisioned: await channelsRepository.isConfigured() }),
+  setUpWorkspace,
   createConnectToken: async (body: ConnectTokenCreate, opts: ConnectTokenOptions = {}) => {
     const allowed = connectableTypes(body.allowed_channel_types);
     const result = await channelsRepository.createConnectToken({ ...body, allowed_channel_types: allowed });

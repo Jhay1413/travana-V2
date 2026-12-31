@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 
 vi.mock("./quote.repository", () => ({
   newQuoteRepository: {
+    countFreeQuoteBoardFacets: vi.fn(),
     quoteInScope: vi.fn(),
     transactionInScope: vi.fn(),
     quoteInScopeForWrite: vi.fn(),
@@ -1729,5 +1730,39 @@ describe("newQuoteService.getFreeQuoteCard", () => {
   it("is a 404 when the quote is out of scope, deleted or not a live free quote", async () => {
     vi.mocked(newQuoteRepository.findFreeQuoteCardById).mockResolvedValue(null);
     await expect(newQuoteService.getFreeQuoteCard("q1", { orgId: "o1" } as never)).rejects.toMatchObject({ statusCode: 404 });
+  });
+});
+
+describe("newQuoteService.getFreeQuoteBoardFacets", () => {
+  const zero = { med: 0, car: 0, usa: 0, uae: 0, uk: 0, lodge: 0, cruise: 0, other: 0 };
+  const statuses = { all: 0, not_generated: 0, draft: 0, scheduled: 0, posted: 0 };
+  const run = async (counts: { types?: Partial<typeof zero>; dests?: { value: string; count: number }[] }, board: { types?: string[]; dests?: string[] } = {}) => {
+    vi.mocked(newQuoteRepository.countFreeQuoteBoardFacets).mockResolvedValue({ total: 3, statuses, types: { ...zero, ...counts.types }, dests: counts.dests ?? [] });
+    return newQuoteService.getFreeQuoteBoardFacets({ board: { types: [], dests: [], featured: false, ...board } } as never, TRUSTED);
+  };
+
+  it("lists every type in tile order with zeros, and other only with posts or when picked", async () => {
+    const plain = await run({ types: { med: 2 } });
+    expect(plain.types.map((t) => t.key)).toEqual(["med", "car", "usa", "uae", "uk", "lodge", "cruise"]);
+    expect(plain.types[0]).toEqual({ key: "med", label: "Mediterranean", count: 2 });
+    expect((await run({ types: { other: 1 } })).types.at(-1)).toEqual({ key: "other", label: "Other", count: 1 });
+    expect((await run({}, { types: ["other"] })).types.at(-1)).toEqual({ key: "other", label: "Other", count: 0 });
+  });
+
+  it("sorts destinations busiest first then by name, keeping picked ones at 0", async () => {
+    const facets = await run({ dests: [{ value: "Rome", count: 1 }, { value: "Majorca", count: 4 }, { value: "Athens", count: 1 }] }, { dests: ["majorca", "Nowhere"] });
+    expect(facets.dests).toEqual([
+      { value: "Majorca", count: 4 },
+      { value: "Athens", count: 1 },
+      { value: "Rome", count: 1 },
+      { value: "Nowhere", count: 0 },
+    ]);
+  });
+
+  it("limits the list to 200 but keeps a picked place beyond it with its real count", async () => {
+    const dests = Array.from({ length: 205 }, (_, i) => ({ value: `Place ${String(i).padStart(3, "0")}`, count: 1 }));
+    const facets = await run({ dests }, { dests: ["place 204"] });
+    expect(facets.dests).toHaveLength(201);
+    expect(facets.dests.at(-1)).toEqual({ value: "Place 204", count: 1 });
   });
 });

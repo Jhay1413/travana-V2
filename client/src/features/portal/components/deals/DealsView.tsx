@@ -22,6 +22,7 @@ import {
   type DealsTab,
 } from "../../lib/deals";
 import { agentFirstName } from "../../lib/quote-format";
+import { useOfferInterests } from "../../api/use-offer-interests";
 import { isTold, rememberTold, toldClientKey, toldThisSession } from "../../lib/told-deals";
 import { usePortalBrandingValue } from "../../theme/PortalThemeProvider";
 import { Eyebrow, PortalButton, PortalHero, PortalSection } from "../brand";
@@ -38,6 +39,7 @@ export function DealsView() {
   const [tab, setTab] = useState<DealsTab>(() => initialDealsTab(window.location.search));
   const branding = usePortalBrandingValue();
   const agent = agentFirstName(branding.agentName);
+  const offerInterests = useOfferInterests();
 
   const { data: hasTagsData, isLoading: hasTagsLoading } = usePortalHasTags();
   const hasInterests = hasTagsData?.hasTags ?? false;
@@ -152,7 +154,7 @@ export function DealsView() {
               </PortalButton>
             </div>
           ) : deals.length === 0 ? (
-            <DealsEmpty kind={dealsEmptyKind(tab, filteringByInterests, filters)} onClear={clearFilters} onBrowseAll={() => setFilters((f) => ({ ...f, matchInterests: false }))} onInterests={() => setLocation("/portal/tags")} />
+            <DealsEmpty kind={dealsEmptyKind(tab, filteringByInterests, filters)} onClear={clearFilters} onBrowseAll={() => setFilters((f) => ({ ...f, matchInterests: false }))} onInterests={offerInterests ? () => setLocation("/portal/tags") : undefined} />
           ) : (
             <div className="grid grid-cols-1 gap-x-8 gap-y-10 sm:grid-cols-2" data-testid="deals-list">
               {deals.map((deal) => (
@@ -162,11 +164,13 @@ export function DealsView() {
           )}
         </div>
 
-        <div className="mt-6 flex">
-          <PortalButton variant="outline" className="w-full sm:w-auto" onClick={() => setLocation("/portal/tags")} data-testid="link-travel-interests">
-            Travel interests
-          </PortalButton>
-        </div>
+        {offerInterests && (
+          <div className="mt-6 flex">
+            <PortalButton variant="outline" className="w-full sm:w-auto" onClick={() => setLocation("/portal/tags")} data-testid="link-travel-interests">
+              Travel interests
+            </PortalButton>
+          </div>
+        )}
       </PortalSection>
     </div>
   );
@@ -196,7 +200,8 @@ function DealsEmpty({
   kind: "for-you" | "filters" | "interests" | "none";
   onClear: () => void;
   onBrowseAll: () => void;
-  onInterests: () => void;
+  /** Absent when there are no travel interests to choose from. */
+  onInterests?: () => void;
 }) {
   return (
     <div className="flex flex-col items-center py-10 text-center" data-testid="deals-empty">
@@ -206,10 +211,14 @@ function DealsEmpty({
           <p className="portal-serif text-[28px] leading-tight text-primary" data-testid="text-empty-deals">
             Nothing for you just yet
           </p>
-          <p className="mt-2 max-w-[320px] text-[15px] text-muted-foreground">Pick the holidays you like and we&apos;ll match deals to you.</p>
-          <PortalButton className="mt-6" onClick={onInterests} data-testid="button-empty-for-you-tags">
-            Choose your interests
-          </PortalButton>
+          {onInterests && (
+            <>
+              <p className="mt-2 max-w-[320px] text-[15px] text-muted-foreground">Pick the holidays you like and we&apos;ll match deals to you.</p>
+              <PortalButton className="mt-6" onClick={onInterests} data-testid="button-empty-for-you-tags">
+                Choose your interests
+              </PortalButton>
+            </>
+          )}
         </>
       )}
       {kind === "filters" && (
@@ -228,14 +237,16 @@ function DealsEmpty({
           <p className="portal-serif text-[28px] leading-tight text-primary" data-testid="text-empty-deals">
             No deals match your travel interests yet
           </p>
-          <p className="mt-2 max-w-[320px] text-[15px] text-muted-foreground">Try browsing all deals, or update what you&apos;re into.</p>
+          <p className="mt-2 max-w-[320px] text-[15px] text-muted-foreground">{onInterests ? "Try browsing all deals, or update what you're into." : "Try browsing all deals."}</p>
           <div className="mt-6 flex w-full max-w-[320px] flex-col gap-3">
             <PortalButton variant="outline" onClick={onBrowseAll} data-testid="button-empty-latest-browse-all">
               Browse all deals
             </PortalButton>
-            <PortalButton onClick={onInterests} data-testid="button-empty-latest-edit-interests">
-              Edit interests
-            </PortalButton>
+            {onInterests && (
+              <PortalButton onClick={onInterests} data-testid="button-empty-latest-edit-interests">
+                Edit interests
+              </PortalButton>
+            )}
           </div>
         </>
       )}

@@ -1,7 +1,6 @@
 import { AppError } from "../../utils/error-handler";
 import { runWithSendSevenConfigAsync } from "../../utils/sendseven";
 import { channelsService } from "../channels/channels.service";
-import { contactLinkRepository } from "../contact-link/contact-link.repository";
 import { conversationIntegrationService } from "../conversation-integration/conversation-integration.service";
 import { conversationsService } from "../conversations/conversations.service";
 import { messagesRepository } from "../messages/messages.repository";
@@ -12,11 +11,13 @@ import {
   isWindowClosed,
   isWindowMessage,
   isWindowRejection,
+  linkClientToConversationContact,
   pickWhatsappChannel,
   resolveVariableValues,
   sendTemplate,
   templateRecipient,
 } from "../whatsapp-templates/whatsapp-delivery.service";
+import { resolveWhatsappRecipient, systemLinkScope } from "../whatsapp-templates/whatsapp-recipient.service";
 import { whatsappSettingsService } from "../whatsapp-templates/whatsapp-settings.service";
 import type { WhatsappTemplateSettings, WhatsappWindowInfo } from "../whatsapp-templates/whatsapp-templates.types";
 import { buildSignInText } from "./portal-pin-reset-text";
@@ -33,6 +34,7 @@ import { buildSignInText } from "./portal-pin-reset-text";
  *  - any other case (never chatted, or the chat belongs to a contact whose WhatsApp number is NOT the
  *    customer's phone on file, e.g. a family member linked to the customer) -> the template to the phone on
  *    file. A sign-in link is never delivered to any number other than the customer's own phone on file.
+ * A customer linked to a contact with a different number is re-linked to the phone on file once a message is out.
  * There is no agent in the loop, so there is no wa.me fallback: when nothing can be sent the outcome says why
  * (the caller logs it) and the customer sees the same confirmation as always.
  * Never sends an SMS and never spends SMS credit.
@@ -70,6 +72,8 @@ type Plan =
   | { kind: "template"; conversationId: string | null; contactId: null };
 
 interface Route {
+  /** Set when the linked contact is not the phone on file: a delivered send re-links the customer. */
+  relink: boolean;
   channelId: string;
   settings: WhatsappTemplateSettings;
 }
@@ -88,11 +92,12 @@ async function plan(input: PinResetWhatsappInput, route: Route): Promise<Plan | 
   const toPhone: Plan = { kind: "template", conversationId: null, contactId: null };
   const needTemplate = (p: Plan): Plan | PinResetWhatsappOutcome => (route.settings.templateName ? p : skipped("no_template"));
 
-  const link = await contactLinkRepository.findByClient(input.orgId, input.clientId);
+  const recipient = await resolveWhatsappRecipient({ orgId: input.orgId, clientId: input.clientId, profilePhone: input.phone });
+  route.relink = recipient.replacesContactId !== null;
   // Never chatted with the business number: the window is closed by definition.
-  if (!link?.sendsevenContactId) return needTemplate(toPhone);
+  if (!recipient.contactId) return needTemplate(toPhone);
 
-  const existing = (await conversationsService.checkExisting({ contact_id: link.sendsevenContactId, channel_id: route.channelId })) as WhatsappWindowInfo & {
+  const existing = (await conversationsService.checkExisting({ contact_id: recipient.contactId, channel_id: route.channelId })) as WhatsappWindowInfo & {
     has_existing_open?: boolean;
     existing_open_conversation_id?: string | null;
   };
@@ -130,24 +135,29 @@ async function viaTemplate(input: PinResetWhatsappInput, route: Route, link: str
     console.warn(`[portal-pin-reset] template "${settings.templateName}" rejected: ${res.error_details ?? res.error ?? "unknown error"}`);
     return skipped("send_failed");
   }
-  await afterSend(input, res.conversation_id);
+  await afterSend(input, res.conversation_id, route);
   return sent(true);
 }
 
 /** Usage and follow-ups after a message went out: the staff hook for a staff send, the automatic usage count otherwise. */
-async function afterSend(input: PinResetWhatsappInput, conversationId: string | null | undefined): Promise<void> {
+async function afterSend(input: PinResetWhatsappInput, conversationId: string | null | undefined, route: Route): Promise<void> {
+  const { channelId } = route;
+  if (route.relink) {
+    await linkClientToConversationContact(conversationId, input.clientId, systemLinkScope(input.orgId, input.staffUserId ?? null));
+  }
+  const usage = { type: "portal_sign_in", channelId, channelType: "whatsapp" } as const;
   if (input.staffUserId) {
-    await messagesService.afterStaffSend(input.orgId, conversationId, input.staffUserId);
+    await messagesService.afterStaffSend(input.orgId, conversationId, input.staffUserId, usage);
     return;
   }
-  void usageService.recordSendsevenSend({ orgId: input.orgId, source: "auto" });
+  void usageService.recordSendsevenSend({ orgId: input.orgId, source: "auto" }, usage);
 }
 
 async function deliver(input: PinResetWhatsappInput): Promise<PinResetWhatsappOutcome> {
   const settings = await whatsappSettingsService.getPinReset(input.orgId);
   const channel = pickWhatsappChannel(await channelsService.listChannels(true), settings.channelId);
   if (!channel) return skipped("no_channel");
-  const route: Route = { channelId: channel.id, settings };
+  const route: Route = { channelId: channel.id, settings, relink: false };
 
   const chosen = await plan(input, route);
   if ("status" in chosen) return chosen;
@@ -169,7 +179,7 @@ async function deliver(input: PinResetWhatsappInput): Promise<PinResetWhatsappOu
     if (isWindowRejection(err)) return viaTemplate(input, route, link, chosen.conversationId);
     throw err;
   }
-  await afterSend(input, chosen.conversationId);
+  await afterSend(input, chosen.conversationId, route);
   return sent(false);
 }
 

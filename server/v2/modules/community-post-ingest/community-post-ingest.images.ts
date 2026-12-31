@@ -1,4 +1,5 @@
 import axios from "axios";
+import { sniffImageMime } from "../../utils/image-sniff";
 import { assertPublicHttpUrl, createPublicOnlyAgents } from "../../utils/safe-fetch-url";
 import { ALLOWED_IMAGE_MIME_TYPES, COMMUNITY_POST_KEY_PREFIX, deleteImageByStoredUrl, uploadBufferToS3 } from "../../utils/image-storage";
 import type { CommunityPostImage } from "@shared/schema";
@@ -14,15 +15,6 @@ type AllowedMime = (typeof ALLOWED_IMAGE_MIME_TYPES)[number];
 
 function isAllowedMime(value: string): value is AllowedMime {
   return (ALLOWED_IMAGE_MIME_TYPES as readonly string[]).includes(value);
-}
-
-/** The image type the first bytes say it is, or null: the Content-Type header alone is never trusted. */
-export function sniffImageMime(buf: Buffer): AllowedMime | null {
-  if (buf.length >= 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return "image/jpeg";
-  if (buf.length >= 8 && buf.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return "image/png";
-  if (buf.length >= 6 && buf.subarray(0, 4).toString("ascii") === "GIF8") return "image/gif";
-  if (buf.length >= 12 && buf.subarray(0, 4).toString("ascii") === "RIFF" && buf.subarray(8, 12).toString("ascii") === "WEBP") return "image/webp";
-  return null;
 }
 
 /**

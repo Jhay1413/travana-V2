@@ -32,6 +32,7 @@ describe("quotePublicRepository.findAccessState", () => {
     const { q } = await dealQuote();
     const state = await quotePublicRepository.findAccessState(q.id);
     expect(state).toMatchObject({ visible: true, isBooked: false, clientDeleted: false, agencyName: "Tinas Travel" });
+    expect(state).toHaveProperty("agencyBrandColor");
     expect(blockFor(state)).toBeNull();
     expect(blockFor({ ...state!, visible: false })?.agency).toMatchObject({ name: "Tinas Travel", phone: "0191 594 7999" });
   });

@@ -6,6 +6,7 @@ import { COMMUNITY_REGION_KEYS, COMMUNITY_REGION_LABELS } from "@shared/communit
 import { COMMUNITY_PRICE_BUCKETS, COMMUNITY_WHO_FOR, type CommunityPriceKey } from "@shared/community/community-feed.contract";
 import type { ScopeOrTrusted } from "../../utils/scope-conditions";
 import { createGate } from "../../utils/concurrency-gate";
+import { withSelected } from "../../utils/facet-values";
 import { communityCopyExistsSql, communityCopyIdSql, communityCopyQuoteIdSql, liveCopyCond } from "../social-post/social-post.repository";
 import {
   cardColumns,
@@ -77,16 +78,6 @@ const NO_COPY = sql<string | null>`NULL`;
 const FACET_VALUE_LIMIT = 200;
 /** The most feed queries one request runs on the pool at once. */
 export const FEED_CONCURRENCY = 3;
-
-const sortFacet = (a: CommunityFacetValue, b: CommunityFacetValue) => b.count - a.count || a.value.localeCompare(b.value);
-
-/** Values the caller filtered on stay listed (count 0) even when nothing matches them, so they can be unticked. */
-function withSelected(values: CommunityFacetValue[], selected: readonly string[], caseInsensitive = false): CommunityFacetValue[] {
-  const key = (v: string) => (caseInsensitive ? v.trim().toLowerCase() : v);
-  const known = new Set(values.map((v) => key(v.value)));
-  const missing = selected.filter((s) => !known.has(key(s))).map((value) => ({ value, count: 0 }));
-  return [...values, ...missing].sort(sortFacet);
-}
 
 /**
  * ONE query shape for the staff feed and the Deal finder feed. The rows and the facets read the same filtered source:

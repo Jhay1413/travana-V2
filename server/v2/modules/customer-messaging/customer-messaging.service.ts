@@ -344,6 +344,7 @@ async function sendSignInLinkBySms(input: {
     phone: input.phone,
     body: buildSignInText({ firstName: input.firstName, orgName: input.orgName, link }),
     triggerSource: "portal.pin-reset",
+    usageType: "portal_sign_in",
   });
   if (!outcome.ok) {
     console.warn(`[portal-pin-reset] SMS rejected: ${outcome.error}`);

@@ -78,7 +78,8 @@ export const deactivateUserSchema = z.object({
 export const updateCreditLimitSchema = z.object({
   params: z.object({ id: z.string().uuid() }),
   body: z.object({
-    limit:   z.number().int().min(0),
+    // null = follow the plan.
+    limit:   z.number().int().min(0).max(2_147_483_647).nullable(),
     enabled: z.boolean().optional(),
   }),
 });
@@ -174,6 +175,19 @@ export const updateUsageLimitsSchema = z.object({
     enforcementMode:          z.enum(['monitor', 'enforce']).optional(),
     warnThresholdPct:         z.number().int().min(1).max(100).optional(),
   }),
+});
+
+/** Super Admin "Unlimited" switches: send only the ones being changed. */
+export const updateUnlimitedSchema = z.object({
+  params: z.object({ id: z.string().uuid() }),
+  body: z
+    .object({
+      isellChecks: z.boolean().optional(),
+      whatsapp:    z.boolean().optional(),
+      sms:         z.boolean().optional(),
+    })
+    .strict()
+    .refine((b) => b.isellChecks !== undefined || b.whatsapp !== undefined || b.sms !== undefined, { message: 'Nothing to change' }),
 });
 
 export const usageOverviewQuerySchema = z.object({

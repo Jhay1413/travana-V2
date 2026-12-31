@@ -1,5 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Loader2 } from "lucide-react";
+import { ISELL_LIMITS } from "@shared/isell-check/isell-check.contract";
+import { UnlimitedSwitch } from "./unlimited-switch";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -319,6 +321,14 @@ export function OrgIsellTab({ orgId, orgName }: { orgId: string; orgName: string
           </div>
         </section>
       ) : null}
+
+      <section className={CARD} data-testid="isell-limits">
+        <h3 className="m-0 text-base font-semibold">"Check unpaid in iSell" limits</h3>
+        <p className="mt-1 mb-0 text-sm text-black/60 dark:text-white/60">
+          One press queues up to {ISELL_LIMITS.bulkMaxPerPress} bookings, up to the plan's daily figure ({ISELL_LIMITS.defaultChecksPerDay} when the plan sets none).
+        </p>
+        <UnlimitedSwitch orgId={orgId} kind="isellChecks" label="No limit" hint="Lifts the per-press and daily limits. The daily cap above still controls how many checks are read a day." />
+      </section>
 
       <section className={CARD}>
         <h3 className="m-0 text-base font-semibold">Activity</h3>

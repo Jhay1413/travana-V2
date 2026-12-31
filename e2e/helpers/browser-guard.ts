@@ -15,11 +15,25 @@ import { BASE_URL, BROWSER_LOG, PORTAL_HOSTNAME, PORTAL_ORIGIN, TWO_HOSTS } from
  * data and no behaviour, only typography, so it is aborted and ignored (the page falls back to
  * system fonts; no locator in the suite depends on a font). Analytics/tracking hosts are NOT on
  * the ignore list: if the app ever starts calling one, the test fails and a human decides.
+ *
+ * Customer pages (the Hub and the public quote) bundle their fonts and must never contact Google,
+ * so there the two font hosts are NOT ignored.
  */
 export const IGNORED_HOSTS: Record<string, string> = {
   "fonts.googleapis.com": "Google Fonts stylesheet linked from client/index.html; typography only",
   "fonts.gstatic.com": "Google Fonts font files; typography only",
 };
+
+export function isCustomerPage(pageUrl: string): boolean {
+  if (!URL.canParse(pageUrl)) return false;
+  const { pathname } = new URL(pageUrl);
+  return pathname === "/portal" || pathname.startsWith("/portal/") || pathname.startsWith("/view-quote/");
+}
+
+/** Whether a blocked request is let off: a listed host, asked for by anything but a customer page. */
+export function isIgnoredRequest(host: string, pageUrl: string): boolean {
+  return Object.hasOwn(IGNORED_HOSTS, host) && !isCustomerPage(pageUrl);
+}
 
 /**
  * Chromium flag as a second layer: every hostname except the listed ones fails to resolve. Exact names only (never a
@@ -71,6 +85,15 @@ export function recordBrowserViolation(entry: AbortedRequest, logFile: string = 
   appendFileSync(logFile, JSON.stringify({ at: new Date().toISOString(), host: entry.host, port: null, stack: [`${entry.resourceType} ${entry.url}`] }) + "\n");
 }
 
+/** The page that asked. A service worker's request has no frame. */
+function pageUrlOf(route: Route): string {
+  try {
+    return route.request().frame().url();
+  } catch {
+    return "";
+  }
+}
+
 /** Installs the guard on a context and returns the live list of aborted requests. */
 export async function installBrowserGuard(context: BrowserContext): Promise<AbortedRequest[]> {
   const aborted: AbortedRequest[] = [];
@@ -92,7 +115,7 @@ export async function installBrowserGuard(context: BrowserContext): Promise<Abor
         url: url.origin + url.pathname,
         host: url.hostname,
         resourceType: route.request().resourceType(),
-        ignored: Object.hasOwn(IGNORED_HOSTS, url.hostname),
+        ignored: isIgnoredRequest(url.hostname, pageUrlOf(route)),
       };
       aborted.push(entry);
       // Recorded to a file too, so the global teardown fails the run even if the test is test.fail or is retried.

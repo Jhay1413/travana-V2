@@ -200,6 +200,7 @@ describe("the fake SMS login (loopback provider only)", () => {
     expect(() => assertNoForbiddenEnv({ ...fake, CONVERSATIONS_API_TOKEN: "t" })).toThrow(/CONVERSATIONS_API_TOKEN/);
     expect(() => assertNoForbiddenEnv({ ...fake, SMS_DEPARTURE_SWEEP_ENABLED: "true" })).toThrow(/SMS_DEPARTURE_SWEEP_ENABLED/);
     expect(() => assertNoForbiddenEnv({ ...fake, BILLING_RECONCILE_CRON_ENABLED: "true" })).toThrow(/BILLING_RECONCILE_CRON_ENABLED/);
+    expect(() => assertNoForbiddenEnv({ ...fake, USAGE_ALERTS_CRON_ENABLED: "true" })).toThrow(/USAGE_ALERTS_CRON_ENABLED/);
   });
 
   it("is exactly what the test server gets, and the server env still passes the guard", () => {

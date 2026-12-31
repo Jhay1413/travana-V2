@@ -4,11 +4,14 @@ import type { IsellCheckAllResult } from "../types";
 
 const result = (over: Partial<IsellCheckAllResult> = {}): IsellCheckAllResult => ({
   queued: 120,
-  skipped: { noHaysRef: 2, notLive: 0, checkedToday: 5, recentlyRequested: 1 },
+  skipped: { noHaysRef: 2, notLive: 0, checkedToday: 5, recentlyRequested: 1, alreadyWaiting: 0 },
   total: 128,
   estimatedMinutes: 6,
-  overCap: false,
-  maxPerPress: 2000,
+  leftForLater: 0,
+  maxPerPress: 200,
+  dailyLimit: 500,
+  usedToday: 0,
+  dailyLimitReached: false,
   ...over,
 });
 
@@ -23,7 +26,7 @@ describe("minutesText", () => {
 describe("skippedPhrases", () => {
   it("lists only the non-empty buckets", () => {
     expect(skippedPhrases(result())).toEqual(["5 checked today", "1 requested in the last 10 minutes", "2 without a HAY reference"]);
-    expect(skippedPhrases(result({ skipped: { noHaysRef: 0, notLive: 0, checkedToday: 0, recentlyRequested: 0 } }))).toEqual([]);
+    expect(skippedPhrases(result({ skipped: { noHaysRef: 0, notLive: 0, checkedToday: 0, recentlyRequested: 0, alreadyWaiting: 0 } }))).toEqual([]);
   });
 });
 
@@ -47,10 +50,25 @@ describe("previewSummary", () => {
     expect(previewSummary(result({ queued: 0, total: 0 })).headline).toBe("There are no unpaid bookings to check.");
   });
 
-  it("offers no confirm over the cap", () => {
-    const s = previewSummary(result({ queued: 2500, overCap: true }));
+  it("says how many go now and how many are left for later", () => {
+    const s = previewSummary(result({ queued: 200, leftForLater: 140, usedToday: 100 }));
+    expect(s.headline).toBe("200 of 340 will be checked now. Press again later or tomorrow for the rest.");
+    expect(s.limit).toBe("Your daily limit is 500 checks. 100 used today.");
+    expect(s.canConfirm).toBe(true);
+  });
+
+  it("says today's limit is used up and offers no confirm", () => {
+    const s = previewSummary(result({ queued: 0, leftForLater: 40, usedToday: 500, dailyLimitReached: true }));
+    expect(s.headline).toBe("Today's limit of 500 checks is used up. Try again tomorrow.");
     expect(s.canConfirm).toBe(false);
-    expect(s.headline).toContain("more than the 2000 allowed");
+  });
+
+  it("shows no limit line for an unlimited agency", () => {
+    expect(previewSummary(result({ maxPerPress: null, dailyLimit: null })).limit).toBe("");
+  });
+
+  it("names the bookings still waiting to be read", () => {
+    expect(skippedPhrases(result({ skipped: { noHaysRef: 0, notLive: 0, checkedToday: 0, recentlyRequested: 0, alreadyWaiting: 3 } }))).toEqual(["3 already waiting to be checked"]);
   });
 });
 

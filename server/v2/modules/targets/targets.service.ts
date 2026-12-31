@@ -597,6 +597,11 @@ export async function getTargetsYear(scope: Scope, year: number, now: Date = new
     actual: actualMonths(actuals.filter((a) => a.branchId === b.id)),
   }));
 
+  // A pending invite is listed like an active agent, but only if they will sell in the shop.
+  const pendingSellerKeys = members.some((m) => m.pending)
+    ? new Set((await targetsRepository.listSellers(orgId, agentBranchIds)).map((s) => `${s.branchId}|${s.userId}`))
+    : new Set<string>();
+
   const agents: YearAgentRow[] = [];
   for (const m of members) {
     const months = monthsFromRows(
@@ -605,14 +610,15 @@ export async function getTargetsYear(scope: Scope, year: number, now: Date = new
         .map((r) => ({ month: r.month, amount: r.targetAmount })),
     );
     // A deactivated member only shows while they still carry a target this year.
-    if (!m.isActive && !months.some((v) => v > 0)) continue;
+    const current = m.isActive || pendingSellerKeys.has(`${m.branchId}|${m.userId}`);
+    if (!current && !months.some((v) => v > 0)) continue;
     agents.push({
       userId: m.userId,
       name: m.name,
       branchId: m.branchId,
       months,
       actual: actualMonths(actuals.filter((a) => a.branchId === m.branchId && a.userId === m.userId)),
-      ...(m.isActive ? {} : { inactive: true as const }),
+      ...(m.isActive || m.pending ? {} : { inactive: true as const }),
     });
   }
 
@@ -1216,7 +1222,8 @@ async function buildGridRows(
     await Promise.all([
       targetsRepository.getShopTargetsForYear(shopIds, year),
       targetsRepository.getAgentTargetRowsForYear(allIds, year),
-      targetsRepository.listMembers(orgId, agentBranchIds),
+      // Homeworker branches too, only to know whether an owner is still a pending invite.
+      targetsRepository.listMembers(orgId, allIds),
       hasActuals ? targetsRepository.getActualsForYear(orgId, year, { ...TARGETS_ACTUALS }) : Promise.resolve([]),
       hasActuals ? targetsRepository.getBookingCountsForYear(orgId, year, { ...TARGETS_ACTUALS }) : Promise.resolve([]),
       targetsRepository.getRowSettingsForYear(Array.from(new Set([...shopIds, ...homeworkerIds, ...agentBranchIds])), year),
@@ -1251,18 +1258,20 @@ async function buildGridRows(
   // Agent rows first so shops can report how many are listed.
   const agentGridRows: GridRow[] = [];
   for (const m of members) {
+    const branch = agentBranches.find((b) => b.id === m.branchId);
+    if (!branch) continue;
     const profitTarget = agentProfit(m.branchId, m.userId);
     const key = gridKey("agent", m.branchId, m.userId);
-    // Listed: every seller of the shop, plus anyone who still holds a target (a leaver, a manager who stopped selling).
-    if (!(m.isActive && sellerKeys.has(`${m.branchId}|${m.userId}`)) && !include.has(key) && !profitTarget.some((v) => v > 0)) continue;
-    const branch = agentBranches.find((b) => b.id === m.branchId);
+    // Listed: every seller of the shop (pending invites included), plus anyone who still holds a target (a leaver, a manager who stopped selling).
+    if (!sellerKeys.has(`${m.branchId}|${m.userId}`) && !include.has(key) && !profitTarget.some((v) => v > 0)) continue;
     agentGridRows.push({
       key,
       kind: "agent",
       branchId: m.branchId,
-      branchName: branch?.name ?? "",
+      branchName: branch.name,
       userId: m.userId,
       name: m.name,
+      ...(m.pending ? { pending: true as const } : {}),
       memberCount: null,
       profit: {
         ...profitMetric(profitTarget, actualArray(profitActuals.filter((a) => a.branchId === m.branchId && a.userId === m.userId)), m.branchId, m.userId),
@@ -1290,7 +1299,7 @@ async function buildGridRows(
     name: b.name,
     memberCount: agentGridRows.filter((r) => r.branchId === b.id).length,
     profit: profitMetric(shopProfit, actualArray(profitActuals.filter((a) => a.branchId === b.id)), b.id, null),
-    sellers: sellerRecords.filter((s) => s.branchId === b.id).map((s) => ({ userId: s.userId, name: s.name })).sort(byName((s) => s.name)),
+    sellers: sellerRecords.filter((s) => s.branchId === b.id).map((s) => ({ userId: s.userId, name: s.name, ...(s.pending ? { pending: true as const } : {}) })).sort(byName((s) => s.name)),
     // A shop's own average covers every booking made in the shop, agents' or not.
     bookings: bookingsMetric(shopProfit, actualArray(bookingActuals.filter((a) => a.branchId === b.id)), basis.filter((r) => r.branchId === b.id)),
     breakEven: targetOrNull(shopBreakEven),
@@ -1304,13 +1313,15 @@ async function buildGridRows(
       if (!ownerId) return [];
       const bonus = bonuses.find((x) => x.branchId === b.id);
       const ownerProfit = agentProfit(b.id, ownerId);
+      const pendingOwner = members.find((m) => m.branchId === b.id && m.userId === ownerId && m.pending);
       const row: GridRow = {
         key: gridKey("homeworker", b.id, ownerId),
         kind: "homeworker",
         branchId: b.id,
         branchName: b.name,
         userId: ownerId,
-        name: b.ownerName ?? b.name,
+        name: b.ownerName ?? pendingOwner?.name ?? b.name,
+        ...(pendingOwner ? { pending: true as const } : {}),
         memberCount: null,
         profit: {
           ...profitMetric(ownerProfit, actualArray(profitActuals.filter((a) => a.branchId === b.id)), b.id, ownerId),
@@ -1337,7 +1348,7 @@ export async function getTargetsGrid(scope: Scope, year: number, now: Date = new
 interface ResolvedGridTarget {
   entityName: string;
   branchName: string;
-  /** Agent in a shop who is no longer an active member (allowed only while they hold a target). */
+  /** Agent in a shop who has left (inactive, not a pending invite): allowed only while they hold a target. */
   inactiveMember: boolean;
 }
 
@@ -1366,11 +1377,12 @@ async function resolveGridTarget(orgId: string, input: GridRowInput): Promise<Re
   if (!branch.isActive) throw new AppError("Branch not found", 404);
   const [member] = await targetsRepository.listMembers(orgId, [branch.id], input.userId);
   if (!member) throw new AppError("Agent not found in this branch", 404);
-  if (!member.isActive) {
+  const left = !member.isActive && !member.pending;
+  if (left) {
     const profitRows = await targetsRepository.getAgentTargetRowsForYear([branch.id], input.year, input.userId);
     if (profitRows.length === 0) throw new AppError("Agent not found in this branch", 404);
   }
-  return { entityName: member.name, branchName: branch.name, inactiveMember: !member.isActive };
+  return { entityName: member.name, branchName: branch.name, inactiveMember: left };
 }
 
 /** Sum of the stored months before a save, or null when nothing was stored. */

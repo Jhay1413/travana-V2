@@ -63,3 +63,22 @@ describe("sendInviteSchema names and params", () => {
     expect(inviteUserIdParams.safeParse({ params: { userId: "" } }).success).toBe(false);
   });
 });
+
+describe("sendInviteSchema alsoSells", () => {
+  const manager = { email: "x@y.com", branchId: "11111111-1111-1111-1111-111111111111", orgRole: "branch_manager" };
+  const parse = (body: Record<string, unknown>) => sendInviteSchema.safeParse({ body });
+
+  it.each([true, false, undefined])("accepts %s for a branch manager", (alsoSells) => {
+    expect(parse({ ...manager, alsoSells }).success).toBe(true);
+  });
+
+  it.each(["agent", "social_media_manager", "referral_agent", "homeworker"])("refuses a tick for %s", (orgRole) => {
+    const result = parse({ ...manager, orgRole, alsoSells: true });
+    expect(result.success).toBe(false);
+    expect(result.error?.errors[0]?.message).toBe("Only a branch manager can also sell");
+  });
+
+  it("refuses a value that is not a boolean", () => {
+    expect(parse({ ...manager, alsoSells: "yes" }).success).toBe(false);
+  });
+});
