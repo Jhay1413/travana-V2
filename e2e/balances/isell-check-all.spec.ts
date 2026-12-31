@@ -125,6 +125,27 @@ test.describe("Check unpaid in iSell", () => {
     await expect(page.getByTestId("button-isell-check-all-confirm")).toHaveCount(0);
   });
 
+  test("the row's Check iSell button queues that one booking only", async ({ page }) => {
+    const m = await seedMix(page);
+    await openBalances(page);
+    // The opening filter ("Within a month") does not reach these bookings.
+    await page.getByTestId("chip-balances-all").click();
+    await expect(page.getByTestId(`button-balance-isell-${m.noHay}`)).toBeDisabled({ timeout: 60_000 });
+    const button = page.getByTestId(`button-balance-isell-${m.good1}`);
+    await button.click();
+    await expect(page.getByText("Check requested", { exact: true })).toBeVisible({ timeout: 60_000 });
+    await expect(button).toHaveText("Requested");
+    await expect(button).toBeDisabled();
+
+    const rows = await openRequests([m.good1, m.good2, m.noHay, m.paid, m.lost, m.today]);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ booking_id: m.good1, reason: "manual", dispatch_status: "reader", fulfilled_at: null });
+
+    await page.getByTestId("chip-balances-paid").click();
+    await expect(page.getByTestId(`row-balance-${m.paid}`)).toBeVisible();
+    await expect(page.getByTestId(`button-balance-isell-${m.paid}`)).toHaveCount(0);
+  });
+
   test("a shop manager sees the button and only queues their own shop's bookings", async ({ page }) => {
     const w = await workWorld(page);
     const mine = await seedUnpaid(page, w, w.agent, 60);

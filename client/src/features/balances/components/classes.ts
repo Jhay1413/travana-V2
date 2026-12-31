@@ -28,4 +28,4 @@ export const BTN_DANGER = `h-[44px] cursor-pointer rounded-[12px] border-0 bg-[#
 export const BTN_TEXT = `min-h-[32px] cursor-pointer rounded-[8px] border-0 bg-transparent px-2 text-[12px] font-semibold text-[#4B5563] hover:text-[#1F2937] ${FOCUS}`;
 
 /** Row grid of the list (design: client, agent, departs, balance due, still to pay, status, chase). */
-export const ROW_GRID = "minmax(0, 1.6fr) 80px 130px 140px 150px 120px minmax(0, 1.5fr)";
+export const ROW_GRID = "minmax(0, 1.6fr) 80px 130px 140px 150px 120px minmax(270px, 1.5fr)";

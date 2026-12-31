@@ -16,6 +16,8 @@ interface BalancesListProps {
   today: string;
   openId: string | null;
   sendingId: string | null;
+  /** Offers "Check iSell" on each owing row. */
+  canCheckIsell: boolean;
   page: number;
   onPage: (page: number) => void;
   onOpen: (bookingId: string) => void;
@@ -26,7 +28,7 @@ interface BalancesListProps {
 const PAGER_BUTTON = `min-h-[36px] cursor-pointer rounded-[10px] border border-[#CBD5E1] bg-white px-3 text-[12px] font-semibold text-[#374151] disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS}`;
 
 /** The table: header row, one row per booking, the empty message and the pager. */
-export function BalancesList({ data, error, stale, filter, narrowed, today, openId, sendingId, page, onPage, onOpen, onRemind, onRetry }: BalancesListProps) {
+export function BalancesList({ data, error, stale, filter, narrowed, today, openId, sendingId, canCheckIsell, page, onPage, onOpen, onRemind, onRetry }: BalancesListProps) {
   if (!data) {
     if (error) {
       return (
@@ -44,7 +46,7 @@ export function BalancesList({ data, error, stale, filter, narrowed, today, open
   return (
     <div className={stale ? "opacity-60 transition-opacity" : "transition-opacity"} aria-busy={stale}>
       <div className="mt-2.5 overflow-x-auto">
-        <div role="table" aria-label="Balances" className="min-w-[1000px]" data-testid="balances-table">
+        <div role="table" aria-label="Balances" className="min-w-[1130px]" data-testid="balances-table">
           <div role="row" className="grid gap-3 p-1.5 text-[12px] text-[#4B5563]" style={{ gridTemplateColumns: ROW_GRID }}>
             <span role="columnheader">Client and booking</span>
             <span role="columnheader">Agent</span>
@@ -55,7 +57,7 @@ export function BalancesList({ data, error, stale, filter, narrowed, today, open
             <span role="columnheader">Chase</span>
           </div>
           {data.rows.map((r) => (
-            <BalanceRow key={r.bookingId} row={r} today={today} open={openId === r.bookingId} sending={sendingId === r.bookingId} onOpen={onOpen} onRemind={onRemind} />
+            <BalanceRow key={r.bookingId} row={r} today={today} open={openId === r.bookingId} sending={sendingId === r.bookingId} canCheckIsell={canCheckIsell} onOpen={onOpen} onRemind={onRemind} />
           ))}
         </div>
       </div>

@@ -5,7 +5,7 @@ import type { BalanceSummary } from "../types";
 import { ERROR_LINE, FOCUS, INPUT } from "./classes";
 
 const EVERY_AGENT = "every-agent";
-const TRIGGER = `h-[36px] w-[200px] rounded-[10px] border-[#CBD5E1] bg-white px-3 text-[12px] font-semibold text-[#374151] shadow-none ${FOCUS}`;
+const TRIGGER = `h-[36px] w-[180px] rounded-[10px] border-[#CBD5E1] bg-white px-3 text-[12px] font-semibold text-[#374151] shadow-none ${FOCUS}`;
 const ITEM = "text-[13px]";
 const DATE_LABEL = "flex items-center gap-1.5 text-[12px] font-semibold";
 

@@ -1,5 +1,5 @@
 /**
- * The Balances page (/agency/balances): hero totals, the four bucket tiles, the filter chips (opens on "Balances due"; "All owing" = owing + no price set),
+ * The Balances page (/agency/balances): hero totals, the four bucket tiles, the filter chips (opens on "Within a month"; "All owing" = owing + no price set),
  * the agent dropdown, the due date filter, search and paging. Real server and database. Nothing is sent.
  *
  * Seeded (default operator weeks 14, so the balance is due 98 days before travel; every booking is GBP 2,400; T = today):
@@ -76,6 +76,16 @@ test.describe("Balances page", () => {
     expect(s.agents.map((x) => x.name).sort()).toEqual(["Ann Agent", "Bea Agentb", "Sam Secondshop"].sort());
 
     await openBalances(page);
+    // The page opens on "Within a month": only D.
+    await expect(page.getByTestId("chip-balances-month")).toHaveAttribute("aria-pressed", "true");
+    await expect.poll(() => balanceRowIds(page)).toEqual([d.bookingId]);
+    // The dropdowns sit on the chips' line, at the right.
+    const chips = await page.getByTestId("balances-chips").boundingBox();
+    const filters = await page.getByTestId("balances-filters").boundingBox();
+    if (!chips || !filters) throw new Error("The chips or the dropdowns are not on screen");
+    expect(Math.abs(chips.y + chips.height / 2 - (filters.y + filters.height / 2))).toBeLessThan(4);
+    expect(filters.x).toBeGreaterThanOrEqual(chips.x + chips.width);
+    await page.getByTestId("chip-balances-due").click();
     await expect(page.getByTestId("text-balances-total")).toHaveText(pounds(1_200_000));
     await expect(page.getByTestId("text-balances-total-sub")).toHaveText(`across 5 bookings · ${pounds(480_000)} of it overdue`);
     await expect(page.getByTestId("text-balances-collected")).toContainText(`${pounds(0)} collected so far in ${s.monthLabel}`);
@@ -98,7 +108,7 @@ test.describe("Balances page", () => {
     await expect(page.getByTestId("chip-balances-later")).toHaveCount(0);
     await expect(page.getByTestId("chip-balances-paid")).toHaveText("Paid in full 0");
 
-    // Balances due (the default): overdue and due within a month, without the later or the no-price booking.
+    // Balances due: overdue and due within a month, without the later or the no-price booking.
     await expect.poll(() => balanceRowIds(page)).toEqual([a.bookingId, b.bookingId, c.bookingId, d.bookingId]);
 
     // All owing, soonest due date first: A (most overdue), B, C, D, E; the no-price booking is in the list too.
@@ -242,6 +252,7 @@ test.describe("Balances page", () => {
     }
 
     await openBalances(page);
+    await page.getByTestId("chip-balances-due").click();
     await expect(page.getByTestId("text-balances-page")).toHaveText("Showing 1 to 25 of 30");
     await expect(page.getByTestId("button-balances-prev")).toBeDisabled();
     await page.getByTestId("button-balances-next").click();

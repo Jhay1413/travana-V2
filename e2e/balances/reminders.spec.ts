@@ -85,6 +85,7 @@ test.describe("the three reminders of one booking", () => {
   test("the screen's button changes colour and wording by stage, shows what was sent, and is disabled after the Final reminder", async ({ page }) => {
     const { b } = await one(page);
     await openBalances(page);
+    await page.getByTestId("chip-balances-due").click();
     const chase = page.getByTestId(`button-balance-chase-${b.bookingId}`);
     await expect(chase).toHaveText("Send 1st reminder");
     await expect(chase).toHaveAttribute("data-stage", "1");

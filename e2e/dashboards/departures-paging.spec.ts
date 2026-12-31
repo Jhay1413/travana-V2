@@ -190,6 +190,8 @@ test.describe("Departures lists: paging and server search", () => {
     await signIn(page, w.admin.email);
     await page.goto("/agency/balances");
     await expect(page.getByTestId("balances-page")).toBeVisible({ timeout: 90_000 });
+    // The page opens on "Within a month"; these are all overdue.
+    await page.getByTestId("chip-balances-all").click();
 
     await expect(page.getByTestId("text-balances-page")).toHaveText("Showing 1 to 25 of 30");
     await expect(page.getByTestId("button-balances-prev")).toBeDisabled();
@@ -212,6 +214,7 @@ test.describe("Departures lists: paging and server search", () => {
       [w.agency.orgId, rows[0].bookingId],
     );
     await page.reload();
+    await page.getByTestId("chip-balances-all").click();
     await expect(page.getByTestId("chip-balances-all")).toHaveText("All owing 29");
     await expect(page.getByTestId("chip-balances-paid")).toHaveText("Paid in full 1");
     await expect(page.getByTestId("text-balances-page")).toHaveText("Showing 1 to 25 of 29");

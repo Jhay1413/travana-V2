@@ -6,18 +6,20 @@ import { STATUS_META, isOwing } from "../lib/status";
 import type { BalanceRow as BalanceRowModel, ReminderStage } from "../types";
 import { ChaseButton } from "./chase-button";
 import { FOCUS, ROW_GRID } from "./classes";
+import { IsellCheckRowButton } from "./isell-check-row";
 
 interface BalanceRowProps {
   row: BalanceRowModel;
   today: string;
   open: boolean;
   sending: boolean;
+  canCheckIsell: boolean;
   onOpen: (bookingId: string) => void;
   onRemind: (row: BalanceRowModel, stage: ReminderStage) => void;
 }
 
 /** One booking: client and trip, agent, departure, balance due, still to pay with a bar, status pill and the chase buttons. */
-export function BalanceRow({ row, today, open, sending, onOpen, onRemind }: BalanceRowProps) {
+export function BalanceRow({ row, today, open, sending, canCheckIsell, onOpen, onRemind }: BalanceRowProps) {
   const meta = STATUS_META[row.status];
   const owing = isOwing(row.status);
   const soon = soonText(row);
@@ -94,6 +96,7 @@ export function BalanceRow({ row, today, open, sending, onOpen, onRemind }: Bala
               onSend={(stage) => onRemind(row, stage)}
               testId={`button-balance-chase-${row.bookingId}`}
             />
+            {canCheckIsell ? <IsellCheckRowButton bookingId={row.bookingId} clientName={row.clientName} haysRef={row.haysRef} /> : null}
             <button
               type="button"
               onClick={() => onOpen(row.bookingId)}

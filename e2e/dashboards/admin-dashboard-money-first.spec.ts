@@ -248,6 +248,7 @@ test.describe("departures", () => {
 
     await page.getByTestId("button-balances-chase").click();
     await expect(page).toHaveURL(/\/agency\/balances$/);
+    await page.getByTestId("chip-balances-due").click({ timeout: 60_000 }); // the page opens on "Within a month"
     await page.getByTestId(`button-balance-pay-${dA.bookingId}`).click();
     const saved = page.waitForResponse((r) => r.url().includes(`/api/v2/balances/${dA.bookingId}/payments`) && r.request().method() === "POST");
     await page.getByTestId("button-payment-save").click(); // the amount starts as the full balance
@@ -342,6 +343,7 @@ test.describe("balances and the alert strip", () => {
     await expect(page).toHaveURL(/\/agency\/balances$/);
     // The Balances page lists every owing booking (the 15 week one too), soonest balance due date first.
     const expectedOrder = [mid, ...(later ? [later] : []), early].map((d) => `row-balance-${d.bookingId}`);
+    await page.getByTestId("chip-balances-due").click({ timeout: 60_000 }); // the page opens on "Within a month"
     await expect(page.getByTestId(`row-balance-${mid.bookingId}`)).toBeVisible({ timeout: 60_000 }); // the list page, not the overview card, is on screen
     expect(await rowIds(page, "card-balances", "row-balance-")).toEqual(expectedOrder);
     await expect(page.getByTestId(`row-balance-${mid.bookingId}`)).toHaveAttribute("data-status", "overdue");
@@ -386,6 +388,7 @@ test.describe("balances by operator weeks", () => {
     // 16 week at 113 days tomorrow), each row carrying its status.
     await balances.getByTestId("button-balances-chase").click();
     await expect(page).toHaveURL(/\/agency\/balances$/);
+    await page.getByTestId("chip-balances-due").click({ timeout: 60_000 }); // the page opens on "Within a month"
     await expect(page.getByTestId(`row-balance-${fourteenAt98.bookingId}`)).toBeVisible({ timeout: 60_000 }); // the list page (it can be slow to load cold), not the overview card, is on screen
     const order = await rowIds(page, "card-balances", "row-balance-");
     expect(order.slice(0, 3)).toEqual([sixteenAt105, fourteenAt98, sixteenAt113].map((d) => `row-balance-${d.bookingId}`));
