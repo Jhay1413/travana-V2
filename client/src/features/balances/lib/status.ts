@@ -60,6 +60,9 @@ export function bucketTiles(summary: BalanceSummary, filter: BalanceFilter): Buc
   });
 }
 
+/** The chip the page opens on ("Within a month"). The shared DEFAULT_BALANCE_FILTER stays the API's default. */
+export const OPENING_BALANCE_FILTER: BalanceFilter = "month";
+
 /** Pressing the active tile clears it back to "Balances due". */
 export function toggleBucket(current: BalanceFilter, key: FilterBucketKey): BalanceFilter {
   return current === key ? "due" : key;

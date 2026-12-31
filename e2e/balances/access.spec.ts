@@ -93,6 +93,7 @@ test.describe("Balances access", () => {
     else expect([400, 403]).toContain(widened.status());
     // The page for the manager shows only their booking.
     await openBalances(page);
+    await page.getByTestId("chip-balances-due").click();
     await expect(page.getByTestId(`row-balance-${mine.bookingId}`)).toBeVisible();
     await expect(page.getByTestId(`row-balance-${theirs.bookingId}`)).toHaveCount(0);
     // The owner sees both, and may pick a shop.

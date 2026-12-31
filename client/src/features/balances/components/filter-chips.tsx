@@ -11,7 +11,7 @@ interface FilterChipsProps {
 /** Six status filters with their counts. */
 export function FilterChips({ summary, filter, onFilter }: FilterChipsProps) {
   return (
-    <div className="mt-3 flex flex-wrap gap-1.5" data-testid="balances-chips">
+    <div className="flex flex-wrap gap-1.5" data-testid="balances-chips">
       {filterChips(summary, filter).map((c) => (
         <button
           key={c.value}

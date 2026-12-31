@@ -7,6 +7,7 @@ import {
   chaseButton,
   collectedText,
   emptyText,
+  OPENING_BALANCE_FILTER,
   filterChips,
   heroSub,
   isOwing,
@@ -136,7 +137,15 @@ describe("list wording", () => {
   it("has an empty message per filter", () => {
     expect(emptyText("paid")).toBe("Nothing paid in full yet.");
     expect(emptyText("overdue")).toBe("Nothing to chase here.");
+    expect(emptyText("month")).toBe("Nothing to chase here.");
     expect(emptyText("due", true)).toBe("No balances match those filters.");
     expect(emptyText("paid", true)).toBe("No balances match those filters.");
+  });
+});
+
+describe("OPENING_BALANCE_FILTER", () => {
+  it("opens the page on Within a month, and pressing that tile again clears to Balances due", () => {
+    expect(OPENING_BALANCE_FILTER).toBe("month");
+    expect(toggleBucket(OPENING_BALANCE_FILTER, "month")).toBe("due");
   });
 });

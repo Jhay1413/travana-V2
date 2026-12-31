@@ -1,5 +1,4 @@
 import { useState } from "react";
-import { DEFAULT_BALANCE_FILTER } from "@shared/balances/balances.contract";
 import { useLocation, useSearch } from "wouter";
 import { Search } from "lucide-react";
 import { branchFromSearch } from "@/features/departures";
@@ -7,7 +6,7 @@ import { useRole } from "@/hooks/use-role";
 import { requestErrorMessage } from "@/lib/request-error";
 import { useBalanceSummary, useBalancesList } from "../api/use-balances";
 import { NO_DATES, dueRangeLabel, filterAfterDates, isDateWindow, type DueDates } from "../lib/due-filter";
-import { listTitle } from "../lib/status";
+import { OPENING_BALANCE_FILTER, listTitle } from "../lib/status";
 import { bookingFromSearch, searchWithBooking } from "../lib/url";
 import { useBalanceActions } from "../state/use-balance-actions";
 import { useDebouncedValue, usePageFor } from "../state/use-list-state";
@@ -34,7 +33,7 @@ export function BalancesPage() {
   const branchId = branchFromSearch(search);
   const openId = bookingFromSearch(search);
 
-  const [filter, setFilter] = useState<BalanceFilter>(DEFAULT_BALANCE_FILTER);
+  const [filter, setFilter] = useState<BalanceFilter>(OPENING_BALANCE_FILTER);
   const [pickedAgentId, setAgentId] = useState<string | null>(null);
   const [dates, setDates] = useState<DueDates>(NO_DATES);
   const [query, setQuery] = useState("");
@@ -139,10 +138,13 @@ export function BalancesPage() {
             />
           </label>
         </div>
-        <FilterChips summary={s} filter={filter} onFilter={pickFilter} />
-        <div className="mt-2 flex flex-wrap items-center gap-2" data-testid="balances-filters">
-          <AgentSelect agents={s.agents} agentId={agentId} onAgent={setAgentId} />
-          <DueDateFilter today={s.today} dates={dates} onDates={pickDates} />
+        {/* Chips on the left, dropdowns at the right end; they wrap (still right-aligned) only when there isn't room. */}
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+          <FilterChips summary={s} filter={filter} onFilter={pickFilter} />
+          <div className="ml-auto flex flex-wrap items-center justify-end gap-2" data-testid="balances-filters">
+            <AgentSelect agents={s.agents} agentId={agentId} onAgent={setAgentId} />
+            <DueDateFilter today={s.today} dates={dates} onDates={pickDates} />
+          </div>
         </div>
         <BalancesList
           data={list.data}
@@ -153,6 +155,7 @@ export function BalancesPage() {
           today={s.today}
           openId={openId}
           sendingId={actions.sendingId}
+          canCheckIsell={canCheckIsell}
           page={page}
           onPage={setPage}
           onOpen={openDrawer}
